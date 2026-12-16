@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Drizzle relational queries (`db.query.*` `findMany`/`findFirst`, nested `with`, `columns`, `extras`, `where`, `orderBy`, `limit`/`offset`) in the synchronous adapter. Nested rows are decoded with each column's type, so `sqliteInt64()` keeps every digit and unsafe `number` integers are rejected at every level. They need the full engine; the baseline entry rejects their JSON functions.
+
+### Changed
+
+- Accept JSON VALUE arguments read from single-SELECT scalar subqueries and pass them as TEXT without the JSON subtype, matching SQLite 3.54.1. Values through compound subqueries, JSON tables or min/max remain explicitly rejected.
+
 ## [0.2.0] - 2026-11-20
 
 **Breaking:** The default npm and MoonBit SQLike entries now provide a baseline engine. Applications using JSON, CTEs, triggers or window functions through the default entry must import `@mizchi/sqlike/full` or `mizchi/sqlike/full`. Each MoonBit entry has independent connection/statement types. See the [migration guide](docs/releases/v0.2.0.md#upgrade-from-012).

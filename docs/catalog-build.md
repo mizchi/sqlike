@@ -85,7 +85,7 @@ SQLの型変換・比較、汎用のquery実行器は共通に残ります。日
 
 `SELECT json_array(?),json_object('x',?)`ではSQL JSONパーサ・パス解析・編集・patch・集約を除去します。`json_array(json_object('x',1))`のようにJSON結果を入れ子にする場合は、型付きIRから`jsonSubtype`を検出して再解析処理を残します。`json_object(json_array(1),2)`の第1引数はラベル、`json_extract(json_array(1),'$')`の第1引数はJSON文書なので、VALUE引数の再解析依存には含めません。bind・結果・保存画像のJSON ABIは引き続き利用できます。
 
-JSON subtypeは、通常のTEXTとJSON関数の結果を区別するための情報です。`COLLATE`・単項`+`・TEXTキャスト・CASE・coalesce・iif・nullif経由の引継ぎを本家と照合しています。JSON VALUE引数がJSON結果を返し得るscalar subqueryやmin/maxを経由する場合は、正確な型情報の追跡が未対応のため`unsupported JSON subtype propagation`で拒否します。通常の文字列を返すscalar subqueryや、JSON文書として解析する引数は利用できます。[SQLiteのJSON引数の規則](https://www.sqlite.org/json1.html#value_arguments)も参照してください。
+JSON subtypeは、通常のTEXTとJSON関数の結果を区別するための情報です。`COLLATE`・単項`+`・TEXTキャスト・CASE・coalesce・iif・nullif経由の引継ぎを本家と照合しています。単一SELECTのscalar subqueryは、本家SQLite 3.54.1と同じくsubtypeを落としたTEXTとして渡し、再解析処理を必要としません。JSON結果を返し得るcompoundのscalar subquery・JSON table由来の値・min/maxを経由する場合は、本家でも形状によって結果が変わるため`unsupported JSON subtype propagation`で拒否します。JSON文書として解析する引数は利用できます。[SQLiteのJSON引数の規則](https://www.sqlite.org/json1.html#value_arguments)も参照してください。
 
 ## 生成結果を調べる
 

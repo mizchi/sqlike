@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 5ebafb98194d82c4c7cfbaba5c352c841f9aff16c9f274527e04d46c829f3b24
+// Source SHA256: 03b4e33b3807daa5755ad1c54888aab4aca554ba7230f496cc8a830cf53c82c2
 
 // Source: aggregate_filter.mbt
 
@@ -23395,7 +23395,8 @@ fn runtime_json_may_have_subtype(expr : Expr) -> Bool {
     Case(_, arms, other) =>
       arms.any(p => runtime_json_may_have_subtype(p.1)) ||
       runtime_json_may_have_subtype(other)
-    ScalarSelect(select) => runtime_json_selection_subtype(select)
+    // A plain scalar subquery returns TEXT without the JSON subtype.
+    ScalarSelect(select) => runtime_json_scalar_subtype_ambiguous(select)
     _ => false
   }
 }
@@ -23408,9 +23409,21 @@ fn runtime_json_selection_subtype(select : Selection) -> Bool {
 }
 
 ///|
+/// SQLite 3.54.1 drops the subtype at a single-SELECT scalar subquery boundary,
+/// which the evaluator reproduces by reading the result as TEXT. A compound
+/// keeps or drops it depending on the operator and arm, and JSON table values
+/// depend on flattening, so a JSON-capable value through either stays rejected,
+/// including one nested in the projection of an outer scalar subquery.
+fn runtime_json_scalar_subtype_ambiguous(select : Selection) -> Bool {
+  select.sources.any(s => s.on is Call("$json-table", _)) ||
+  (select.compound is Some(_) && runtime_json_selection_subtype(select)) ||
+  select.projections.any(p => runtime_json_unsupported_subtype(p.expression))
+}
+
+///|
 fn runtime_json_unsupported_subtype(expr : Expr) -> Bool {
   match expr {
-    ScalarSelect(select) => runtime_json_selection_subtype(select)
+    ScalarSelect(select) => runtime_json_scalar_subtype_ambiguous(select)
     Collate(e, _) | Unary("+", e) | Cast(e, "text") =>
       runtime_json_unsupported_subtype(e)
     Call("min", args) | Call("max", args) =>
@@ -23472,7 +23485,7 @@ fn validate_runtime_json_values(
     let values = runtime_json_values(name, args)
     guard !values.any(runtime_json_unsupported_subtype) else {
       fail(
-        "unsupported JSON subtype propagation through scalar subquery or extrema",
+        "unsupported JSON subtype propagation through compound or JSON table scalar subquery or extrema",
       )
     }
     if values.any(runtime_json_may_have_subtype) {

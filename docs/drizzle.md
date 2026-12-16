@@ -54,4 +54,33 @@ import { sqliteInt64, sqliteBytes } from '@mizchi/sqlike/drizzle';
 
 transactionのcallbackは同期関数です。入れ子transactionはsavepointとして扱い、例外やRETURNINGのdecode失敗はその範囲をrollbackします。
 
-CRUD、RETURNING、JOIN、prepared placeholder、migrationに対応します。Drizzleの全機能・全生成SQLへの対応ではなく、relational query API等には未対応があります。
+## Relational query
+
+`drizzle(client, { schema })`にtableとrelationsを渡すと、`db.query.*`の`findMany` / `findFirst`を使えます。Drizzleは関連行をSQLのJSON関数で組み立てるため、接続には全機能版の`@mizchi/sqlike/full`を使います。既定の`@mizchi/sqlike`では`catalog capability disabled: function json_group_array`で拒否されます。
+
+```ts
+import { relations } from 'drizzle-orm';
+import { openDatabase } from '@mizchi/sqlike/full';
+
+const note = sqliteTable('note', {
+  id: integer().primaryKey(),
+  task: integer().notNull(),
+  body: text(),
+});
+const schema = {
+  task,
+  note,
+  taskRelations: relations(task, ({ many }) => ({ notes: many(note) })),
+  noteRelations: relations(note, ({ one }) => ({
+    task: one(task, { fields: [note.task], references: [task.id] }),
+  })),
+};
+const client = openDatabase();
+// CREATE TABLE task / note ...
+const db = drizzle(client, { schema });
+const tasks = db.query.task.findMany({ with: { notes: { with: { task: true } } } }).sync();
+```
+
+入れ子の結果も、トップレベルと同じ列の型で変換します。`sqliteInt64()`は入れ子でも全桁を保持し、安全な`number`へ変換できない整数は拒否します。入れ子にBLOBを含めると、本家SQLiteと同じくエラーになります。BLOB列は`columns`で除外してください。
+
+CRUD、RETURNING、JOIN、relational query、prepared placeholder、migrationに対応します。Drizzleの全機能・全生成SQLへの対応ではありません。

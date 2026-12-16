@@ -295,6 +295,20 @@ assert.deepEqual(db.values('SELECT id,title FROM task'),[[1n,'ok']]);
   assert.deepEqual((await prepared.execute('add',{id:1n})).rows,[[1n,'compiled']]);
   await prepared.close();
 }
+{
+  // Relational queries build JSON in SQL, so they need the full engine.
+  const {relations}=await import('drizzle-orm');
+  const {sqliteTable,integer,text}=await import('drizzle-orm/sqlite-core');
+  const {openDatabase:openFull}=await import('@mizchi/sqlike/full');
+  const task=sqliteTable('task',{id:integer().primaryKey(),title:text()});
+  const note=sqliteTable('note',{id:integer().primaryKey(),task:integer().notNull()});
+  const schema={task,note,taskRelations:relations(task,({many})=>({notes:many(note)})),noteRelations:relations(note,({one})=>({task:one(task,{fields:[note.task],references:[task.id]})}))};
+  const tree=client=>{for(const s of [ddl,'CREATE TABLE note(id INTEGER PRIMARY KEY,task INTEGER NOT NULL)',"INSERT INTO task VALUES(1,'a')",'INSERT INTO note VALUES(9,1)'])client.run(s);return drizzle(client,{schema}).query.task.findMany({with:{notes:{with:{task:true}}}}).sync()};
+  const full=openFull(), base=openDatabase();
+  assert.deepEqual(tree(full),[{id:1,title:'a',notes:[{id:9,task:{id:1,title:'a'}}]}]);
+  assert.throws(()=>tree(base),/catalog capability disabled: function json_group_array/);
+  full.close();base.close();
+}
 db.close();
 `,
     );

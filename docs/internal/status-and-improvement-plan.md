@@ -16,7 +16,7 @@
 
 S02ではGLOB・charをcoreへ追加し、16進・桁区切り数値literalをcompiler側で既存の値へ変換する。charのサロゲート値はTEXTで正確に表現できないため拒否する。GLOB・LIKE・unicodeがU+FFFE / U+FFFFを読むときの本家との差も修正した。
 
-[catalogからの自動選択](../catalog-build.md)を追加。schemaと登録queryの型付きIRから必須feature・coreの28関数群・6種類の文を収集し、AOT / definedのJS・Wasmを絞る。主キー索引・SQLite出力・LTXは明示指定を維持する。続いてJOIN・通常CTE・再帰CTE・compound、JSON内部の7関数群とsubtype再解析を分割した。未使用の処理は削除し、別catalogによる追加利用はロード時に拒否する。演算子・日時・window内部の細分化と、JSONのscalar subquery / min-maxを経由するsubtype追跡は次の改善対象。
+[catalogからの自動選択](../catalog-build.md)を追加。schemaと登録queryの型付きIRから必須feature・coreの28関数群・6種類の文を収集し、AOT / definedのJS・Wasmを絞る。主キー索引・SQLite出力・LTXは明示指定を維持する。続いてJOIN・通常CTE・再帰CTE・compound、JSON内部の7関数群とsubtype再解析を分割した。未使用の処理は削除し、別catalogによる追加利用はロード時に拒否する。演算子・日時・window内部の細分化と、JSONのcompound scalar subquery / min-maxを経由するsubtype追跡は次の改善対象。単一SELECTのscalar subqueryは本家と同じくsubtypeを落とすTEXTとして受理する（2026-12-16）。
 
 P0のV01 / C01 / R01と、P1のP01 / S01 / P02 / R02は完了。C02の[DO対応](do-consumer-sql.md)に続き、[Drizzle driver・RETURNING式・migration](drizzle.md)を追加した。[P0の基準](p0-results.md)、[P01](p01-aot-results.md)、[S01の列差分](column-delta.md)、[P02の行ページ](row-store.md)、[R02のLTX送信](aot-ltx-upload.md)、[受入条件](release-acceptance.md)、[現行の回帰・計測証拠](../../measurements/p0-completion.json)を保存した。C02の集約代表行は後続で単一MIN / MAXの一意な範囲を追加し、曖昧な規則は明示拒否のまま残す。
 
@@ -80,7 +80,7 @@ JSONの重複キーは、初期実装での拒否から**保持する実装へ�
 | 同期Cell | 非有限REAL・負のゼロは拒否。クエリのResultCellは専用トークンで表す。`pack()`の入力用整数推論と、出力用`packStored()` / `packResult()`は別契約 |
 | Turso | SDKが型を変える整数値のNumber・非有限Numberのbindを実行前に拒否。INTEGERはbigint、整数値REALはliteral / 明示CASTで指定する |
 | DO | `typeof()`とINTEGERの十進TEXT / TEXTのhexで型を復元。Number bindの型を事前確認。CTE・決定的なRETURNING式・index / table metadataに対応。非決定的なRETURNING式・subquery・名前付きbind・通常の複数文・許可外PRAGMAを拒否。trigger導入はownerのmigration scopeに限定。[Drizzle](drizzle.md) |
-| Drizzle | 任意の同期driver。位置付き結果、標準列decoder、safe number、Uint8Array / int64 custom型、nested rollback、Kit履歴・hash検査。別entryの[事前コンパイル](../drizzle-prepared.md)は固定クエリを実行し、生の列位置順の結果を返す。relational custom mapper、Tursoのasync SDKは未対応。既定bundleへ含めない。[検証範囲](drizzle.md) |
+| Drizzle | 任意の同期driver。位置付き結果、標準列decoder、safe number、Uint8Array / int64 custom型、nested rollback、Kit履歴・hash検査。`db.query.*`のrelational queryは列ごとの型で入れ子のJSONを復元し、int64・safe numberの規則を入れ子にも適用する（全機能版engineが必要）。別entryの[事前コンパイル](../drizzle-prepared.md)は固定クエリを実行し、生の列位置順の結果を返す。Tursoのasync SDKは未対応。既定bundleへ含めない。[検証範囲](drizzle.md) |
 | 旧保存画像 / AOT | 旧論理画像は派生cacheからDEFAULT宣言を復元し、保存bytesを変えない。宣言情報がない旧AOTのmetadata queryは再コンパイルを要求する |
 
 ## 3. 永続化・物理形式・同期

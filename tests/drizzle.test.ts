@@ -1,8 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eq, sql, and, inArray } from "drizzle-orm";
+import { eq, sql, and, inArray, relations } from "drizzle-orm";
 import { integer, text, real, sqliteTable } from "drizzle-orm/sqlite-core";
-import { drizzle, sqliteBytes, sqliteInt64 } from "../adapters/drizzle.ts";
+import { drizzle as proxyDrizzle } from "drizzle-orm/sqlite-proxy";
+import { DatabaseSync } from "node:sqlite";
+import {
+  drizzle,
+  sqliteBytes,
+  sqliteInt64,
+  type DrizzleSession,
+} from "../adapters/drizzle.ts";
 import {
   MoonDatabase,
   type MoonSqlRuntime,
@@ -236,6 +243,308 @@ test("Drizzle transaction/nested rollback and unsafe number RETURNING never publ
       assert.deepEqual(
         db.select({ name: users.name }).from(users).orderBy(users.id).all(),
         [{ name: "kept" }, { name: "also kept" }],
+      );
+    } finally {
+      client.close();
+    }
+  }
+});
+
+const authors = sqliteTable("authors", {
+  id: integer().primaryKey(),
+  name: text().notNull(),
+  active: integer({ mode: "boolean" }).notNull(),
+  born: integer({ mode: "timestamp_ms" }),
+  profile: text({ mode: "json" }).$type<{ tags: string[] }>(),
+  rating: real(),
+  wide: sqliteInt64(),
+  avatar: sqliteBytes(),
+});
+const books = sqliteTable("books", {
+  id: integer().primaryKey(),
+  author: integer().notNull(),
+  title: text(),
+  price: real(),
+});
+const reviews = sqliteTable("reviews", {
+  id: integer().primaryKey(),
+  book: integer().notNull(),
+  stars: integer(),
+  body: text(),
+});
+const relationalSchema = {
+  authors,
+  books,
+  reviews,
+  authorsRelations: relations(authors, ({ many }) => ({ books: many(books) })),
+  booksRelations: relations(books, ({ one, many }) => ({
+    author: one(authors, { fields: [books.author], references: [authors.id] }),
+    reviews: many(reviews),
+  })),
+  reviewsRelations: relations(reviews, ({ one }) => ({
+    book: one(books, { fields: [reviews.book], references: [books.id] }),
+  })),
+};
+const relationalDdl = [
+  "CREATE TABLE authors(id INTEGER PRIMARY KEY,name TEXT NOT NULL,active INTEGER NOT NULL,born INTEGER,profile TEXT,rating REAL,wide INTEGER,avatar BLOB)",
+  "CREATE TABLE books(id INTEGER PRIMARY KEY,author INTEGER NOT NULL REFERENCES authors(id),title TEXT,price REAL)",
+  "CREATE TABLE reviews(id INTEGER PRIMARY KEY,book INTEGER NOT NULL REFERENCES books(id),stars INTEGER,body TEXT)",
+  `INSERT INTO authors VALUES(1,'﻿Ada "\\\\ \u{1F600}\n',1,1767323045000,'{"tags":["x"]}',2.0,9223372036854775807,NULL),(2,'Bo',0,NULL,NULL,1e300,-9223372036854775808,NULL),(3,'Cy',1,-1,'{"tags":[]}',0.1,NULL,x'00ff')`,
+  "INSERT INTO books VALUES(10,1,'first',0.5),(11,1,NULL,NULL),(12,2,'tab\there',3.0),(13,1,'third',1e-7),(20,3,'blob',NULL)",
+  "INSERT INTO reviews VALUES(100,10,5,'good'),(101,10,NULL,NULL),(102,12,3,'ok'),(103,13,4,'fine'),(105,20,2,'blob')",
+];
+async function relationalClients() {
+  const wasm = (
+    await WebAssembly.instantiate(
+      readFileSync("_build/wasm-gc/release/build/mizchi/sqlike/full/full.wasm"),
+      {},
+      { builtins: ["js-string"], importedStringConstants: "_" },
+    )
+  ).instance.exports as unknown as MoonSqlRuntime;
+  const clients: (DrizzleClient & { close(): void })[] = [
+    new NodeDatabase(":memory:"),
+    new MoonDatabase(),
+    new MoonDatabase(undefined, undefined, wasm),
+  ];
+  const sqlite = await sqlite3InitModule(),
+    official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));
+  clients.push(Object.assign(official, { close: () => official.raw.close() }));
+  for (const client of clients)
+    for (const statement of relationalDdl) client.run(statement);
+  return clients;
+}
+const relationalQueries = (db: ReturnType<typeof drizzle<typeof relationalSchema>>) => ({
+  nested: db.query.authors.findMany({
+    columns: { wide: false, avatar: false },
+    where: (a, { lt }) => lt(a.id, 3),
+    orderBy: (a, { asc }) => [asc(a.id)],
+    extras: (a, { sql }) => ({ upper: sql<string>`upper(${a.name})`.as("upper") }),
+    with: {
+      books: {
+        orderBy: (b, { desc }) => [desc(b.id)],
+        extras: (b, { sql }) => ({
+          doubled: sql<number>`${b.price} * 2`.mapWith(Number).as("doubled"),
+        }),
+        with: {
+          reviews: { columns: { stars: true, body: true }, orderBy: (r, { asc }) => [asc(r.id)] },
+          author: { columns: { name: true, active: true, born: true, profile: true, rating: true } },
+        },
+      },
+    },
+  }),
+  page: db.query.authors.findMany({
+    columns: { id: true },
+    orderBy: (a, { asc }) => [asc(a.id)],
+    limit: 2,
+    offset: 1,
+    with: { books: { columns: { id: true }, orderBy: (b, { asc }) => [asc(b.id)], limit: 1, offset: 1 } },
+  }),
+  first: db.query.reviews.findFirst({
+    where: (r, { eq }) => eq(r.id, 102),
+    with: { book: { with: { author: { columns: { name: true } }, reviews: true } } },
+  }),
+  missing: db.query.books.findFirst({ where: (b, { eq }) => eq(b.id, 99), with: { author: true } }),
+  empty: db.query.books.findMany({ where: (b, { eq }) => eq(b.id, 99) }),
+  noRelation: db.query.books.findMany({
+    columns: { id: true },
+    where: (b, { eq }) => eq(b.id, 11),
+    with: { reviews: true },
+  }),
+});
+test("Drizzle relational queries match Drizzle's own mapper on native SQLite and agree on SQLike JS/Wasm", async () => {
+  const native = new DatabaseSync(":memory:");
+  for (const statement of relationalDdl) native.exec(statement);
+  // Drizzle's sqlite-proxy driver hands rows to its own relational mapper unchanged.
+  const reference = proxyDrizzle(
+    async (query, params, method) => {
+      const statement = native.prepare(query);
+      statement.setReturnArrays(true);
+      return method === "get"
+        ? { rows: statement.get(...(params as never[])) as unknown as unknown[] }
+        : { rows: statement.all(...(params as never[])) as unknown as unknown[] };
+    },
+    { schema: relationalSchema },
+  );
+  const expected: Record<string, unknown> = {};
+  for (const [name, query] of Object.entries(relationalQueries(reference as never)))
+    expected[name] = await query;
+  native.close();
+  assert.deepEqual(expected.page, [
+    { id: 2, books: [] },
+    { id: 3, books: [] },
+  ]);
+  assert.equal(expected.missing, undefined);
+  const clients = await relationalClients();
+  try {
+    for (const client of clients) {
+      const db = drizzle(client, { schema: relationalSchema });
+      const actual: Record<string, unknown> = {};
+      for (const [name, query] of Object.entries(relationalQueries(db)))
+        actual[name] = query.sync();
+      assert.deepEqual(actual, expected, client.constructor.name);
+      // Thenable, prepared and placeholder forms share the same mapper.
+      assert.deepEqual(await relationalQueries(db).nested, expected.nested);
+      const byAuthor = db.query.books
+        .findMany({
+          columns: { title: true },
+          where: (b, { eq }) => eq(b.author, sql.placeholder("author")),
+          orderBy: (b, { asc }) => [asc(b.id)],
+          limit: sql.placeholder("limit"),
+          with: { reviews: { columns: { id: true } } },
+        })
+        .prepare();
+      assert.deepEqual(byAuthor.all({ author: 1, limit: 2 }), [
+        { title: "first", reviews: [{ id: 100 }, { id: 101 }] },
+        { title: null, reviews: [] },
+      ]);
+      assert.deepEqual(byAuthor.get({ author: 2, limit: 5 }), [
+        { title: "tab\there", reviews: [{ id: 102 }] },
+      ]);
+      const one = db.query.authors
+        .findFirst({ columns: { name: true }, where: (a, { eq }) => eq(a.id, sql.placeholder("id")) })
+        .prepare();
+      assert.deepEqual(one.all({ id: 2 }), { name: "Bo" });
+      assert.equal(one.get({ id: 99 }), undefined);
+    }
+  } finally {
+    for (const client of clients) client.close();
+  }
+});
+
+test("Drizzle relational queries keep int64, BLOB and safe-number contracts at every nesting level", async () => {
+  const clients = await relationalClients();
+  try {
+    const observations = clients.map((client) => {
+      const db = drizzle(client, { schema: relationalSchema });
+      const wide = db.query.books
+        .findMany({
+          columns: { id: true },
+          where: (b, { inArray }) => inArray(b.id, [10, 12]),
+          orderBy: (b, { asc }) => [asc(b.id)],
+          with: { author: { columns: { wide: true, rating: true } } },
+        })
+        .sync();
+      assert.deepEqual(wide, [
+        { id: 10, author: { wide: 9223372036854775807n, rating: 2 } },
+        { id: 12, author: { wide: -9223372036854775808n, rating: 1e300 } },
+      ]);
+      assert.deepEqual(
+        db.query.authors.findFirst({ columns: { avatar: true, born: true }, where: (a, { eq }) => eq(a.id, 3) }).sync(),
+        { avatar: new Uint8Array([0, 255]), born: new Date(-1) },
+      );
+      // SQLite's JSON functions reject BLOB values, so a nested BLOB fails the query.
+      assert.throws(
+        () =>
+          db.query.books
+            .findMany({ where: (b, { eq }) => eq(b.author, 3), with: { author: true } })
+            .sync(),
+        /BLOB/,
+      );
+      assert.throws(
+        () =>
+          db.query.reviews
+            .findMany({ where: (r, { eq }) => eq(r.id, 105), with: { book: { with: { author: true } } } })
+            .sync(),
+        /BLOB/,
+      );
+      assert.deepEqual(
+        db.query.reviews
+          .findMany({
+            columns: { id: true },
+            where: (r, { eq }) => eq(r.id, 105),
+            with: { book: { columns: {}, with: { author: { columns: { avatar: false } } } } },
+          })
+          .sync(),
+        [
+          {
+            id: 105,
+            book: {
+              author: {
+                id: 3,
+                name: "Cy",
+                active: true,
+                born: new Date(-1),
+                profile: { tags: [] },
+                rating: 0.1,
+                wide: null,
+              },
+            },
+          },
+        ],
+      );
+      db.insert(reviews).values({ id: 104, book: 11, stars: sql`9007199254740993` }).run();
+      assert.throws(
+        () => db.query.reviews.findMany({ where: (r, { eq }) => eq(r.id, 104) }).sync(),
+        /safe integer/,
+      );
+      assert.throws(
+        () => db.query.books.findFirst({ where: (b, { eq }) => eq(b.id, 11), with: { reviews: true } }).sync(),
+        /safe integer/,
+      );
+      // An extras JSON object keeps "__proto__" as data and its integers as INTEGER.
+      const extra = db.query.books
+        .findFirst({
+          columns: { id: true },
+          where: (b, { eq }) => eq(b.id, 10),
+          with: {
+            author: {
+              columns: {},
+              extras: { doc: sql`json_object('__proto__',1,'n',json_array(2.0,3))`.as("doc") },
+            },
+          },
+        })
+        .sync() as { author: { doc: Record<string, unknown> } };
+      assert.equal(Object.getPrototypeOf(extra.author.doc), Object.prototype);
+      assert.deepEqual(Object.entries(extra.author.doc), [
+        ["__proto__", 1n],
+        ["n", [2, 3n]],
+      ]);
+      return extra;
+    });
+    for (const observation of observations.slice(1))
+      assert.deepEqual(observation, observations[0]);
+  } finally {
+    for (const client of clients) client.close();
+  }
+});
+
+test("Drizzle relational queries read inside transactions and unknown result mappers stay rejected", async () => {
+  for (const client of await relationalClients()) {
+    try {
+      const db = drizzle(client, { schema: relationalSchema });
+      const titles = (tx: typeof db) =>
+        tx.query.authors
+          .findFirst({
+            columns: {},
+            where: (a, { eq }) => eq(a.id, 2),
+            with: { books: { columns: { title: true }, orderBy: (b, { asc }) => [asc(b.id)] } },
+          })
+          .sync();
+      db.transaction((tx) => {
+        tx.insert(books).values({ id: 14, author: 2, title: "kept" }).run();
+        assert.throws(() =>
+          tx.transaction((nested) => {
+            nested.insert(books).values({ id: 15, author: 2, title: "rolled back" }).run();
+            assert.deepEqual(titles(nested as never)?.books.length, 3);
+            nested.rollback();
+          }),
+        );
+        assert.deepEqual(titles(tx as never), {
+          books: [{ title: "tab\there" }, { title: "kept" }],
+        });
+      });
+      assert.deepEqual(titles(db), { books: [{ title: "tab\there" }, { title: "kept" }] });
+      const session = (db as unknown as { session: DrizzleSession<never, never> }).session;
+      assert.throws(
+        () =>
+          session.prepareQuery(
+            { sql: "SELECT 1", params: [] },
+            undefined,
+            "all",
+            true,
+            (rows) => rows,
+          ),
+        /custom result mappers are supported only/,
       );
     } finally {
       client.close();
