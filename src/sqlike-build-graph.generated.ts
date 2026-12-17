@@ -320,6 +320,7 @@ export const sqlikeBuildGraph = {
         "transaction.mbt",
         "update.mbt",
         "update_row.mbt",
+        "update_with.mbt",
         "api_config.mbt",
         "aot_snapshot.mbt"
       ]
@@ -1154,6 +1155,7 @@ export const sqlikeBuildGraph = {
         "unit/value"
       ],
       "files": [
+        "float_decode.mbt",
         "format.mbt"
       ]
     },
