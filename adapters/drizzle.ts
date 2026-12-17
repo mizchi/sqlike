@@ -158,6 +158,8 @@ function parseRelationalJson(text: string): unknown {
   if (at !== text.length) fail();
   return result;
 }
+/** A relation arrives as JSON text; inside another relation SQLite 3.53.4 embeds it as
+ * an array while 3.54.1 embeds JSON text again, so both forms are accepted. */
 function relationalRows(value: unknown, path: string): unknown[] {
   const rows = typeof value === "string" ? parseRelationalJson(value) : value;
   if (!Array.isArray(rows))

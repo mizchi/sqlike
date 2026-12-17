@@ -78,9 +78,12 @@ const schema = {
 const client = openDatabase();
 // CREATE TABLE task / note ...
 const db = drizzle(client, { schema });
-const tasks = db.query.task.findMany({ with: { notes: { with: { task: true } } } }).sync();
+const tasks = db.query.task.findMany({ with: { notes: true } }).sync();
+const notes = db.query.note.findMany({ with: { task: { columns: { title: true } } } }).sync();
 ```
 
-入れ子の結果も、トップレベルと同じ列の型で変換します。`sqliteInt64()`は入れ子でも全桁を保持し、安全な`number`へ変換できない整数は拒否します。入れ子にBLOBを含めると、本家SQLiteと同じくエラーになります。BLOB列は`columns`で除外してください。
+関連行も、トップレベルと同じ列の型で変換します。`sqliteInt64()`は入れ子でも全桁を保持し、安全な`number`へ変換できない整数は拒否します。関連行にBLOBを含めると、本家SQLiteと同じくエラーになります。BLOB列は`columns`で除外してください。
+
+`with`の中にさらに`with`を書く形（関連の関連）は、SQLiteの版によって生成SQLの結果が変わるため、SQLikeでは`unsupported JSON subtype propagation`で拒否されます。必要な場合は、関連ごとにクエリを分けてください。
 
 CRUD、RETURNING、JOIN、relational query、prepared placeholder、migrationに対応します。Drizzleの全機能・全生成SQLへの対応ではありません。

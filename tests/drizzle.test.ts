@@ -314,7 +314,7 @@ async function relationalClients() {
   return clients;
 }
 const relationalQueries = (db: ReturnType<typeof drizzle<typeof relationalSchema>>) => ({
-  nested: db.query.authors.findMany({
+  authors: db.query.authors.findMany({
     columns: { wide: false, avatar: false },
     where: (a, { lt }) => lt(a.id, 3),
     orderBy: (a, { asc }) => [asc(a.id)],
@@ -325,11 +325,15 @@ const relationalQueries = (db: ReturnType<typeof drizzle<typeof relationalSchema
         extras: (b, { sql }) => ({
           doubled: sql<number>`${b.price} * 2`.mapWith(Number).as("doubled"),
         }),
-        with: {
-          reviews: { columns: { stars: true, body: true }, orderBy: (r, { asc }) => [asc(r.id)] },
-          author: { columns: { name: true, active: true, born: true, profile: true, rating: true } },
-        },
       },
+    },
+  }),
+  books: db.query.books.findMany({
+    where: (b, { lt }) => lt(b.id, 20),
+    orderBy: (b, { asc }) => [asc(b.id)],
+    with: {
+      reviews: { columns: { stars: true, body: true }, orderBy: (r, { asc }) => [asc(r.id)] },
+      author: { columns: { name: true, active: true, born: true, profile: true, rating: true } },
     },
   }),
   page: db.query.authors.findMany({
@@ -341,7 +345,7 @@ const relationalQueries = (db: ReturnType<typeof drizzle<typeof relationalSchema
   }),
   first: db.query.reviews.findFirst({
     where: (r, { eq }) => eq(r.id, 102),
-    with: { book: { with: { author: { columns: { name: true } }, reviews: true } } },
+    with: { book: { columns: { author: false } } },
   }),
   missing: db.query.books.findFirst({ where: (b, { eq }) => eq(b.id, 99), with: { author: true } }),
   empty: db.query.books.findMany({ where: (b, { eq }) => eq(b.id, 99) }),
@@ -351,7 +355,31 @@ const relationalQueries = (db: ReturnType<typeof drizzle<typeof relationalSchema
     with: { reviews: true },
   }),
 });
-test("Drizzle relational queries match Drizzle's own mapper on native SQLite and agree on SQLike JS/Wasm", async () => {
+/** A relation inside a relation passes a scalar subquery result to json_array. */
+const deepRelationalQueries = (db: ReturnType<typeof drizzle<typeof relationalSchema>>) => ({
+  tree: db.query.authors.findMany({
+    columns: { id: true, name: true },
+    where: (a, { lt }) => lt(a.id, 3),
+    orderBy: (a, { asc }) => [asc(a.id)],
+    with: {
+      books: {
+        columns: { id: true },
+        orderBy: (b, { desc }) => [desc(b.id)],
+        with: {
+          reviews: { columns: { stars: true }, orderBy: (r, { asc }) => [asc(r.id)] },
+          author: { columns: { born: true, profile: true } },
+        },
+      },
+    },
+  }),
+  first: db.query.reviews.findFirst({
+    where: (r, { eq }) => eq(r.id, 102),
+    with: { book: { with: { author: { columns: { name: true } }, reviews: true } } },
+  }),
+});
+async function referenceResults<T extends Record<string, unknown>>(
+  queries: (db: never) => T,
+): Promise<Record<string, unknown>> {
   const native = new DatabaseSync(":memory:");
   for (const statement of relationalDdl) native.exec(statement);
   // Drizzle's sqlite-proxy driver hands rows to its own relational mapper unchanged.
@@ -366,9 +394,16 @@ test("Drizzle relational queries match Drizzle's own mapper on native SQLite and
     { schema: relationalSchema },
   );
   const expected: Record<string, unknown> = {};
-  for (const [name, query] of Object.entries(relationalQueries(reference as never)))
-    expected[name] = await query;
-  native.close();
+  try {
+    for (const [name, query] of Object.entries(queries(reference as never)))
+      expected[name] = await query;
+  } finally {
+    native.close();
+  }
+  return expected;
+}
+test("Drizzle relational queries match Drizzle's own mapper on native SQLite and agree on SQLike JS/Wasm", async () => {
+  const expected = await referenceResults(relationalQueries);
   assert.deepEqual(expected.page, [
     { id: 2, books: [] },
     { id: 3, books: [] },
@@ -383,7 +418,7 @@ test("Drizzle relational queries match Drizzle's own mapper on native SQLite and
         actual[name] = query.sync();
       assert.deepEqual(actual, expected, client.constructor.name);
       // Thenable, prepared and placeholder forms share the same mapper.
-      assert.deepEqual(await relationalQueries(db).nested, expected.nested);
+      assert.deepEqual(await relationalQueries(db).authors, expected.authors);
       const byAuthor = db.query.books
         .findMany({
           columns: { title: true },
@@ -411,7 +446,32 @@ test("Drizzle relational queries match Drizzle's own mapper on native SQLite and
   }
 });
 
-test("Drizzle relational queries keep int64, BLOB and safe-number contracts at every nesting level", async () => {
+test("relations inside relations decode either SQLite subtype result and stay rejected by SQLike", async () => {
+  // SQLite 3.53.4 keeps the JSON subtype through the inner scalar subquery and
+  // 3.54.1 embeds it as text; Drizzle's results are the same either way.
+  const expected = await referenceResults(deepRelationalQueries);
+  assert.deepEqual((expected.tree as { books: unknown[] }[])[0]!.books[0], {
+    id: 13,
+    reviews: [{ stars: 4 }],
+    author: { born: new Date(1767323045000), profile: { tags: ["x"] } },
+  });
+  const clients = await relationalClients();
+  try {
+    for (const client of clients) {
+      const db = drizzle(client, { schema: relationalSchema });
+      for (const [name, query] of Object.entries(deepRelationalQueries(db))) {
+        if (client instanceof MoonDatabase)
+          // The reference versions disagree on the raw SQL result, so SQLike rejects it.
+          assert.throws(() => query.sync(), /unsupported JSON subtype propagation/, name);
+        else assert.deepEqual(query.sync(), expected[name], `${client.constructor.name}: ${name}`);
+      }
+    }
+  } finally {
+    for (const client of clients) client.close();
+  }
+});
+
+test("Drizzle relational queries keep int64, BLOB and safe-number contracts in nested rows", async () => {
   const clients = await relationalClients();
   try {
     const observations = clients.map((client) => {
@@ -440,34 +500,25 @@ test("Drizzle relational queries keep int64, BLOB and safe-number contracts at e
             .sync(),
         /BLOB/,
       );
-      assert.throws(
-        () =>
-          db.query.reviews
-            .findMany({ where: (r, { eq }) => eq(r.id, 105), with: { book: { with: { author: true } } } })
-            .sync(),
-        /BLOB/,
-      );
       assert.deepEqual(
-        db.query.reviews
+        db.query.books
           .findMany({
             columns: { id: true },
-            where: (r, { eq }) => eq(r.id, 105),
-            with: { book: { columns: {}, with: { author: { columns: { avatar: false } } } } },
+            where: (b, { eq }) => eq(b.author, 3),
+            with: { author: { columns: { avatar: false } } },
           })
           .sync(),
         [
           {
-            id: 105,
-            book: {
-              author: {
-                id: 3,
-                name: "Cy",
-                active: true,
-                born: new Date(-1),
-                profile: { tags: [] },
-                rating: 0.1,
-                wide: null,
-              },
+            id: 20,
+            author: {
+              id: 3,
+              name: "Cy",
+              active: true,
+              born: new Date(-1),
+              profile: { tags: [] },
+              rating: 0.1,
+              wide: null,
             },
           },
         ],

@@ -303,9 +303,9 @@ assert.deepEqual(db.values('SELECT id,title FROM task'),[[1n,'ok']]);
   const task=sqliteTable('task',{id:integer().primaryKey(),title:text()});
   const note=sqliteTable('note',{id:integer().primaryKey(),task:integer().notNull()});
   const schema={task,note,taskRelations:relations(task,({many})=>({notes:many(note)})),noteRelations:relations(note,({one})=>({task:one(task,{fields:[note.task],references:[task.id]})}))};
-  const tree=client=>{for(const s of [ddl,'CREATE TABLE note(id INTEGER PRIMARY KEY,task INTEGER NOT NULL)',"INSERT INTO task VALUES(1,'a')",'INSERT INTO note VALUES(9,1)'])client.run(s);return drizzle(client,{schema}).query.task.findMany({with:{notes:{with:{task:true}}}}).sync()};
+  const tree=client=>{for(const s of [ddl,'CREATE TABLE note(id INTEGER PRIMARY KEY,task INTEGER NOT NULL)',"INSERT INTO task VALUES(1,'a')",'INSERT INTO note VALUES(9,1)'])client.run(s);return drizzle(client,{schema}).query.task.findMany({with:{notes:true}}).sync()};
   const full=openFull(), base=openDatabase();
-  assert.deepEqual(tree(full),[{id:1,title:'a',notes:[{id:9,task:{id:1,title:'a'}}]}]);
+  assert.deepEqual(tree(full),[{id:1,title:'a',notes:[{id:9,task:1}]}]);
   assert.throws(()=>tree(base),/catalog capability disabled: function json_group_array/);
   full.close();base.close();
 }

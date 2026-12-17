@@ -39,7 +39,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **S02のlogical snapshot（永続AOT）**: 全DBのJSON tree生成・hostでの再parseを、最大64行のbinary chunkへ分割。旧JSON reader・任意providerのfallbackを残し、snapshot / journal / page / CRC / LTXを同じstrict transactionで確定する。JS / Wasm、行制約・破損・欠落・abort・ACK消失・再開を検査。追加メモリは全chunk bytesに比例し、一定量にはまだ抑えていない。[契約と計測](docs/internal/logical-snapshot-chunks.md)
 - [x] **S02の差分logical checkpoint**: immutableな旧partを世代付きmanifestから再利用し、変更blockだけを符号化。metadataだけなら新partを保存しない。旧partのGC・journal clear・page / CRC / LTXを同じstrict transactionに含め、旧形式移行、世代不一致、破損、abort、ACK消失を検査。初回とcold再開後の最初のcompactionは全量。[契約と比較](docs/internal/incremental-logical-checkpoint.md)
 - [x] **R02のoutbox上限対応**: 既定128件でcheckpointを保留し、SQLの論理保存を継続する。再読込後も保留を判定し、検証済みACK回収後に最新SQLをLTXへ反映。再接続は既存pendingの送信→checkpoint→追加分の送信を最大2巡とし、ACK消失・実IDB・本家復元・Worker UIを検査。[契約と検証](docs/internal/aot-outbox-backpressure.md)
-- [x] **V02のDrizzle relational query**: `db.query.*`の`findMany` / `findFirst`を、Drizzleのselectionから列ごとの型で復元する。入れ子のJSONは整数を`bigint`のまま読み、int64・safe number・BLOB拒否をトップレベルと揃える。2段以上のネストに必要な単一SELECTのscalar subqueryは、本家3.54.1と同じくsubtypeを落とすTEXTとして受理し、compound・JSON table・min / maxは拒否を維持。Drizzle公式mapperの結果と本家Node・JS / Wasm・SQLite WASMで照合し、npm tarball consumerで`/full`の実行と既定entryの拒否を確認。ブラウザIDB・実DOのe2eは未追加。[範囲と値の規則](docs/internal/drizzle.md#relational-query)
+- [x] **V02のDrizzle relational query（1段の関連）**: `db.query.*`の`findMany` / `findFirst`を、Drizzleのselectionから列ごとの型で復元する。関連行のJSONは整数を`bigint`のまま読み、int64・safe number・BLOB拒否をトップレベルと揃える。Drizzle公式mapperの結果と本家Node・JS / Wasm・SQLite WASMで照合し、npm tarball consumerで`/full`の実行と既定entryの拒否を確認。relationの中のrelationは、scalar subquery境界のJSON subtypeがSQLite 3.53.4（残す）と3.54.1（落とす）で逆になるため、SQLike engineでは明示拒否を維持。ブラウザIDB・実DOのe2eは未追加。[範囲と値の規則](docs/internal/drizzle.md#relational-query)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
 | 順番 | ID / 優先度 | 作業 | 完了の判断 |
@@ -122,7 +122,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 ## 検証対象を広げる
 
 - [ ] **V02 / P2 — Firefox / WebKit・モバイル**: JS / Wasm GC・Worker・IDB / OPFSの能力差、オフライン再開、保存中断、ACK消失をPlaywright等で検証。Chromiumの結果を流用しない。
-- [ ] **V02 / P2 — 追加consumer**: Turso async SDK、他のORMを固定版・固定SQLで検証。Drizzleのrelational query（Node 4経路）、既存のDrizzle migrationと独立npm / MoonBit consumerは確認済み。relational queryのブラウザIDB・実DO e2eと、事前コンパイルentryでの結果変換は未対応。
+- [ ] **V02 / P2 — 追加consumer**: Turso async SDK、他のORMを固定版・固定SQLで検証。Drizzleの1段のrelational query（Node 4経路）、既存のDrizzle migrationと独立npm / MoonBit consumerは確認済み。relationの中のrelation（参照SQLiteの版を揃えるか版を選ぶ契約が先）、relational queryのブラウザIDB・実DO e2e、事前コンパイルentryでの結果変換は未対応。
 - [ ] **ビルドグラフの追加検査**: 公開APIや他の出力能力を追加したら宣言・定数・実装依存の漏れを検査する。Z3は宣言したDAGの性質を保証し、全call graph・SQL意味論・全コンパイラの正しさを証明したものとはしない。
 
 ## 作業の進め方

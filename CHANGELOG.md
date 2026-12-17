@@ -4,11 +4,7 @@
 
 ### Added
 
-- Drizzle relational queries (`db.query.*` `findMany`/`findFirst`, nested `with`, `columns`, `extras`, `where`, `orderBy`, `limit`/`offset`) in the synchronous adapter. Nested rows are decoded with each column's type, so `sqliteInt64()` keeps every digit and unsafe `number` integers are rejected at every level. They need the full engine; the baseline entry rejects their JSON functions.
-
-### Changed
-
-- Accept JSON VALUE arguments read from single-SELECT scalar subqueries and pass them as TEXT without the JSON subtype, matching SQLite 3.54.1. Values through compound subqueries, JSON tables or min/max remain explicitly rejected.
+- Drizzle relational queries (`db.query.*` `findMany`/`findFirst` with `with`, `columns`, `extras`, `where`, `orderBy`, `limit`/`offset`) in the synchronous adapter. Related rows are decoded with each column's type, so `sqliteInt64()` keeps every digit and unsafe `number` integers are rejected there too. They need the full engine; the baseline entry rejects their JSON functions. A relation nested inside another relation stays explicitly rejected by the SQLike engine because SQLite 3.53.4 and 3.54.1 disagree on its JSON subtype.
 
 ## [0.2.0] - 2026-11-20
 

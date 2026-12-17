@@ -106,36 +106,18 @@ test("JSON subtype propagation through collations, unary plus and TEXT casts mat
   ]);
 });
 
-test("single-SELECT scalar subqueries drop the JSON subtype as in SQLite", async () => {
-  await compareQueries(
-    [
-      "SELECT json_array((SELECT json('{}'))),json_array(coalesce((SELECT json('{}')),'[]'))",
-      "SELECT json_array((SELECT json_array(x) FROM t ORDER BY x DESC)),json_array((SELECT DISTINCT json_array(x) FROM t))",
-      "SELECT json_array((SELECT coalesce(json_group_array(json_array(x)),json_array()) FROM (SELECT * FROM t ORDER BY x DESC LIMIT 1)))",
-      "SELECT json_array((SELECT (SELECT json_array(1)))),json_array((SELECT json_array(1) FROM t WHERE 0))",
-      "SELECT json_array(CASE WHEN 1 THEN (SELECT json_array(1)) END),json_array(iif(1,(SELECT json_array(1)),'x')),json_array(nullif((SELECT json_array(1)),'x'))",
-      "SELECT json_array(+(SELECT json_array(1))),json_array((SELECT json_array(1)) COLLATE NOCASE),json_array(CAST((SELECT json_array(1)) AS TEXT))",
-      "SELECT json_object('a',(SELECT json_array(1))),json_set('{}','$.a',(SELECT json_array(1))),json_quote((SELECT json_array(1)))",
-      "SELECT json_array(max((SELECT json_array(1)),'')),json_array((SELECT x FROM (SELECT json_array(1) AS x UNION ALL SELECT 2)))",
-      "SELECT json_array((WITH c AS (SELECT json_array(1) AS x) SELECT x FROM c)),json_array((SELECT json_array(1)) -> '$')",
-      "SELECT json_group_array((SELECT json_array(u.x) FROM t u WHERE u.x=t.x) ORDER BY x DESC),json_group_object('k',(SELECT json_array(u.x) FROM t u WHERE u.x=t.x)) FROM t",
-      "SELECT x,(SELECT coalesce(json_group_array(json_array(u.x,(SELECT coalesce(json_group_array(json_array(v.x)),json_array()) FROM t v WHERE v.x<=u.x))),json_array()) FROM t u WHERE u.x<=t.x) FROM t ORDER BY x",
-    ],
-    ["CREATE TABLE t(x)"],
-    ["INSERT INTO t VALUES(1),(2)"],
-  );
-});
-
 test("ambiguous JSON subtype propagation is explicitly rejected", () => {
+  // SQLite 3.53.4 keeps the subtype through these scalar subqueries and 3.54.1
+  // drops it, so either answer would contradict one reference version.
   for (const expr of [
-    "(SELECT json('{}') UNION ALL SELECT 2)",
-    "(SELECT 2 WHERE 0 UNION ALL SELECT json('{}'))",
-    "coalesce((SELECT json('{}') INTERSECT SELECT json('{}')),'[]')",
-    "(SELECT (SELECT json('{}') EXCEPT SELECT 2))",
-    "(SELECT value FROM json_each('[[1]]'))",
-    "(SELECT max(json('{}'),''))",
-    "max((SELECT json('{}') UNION SELECT 2),'')",
+    "(SELECT json('{}'))",
+    "coalesce((SELECT json('{}')),'[]')",
     "max(json('{}'),'')",
+    // Drizzle's nested relation shape.
+    "(SELECT coalesce(json_group_array(json_array(1)),json_array()))",
+    "(SELECT json('{}') UNION ALL SELECT 2)",
+    "(SELECT (SELECT json('{}')))",
+    "(SELECT value FROM json_each('[[1]]'))",
   ]) {
     const sql = `SELECT json_array(${expr})`;
     const result = JSON.parse(
@@ -263,12 +245,6 @@ test("JSON requirements distinguish JSON value arguments from labels and raw doc
   assert.deepEqual(analyze("SELECT json_set('{}','$.x',json_array(1))").queryParts, [
     "jsonSubtype",
   ]);
-  // The subquery result is read as TEXT, so only the inner constructor needs no re-parse.
-  assert.deepEqual(analyze("SELECT json_array((SELECT json_array(1)))").queryParts, []);
-  assert.deepEqual(
-    analyze("SELECT json_array((SELECT json_group_array(json_array(1))))").queryParts,
-    ["jsonSubtype"],
-  );
 });
 
 test("nested constructors retain subtype parsing while omitting path, edit, patch and aggregate helpers", async () => {
