@@ -27,8 +27,8 @@ SQLiteの[RETURNING](https://sqlite.org/lang_returning.html)と[式のsubquery](
 
 - SQLiteのmasterでは、RETURNING内の対象表参照を内側のsubqueryまで辿って行ごとの評価にする変更が入っている。SQLiteの文書はこの種の自己参照を「Self-Referential Subqueries Are Indeterminate」として結果を保証していない。SQLikeは公開版3.53.4 / 3.54.1の規則に合わせ、版が上がったら再確認する。
 - SQLiteは結合を含むsubqueryに自動索引を作ることがあり、その索引は文に一度だけ作られる。RETURNINGで対象表と別の表を結合したsubqueryは、自動索引が古い値を返し、行ごとの評価と異なる結果になる。`PRAGMA automatic_index=OFF`のSQLiteはSQLikeと同じ値を返す。SQLikeは自動索引を持たず、行ごとの値を返す。
-- INSERT SELECTは、SQLiteではtriggerもRETURNINGもなく対象表を読まない場合に1行ずつ挿入する。SQLikeは常にSELECTを先に実体化するため、そのSELECTの`last_insert_rowid()`は前の行を見ない。
-- VALUESの値の個数が異なる場合の拒否はSQLiteと同じく書込前に行うが、エラー文は異なる。
+- INSERT SELECTは、SQLiteではINSERT triggerもRETURNINGもなく対象表を読まない場合に1行ずつ挿入する。SQLikeも行ごとに進められる形は同じく挿入し、計算時点が計画で決まる形で`last_insert_rowid()`を読むものや、REPLACE / DO UPDATEが変えうる表を読むものは書込前に拒否する。条件と残る差は[INSERT SELECTの逐次挿入](insert-select-streaming.md)。
+- VALUESとSELECTの値の個数の拒否はSQLiteと同じく書込前に行い、文言も本家に揃えた。SELECTが行を返さない場合も拒否する。
 - 相関subqueryの中のCTE・FROM subquery・viewを、SQLiteは2回以上展開されるときやco-routineにできない位置にあるときに文で一度だけ計算する。SQLikeは計算する時点を揃えられる形で同じく一度だけ計算し、揃えられない形で文が変更する表を読むものは書込前に拒否する。条件と残る差は[文で一度だけ計算するCTE](cte-materialization.md)。`MATERIALIZED`指定は構文エラーのまま。
 - SELECTのCTE解決（後に宣言されたCTEの参照、非再帰CTEの自己参照、LIMIT / OFFSETで見える名前）は[CTEの名前解決](cte-resolution.md)でSQLiteに合わせた。INSERT VALUESが対象表を読むかの判定もこの解決に従う。
 

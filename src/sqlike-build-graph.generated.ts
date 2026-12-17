@@ -296,6 +296,7 @@ export const sqlikeBuildGraph = {
         "glob.mbt",
         "index_definition.mbt",
         "index_metadata.mbt",
+        "insert_select.mbt",
         "interface.mbt",
         "interface_compiler.mbt",
         "join.mbt",

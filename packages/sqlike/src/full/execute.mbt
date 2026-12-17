@@ -399,6 +399,24 @@ fn after_delete_triggers(
 }
 
 ///|
+/// SQLite's check that INSERT supplies one value for each target column.
+fn insert_value_count(
+  stmt : Insertion,
+  columns : Int32,
+  values : Int32,
+) -> Unit raise SqlError {
+  guard values == columns else {
+    fail(
+      if stmt.columns.is_empty() {
+        "table \{stmt.table} has \{columns} columns but \{values} values were supplied"
+      } else {
+        "\{values} values for \{columns} columns"
+      },
+    )
+  }
+}
+
+///|
 fn insert_rows(
   store : Store,
   stmt : Insertion,
@@ -416,17 +434,8 @@ fn insert_rows(
   defer {
     store.triggers.conflict_override = prior_override
   }
-  let stmt = if stmt.selection is Some(select) {
-    let rows = select_rows(store, select, params, 0)
-    {
-      ..stmt,
-      selection: None,
-      values: rows.map(row => {
-        row.filter(b => !b.hidden).map(b => Literal(b.value))
-      }),
-    }
-  } else {
-    stmt
+  guard stmt.values.all(row => row.length() == stmt.values[0].length()) else {
+    fail("all VALUES must have the same number of terms")
   }
   let table = get_table(store, stmt.table)
   prepare_foreign_table(store, table)
@@ -484,12 +493,38 @@ fn insert_rows(
   )
   prepare_returning(stmt.returning, evaluation(store, params, template))
   for expressions in stmt.values {
-    guard expressions.is_empty() || expressions.length() == columns.length() else {
-      fail("table column/value count mismatch")
+    if !expressions.is_empty() {
+      insert_value_count(stmt, columns.length(), expressions.length())
     }
     for e in expressions {
       prepare_expression(e, evaluation(store, params, []), false, false)
     }
+  }
+  let streamed = match stmt.selection {
+    Some(select) if CAP_STATEMENT_INSERT => {
+      insert_value_count(
+        stmt,
+        columns.length(),
+        selection_template(select, evaluation(store, params, []))
+        .filter(b => !b.hidden)
+        .length(),
+      )
+      insert_select_streams(store, table, stmt, select)
+    }
+    _ => false
+  }
+  // The SELECT runs after the statement is prepared, as in SQLite.
+  let stmt = if stmt.selection is Some(select) && !streamed {
+    let rows = select_rows(store, select, params, 0)
+    {
+      ..stmt,
+      selection: None,
+      values: rows.map(row => {
+        row.filter(b => !b.hidden).map(b => Literal(b.value))
+      }),
+    }
+  } else {
+    stmt
   }
   // SQLite fills a temporary table from VALUES before the first row is written
   // when INSERT triggers or RETURNING exist or a value reads the target table;
@@ -550,7 +585,7 @@ fn insert_rows(
       t.event == "insert"
     })
   let supplied = Array::make(table.columns.length(), false)
-  if !stmt.values.is_empty() && !stmt.values[0].is_empty() {
+  if streamed || (!stmt.values.is_empty() && !stmt.values[0].is_empty()) {
     for column in columns {
       if column >= 0 {
         supplied[column] = true
@@ -560,8 +595,10 @@ fn insert_rows(
     }
   }
   let defaults = table.columns.mapi((i, _) => i).filter(i => !supplied[i])
-  store.changes = 0
-  for r, expressions in stmt.values {
+  // Each row is computed, checked and written before the next one.
+  let staged = staged
+  let target = target
+  fn insert_one(r : Int32, expressions : Array[Expr]) -> Unit raise SqlError {
     let mut values : Array[Value] = Array::make(table.columns.length(), Null)
     for i in defaults {
       values[i] = column_default(store, table, table.columns[i], params)
@@ -628,7 +665,7 @@ fn insert_rows(
         None,
         Some(trigger_row),
       ) {
-      continue
+      return
     }
     let mut event = "insert"
     let mut before : StoredRow? = None
@@ -649,7 +686,7 @@ fn insert_rows(
     check_row(store, table, values, params) catch {
       SqlError(message) =>
         if stmt.conflict == "ignore" && ignorable_row_constraint(message) {
-          continue
+          return
         } else {
           fail(message)
         }
@@ -666,7 +703,7 @@ fn insert_rows(
     }
     if duplicate is Some(previous) {
       if stmt.conflict == "ignore" {
-        continue
+        return
       }
       if stmt.conflict == "nothing" || stmt.conflict == "update" {
         let matched = if target is None && rowid_duplicate is Some(row) {
@@ -685,7 +722,7 @@ fn insert_rows(
           fail("UNIQUE constraint failed: " + table.name)
         }
         if stmt.conflict == "nothing" {
-          continue
+          return
         }
         let excluded = row_environment(table, { id, values, }, "excluded")
         if truth(
@@ -699,7 +736,7 @@ fn insert_rows(
             ),
           ) !=
           1 {
-          continue
+          return
         }
         let next = updated_row(
           store,
@@ -718,10 +755,10 @@ fn insert_rows(
             Some(previous),
             Some(next),
           ) {
-          continue
+          return
         }
         if !check_updated_row(store, table, previous, next, params) {
-          continue
+          return
         }
         event = "update"
         before = Some(previous)
@@ -796,6 +833,38 @@ fn insert_rows(
     guard table.rows.length() <= 100000 else {
       fail("SQL table resource limit")
     }
+  }
+
+  store.changes = 0
+  match stmt.selection {
+    Some(select) if streamed => {
+      if CAP_EXPRESSION_SUBQUERY {
+        let frames = store.triggers.frames
+        store.triggers.frames = {
+          ..frames,
+          onces: frames.onces +
+          insert_select_frames(store, params, select, table.name),
+        }
+      }
+      ignore(
+        select_relation_in(
+          select,
+          { ..evaluation(store, params, []), depth: 0, },
+          false,
+          each=Some(
+            select_stream(row => {
+              let values = row.filter(b => !b.hidden).map(b => Literal(b.value))
+              insert_value_count(stmt, columns.length(), values.length())
+              insert_one(-1, values)
+            }),
+          ),
+        ),
+      )
+    }
+    _ =>
+      for r, expressions in stmt.values {
+        insert_one(r, expressions)
+      }
   }
   result
 }

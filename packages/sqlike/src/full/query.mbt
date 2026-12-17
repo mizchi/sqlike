@@ -219,8 +219,16 @@ fn select_relation_in(
   existence : Bool,
   prepared~ : PreparedSelection? = None,
   source_only~ : Bool = false,
+  each~ : SelectStream? = None,
 ) -> Relation raise SqlError {
+  // A streamed INSERT SELECT takes each row as it is computed
+  // (`stream_selection_rows`), so no plan may produce the rows at once.
+  let streamed = CAP_STATEMENT_INSERT && each is Some(_)
   if CAP_QUERY_COMPOUND && select.compound is Some(_) {
+    if CAP_STATEMENT_INSERT && each is Some(stream) {
+      stream_compound_rows(select, context, stream)
+      return { rows: [], template: [], }
+    }
     return compound_relation(select, context, existence)
   }
   let store = context.store
@@ -249,6 +257,7 @@ fn select_relation_in(
       output=Some(output_template),
     )
     if CAP_QUERY_SOURCE &&
+      !streamed &&
       inferred.point is Some(plan) &&
       execute_bound_point(plan, store, params) is Some(rows) {
       return { rows, template: output_template, }
@@ -284,6 +293,7 @@ fn select_relation_in(
     CAP_FUNCTION_AGGREGATES &&
     FEATURE_JSON_TABLE &&
     (!FEATURE_UPDATE_FROM || !source_only) &&
+    !streamed &&
     !existence &&
     json_table_aggregate(select, execution, output_template) is Some(result) {
     return result
@@ -291,6 +301,7 @@ fn select_relation_in(
   if CAP_QUERY_SOURCE &&
     CAP_FUNCTION_AGGREGATES &&
     (!FEATURE_UPDATE_FROM || !source_only) &&
+    !streamed &&
     !existence &&
     simple_aggregate(
       select,
@@ -314,6 +325,7 @@ fn select_relation_in(
   if CAP_QUERY_SOURCE &&
     !existence &&
     (!FEATURE_UPDATE_FROM || !source_only) &&
+    !streamed &&
     simple_relation(
       select,
       execution,
@@ -453,6 +465,10 @@ fn select_relation_in(
   let base : Evaluation = { ..execution, ctes, row: template, }
   if FEATURE_UPDATE_FROM && source_only {
     return { rows: input, template, }
+  }
+  if CAP_STATEMENT_INSERT && each is Some(stream) {
+    stream_selection_rows(select, base, input, stream)
+    return { rows: [], template: output_template, }
   }
   input = input.filter(row => {
     truth(evaluate(select.predicate, { ..base, row, })) == 1
@@ -788,10 +804,12 @@ fn selection_template(
   let mut output = project_template(select.projections, base)
   if CAP_QUERY_COMPOUND && select.compound is Some(arms) {
     let templates = [output]
-    for (_, arm) in arms {
+    for (op, arm) in arms {
       let template = selection_template(arm, { ..context, ctes, })
       guard template.length() == output.length() else {
-        fail("SELECTs do not have the same number of result columns")
+        fail(
+          "SELECTs to the left and right of \{op.to_upper()} do not have the same number of result columns",
+        )
       }
       templates.push(template)
     }

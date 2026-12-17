@@ -1,6 +1,6 @@
 # TODO
 
-更新: 2026-12-16。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0。公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
+更新: 2026-12-17。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0。公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
 
 優先順と完了条件はここで管理し、仕様・過去の測定は[状態台帳](docs/internal/status-and-improvement-plan.md)と各詳細ページへ残す。チェックは実装・必要な検証が完了したときだけ付ける。未対応の明示拒否は許容するが、成功した値・型・列名・順序と失敗後の状態を変えない。
 
@@ -47,13 +47,14 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **S03後続（浮動小数点format・ordinal・追加escape）**: `%f / %e / %E / %g / %G`を本家の`sqlite3FpDecode`と浮動小数点printfの整数演算移植で実装した。10の冪の表と128 / 160bit積、桁列での四捨五入、16桁（`!`で20桁）の上限、`%!.17g`の短縮、`# / ! / , / 0`、無限大を本家と揃えた。`%r`、`%#q / %#Q`、後に書いた符号flagを優先する規則も追加。3.53.4 / 3.54.1の浮動小数点経路が同じことを確認し、両版との約410万組のfuzz、6経路の差分と両版の一致、1 MiB上限での原子性、コード除去を検査。formatを使うruntimeはBrotli約2.4 KiB増、使わないruntimeは不変。`%j / %J`は版差のため拒否を維持。[範囲と計測](docs/internal/format-functions.md#浮動小数点)
 - [x] **S03後続（unistr・unhex・likelihood）**: 関数群`unistr`（`unistr / unistr_quote`）・`unhex`・`likelihood`（`likely / unlikely / likelihood`）を追加した。`%#Q`と`unistr_quote`は同じescape処理を共有し、埋め込みNUL・区切り文字・NULLを本家と揃えた。`likely`系は値とJSON subtypeを保ち、列のcollation / affinityは引き継がない。`likelihood`の第2引数は0.0〜1.0の浮動小数点literalに限り、本家と同じ文言でprepare時に拒否。surrogateとU+10FFFF超の`unistr`はportable TEXTに入らないため明示拒否。両版の一致を確かめた17問を6経路で差分検証し、生成列・式索引、拒否時の非変更、関数群ごとの独立選択とコード除去を検査。使わないruntimeはJS +698 / Wasm +524 bytes（Brotliでは最大+95）。libm依存の数学関数・乱数・日時は別の関数群として残す。[範囲と計測](docs/internal/text-escape-functions.md)
 - [x] **P12c残り（相関subquery内CTEの実体化）**: INSERT / UPDATE / DELETEの式の中で、SQLiteが文で一度だけ計算するCTE・FROM subquery・view（平坦化されず、2回以上展開されるかRETURNINGから届くか、外部結合・CROSS JOIN・平坦化されない項の後にあるもの）を、計算時点を揃えられる形で同じく一度だけ計算する。同じSELECTが2回読むCTEはそのSELECTの開始時、先頭WITHのCTEは読むSELECTがすべて開始時に計算する形の場合。揃えられない形で変更される表を読むものは書込前に明示拒否し、catalog構築でも拒否する。WITH UPDATEの一律の拒否を外した。CROSS JOINはIR形式を変えずに記録し、JSON AOTではCTE本体を名前で繋ぎ直す。45例を6経路で差分検証し、拒否21例の非変更と両版の一致も確認。外部結合のWHEREによる単純化は拒否側に倒す。[条件と残る差](docs/internal/cte-materialization.md)
+- [x] **P12c残り（INSERT SELECTの逐次挿入）**: SQLiteが1行ずつ挿入する場合（INSERT triggerもRETURNINGもなく対象表を読まない）、一つのarmでGROUP BY・集約・window・ORDER BYのないSELECTを行ごとに、ORDER BYのないUNION ALLの鎖をarmごとに進め、各行を挿入してから次の行を計算する。SELECTの`last_insert_rowid()`が前の行を見て、`changes()`は文の前の値、後の行の失敗は前の行の制約違反の後に出る。計画で計算時点が決まる形（ORDER BY・GROUP BY・window・UNION / INTERSECT / EXCEPT）やFROM項の中で`last_insert_rowid()`を読むもの、REPLACE / DO UPDATEのtrigger・外部キー動作が変えうる表を読むものは書込前に明示拒否する。値の個数はSELECTを動かす前に検査し、文言を本家に揃えた。受理48例・失敗12例・拒否18例を6経路で差分検証し、両版の一致も確認。FROMの結合で起こるエラー後の`last_insert_rowid()`は異なる。[条件と残る差](docs/internal/insert-select-streaming.md)
 - [x] **P12c残り（CTE解決・LIMIT範囲）**: WITH句の前方参照を参照順に並べ替えて解決し、文が辿らないCTEはIRから外して評価しない。RECURSIVEなしの再帰、複数armのseed、自己参照・循環・重複名の拒否と文言を本家に合わせた。LIMIT / OFFSETは列のない範囲で解決し、外側の列は`no such column`、そのSELECTのCTEはsubqueryから読める。60例を6経路・両版で差分検証し、拒否時の非変更とcatalog構築時の拒否も確認。外側のWITHで外側の行を読むCTEを内側のLIMIT subqueryが読む形は受理のまま。[範囲と残る差](docs/internal/cte-resolution.md)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
 | 順番 | ID / 優先度 | 作業 | 完了の判断 |
 | --- | --- | --- | --- |
-| 1 | P12c残り / P2 | INSERT SELECTの逐次挿入 | SQLiteが1行ずつ挿入する条件（triggerもRETURNINGもなく対象表を読まない）を差分検証し、SELECTの`last_insert_rowid()` / `changes()`、失敗の順序、REPLACEとFK cascadeを本家に合わせる |
-| 2 | P14 / P1 | UNIQUE二次索引の衝突検査 | INSERT / UPDATE / SQLite画像importの衝突検査が表の全行を走査する（1万行のUNIQUE索引付き表のimportで約6分）。既存の二次索引cacheで同じkeyの範囲だけを調べ、partial index・collation・NULL・除外行と、cacheがない時の構築費用を比較 |
+| 1 | P14 / P1 | UNIQUE二次索引の衝突検査 | INSERT / UPDATE / SQLite画像importの衝突検査が表の全行を走査する（1万行のUNIQUE索引付き表のimportで約6分）。既存の二次索引cacheで同じkeyの範囲だけを調べ、partial index・collation・NULL・除外行と、cacheがない時の構築費用を比較。失敗の文言（本家は`UNIQUE constraint failed: t.a`、SQLikeは表名だけ）も揃える |
+| 2 | S05 / P2 | windowを使うSELECTの出力順 | ORDER BYのないSELECTでwindowを使うと、本家はwindowのsort順で行を返し、SQLikeは入力順で返す。PARTITION / ORDER BYの異なる複数windowを含めて順序を差分検証し、INSERT SELECTのrowid順も揃える |
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）
 
@@ -105,9 +106,9 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 
 - [ ] **S03 — scalarの残り**: random / randomblob、libm依存の数学関数（三角・対数・pow等）、format / printfの`%j / %J`（3.54.1のみ）。乱数源の注入と同期時の扱い、JS / Wasmと両版の丸め差を固定してから関数群ごとに追加する。[範囲](docs/internal/staged-sqlite-compatibility.md)
 - [ ] **S04 — 行値・UPDATE・CTEの残り**: EXISTS内の非ゼロ小数LIMIT（現在は明示拒否）、行値のsubquery operand / IN右辺compound、trigger本体のUPDATE FROM、CTE MATERIALIZED指定、相関subqueryの行値SETを行ごとに一度だけ評価する改善。先頭WITHのUPDATEと行値SETは追加済み。[行値](docs/internal/row-values.md) / [UPDATE FROM](docs/internal/update-from.md) / [WITH UPDATE](docs/internal/update-with.md)
-- [ ] **S05 — window・集約の残り**: 集約代表行規則の残り。named WINDOW・EXCLUDE、単一MIN / MAXの一意な代表行は実装済み。集約内ORDER BY / FILTERは実装済み。C02と重複して実装しない。
+- [ ] **S05 — window・集約の残り**: 集約代表行規則の残り、ORDER BYのないwindow SELECTの出力順。named WINDOW・EXCLUDE、単一MIN / MAXの一意な代表行は実装済み。集約内ORDER BY / FILTERは実装済み。C02と重複して実装しない。
 - [ ] **S06 — schemaの残り**: CTASのcompound affinity・乱数を伴う重複列名・固定日時初期化、引用付きDEFAULT式、生成列のREAL affinity / ALTER / STORED、TEMP、ATTACH / DETACH。[式DEFAULT / CTAS](docs/internal/schema-expressions.md) / [生成列](docs/internal/generated-columns.md)
-- [ ] **S07 — trigger・競合処理**: BEFORE書込、INSTEAD OF、RAISE(FAIL / ROLLBACK)、INSERT OR FAIL / ROLLBACK。部分成功・文取消・transaction取消と同期journalを区別する。
+- [ ] **S07 — trigger・競合処理**: BEFORE書込、INSTEAD OF、RAISE(FAIL / ROLLBACK)、INSERT OR FAIL / ROLLBACK、`INSERT OR REPLACE … ON CONFLICT … DO UPDATE`の対象外制約の置換（現在は制約違反）、prepare時のエラー後の`changes()`（本家は前の値を保ち、SQLikeは0）。部分成功・文取消・transaction取消と同期journalを区別する。
 - [ ] **S08 — JSON・日時の残り**: JSON tableの複合root・hidden入力制約・subtype追跡、JSON集約window等、JSON5 / JSONB、timediff / timezone。[JSON table](docs/internal/json-table-functions.md)
 - [ ] **S09 — 診断・metadata**: その他PRAGMA、ANALYZE / REINDEX / VACUUM / EXPLAIN、実際に検査するintegrity_check。sqlite_schemaの物理rootpage / rowidは追跡しておらず明示拒否。旧形式から復元できない索引宣言順・方向は移行契約を先に決める。
 - [ ] **S10 — 仮想table**: FTS5 SQL / 保存互換、RTree、汎用virtual table API。既存の独立したFTS APIとは別の実装として扱う。
