@@ -41,15 +41,7 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
     for name, _ in names {
       reserved[name] = true
     }
-    let own = identifier(c.0)
-    let shaped = recursive_cte({ ..c.1, recursive: Some(true), }, c.0, c.1)
-    if names.contains(own) {
-      // SQLite needs no RECURSIVE keyword for a compound that names itself in
-      // the FROM of a later arm; any other self reference is an error.
-      guard shaped && !recursive_reference_elsewhere(c.1, own) else {
-        fail("circular reference: " + c.0)
-      }
-    }
+    let shaped = cte_recursion(c.1, c.0) >= 0
     recursive.push(shaped)
     let edges : Array[Int32] = []
     for name, _ in names {
@@ -114,33 +106,23 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
 }
 
 ///|
-/// Whether a recursive CTE names itself anywhere but the FROM of a compound
-/// arm after the first: SQLite rejects those references.
-fn recursive_reference_elsewhere(body : Selection, own : String) -> Bool {
-  let names : Map[String, Bool] = Map([])
-  selection_source_names({ ..body, compound: None, }, names)
-  for arm in body.compound.unwrap_or([]) {
-    selection_source_names({ ..arm.1, sources: [], }, names)
-    for source in arm.1.sources {
-      expression_source_names(source.on, names)
-    }
-  }
-  names.contains(own)
-}
-
-///|
 /// Every name a FROM reads in `select`, through its CTEs, compound arms,
-/// FROM subqueries and expression subqueries. Views are not followed.
+/// FROM subqueries and expression subqueries. Views are not followed. With
+/// shadow, a name that a WITH inside `select` defines is left out where that
+/// WITH is in scope.
 fn selection_source_names(
   select : Selection,
   names : Map[String, Bool],
+  shadow~ : Bool = false,
 ) -> Unit {
+  let scoped = shadow && !select.ctes.is_empty()
+  let found : Map[String, Bool] = if scoped { Map([]) } else { names }
   for c in select.ctes {
-    selection_source_names(c.1, names)
+    selection_source_names(c.1, found, shadow~)
   }
   for source in select.sources {
-    names[identifier(source.name)] = true
-    expression_source_names(source.on, names)
+    found[identifier(source.name)] = true
+    expression_source_names(source.on, found, shadow~)
   }
   for
     e in select.projections.map(p => p.expression) +
@@ -148,26 +130,38 @@ fn selection_source_names(
     select.groups +
     [select.having, select.limit, select.offset] +
     select.orders.map(o => o.expression) {
-    expression_source_names(e, names)
+    expression_source_names(e, found, shadow~)
   }
   for arm in select.compound.unwrap_or([]) {
-    selection_source_names(arm.1, names)
+    selection_source_names(arm.1, found, shadow~)
+  }
+  if scoped {
+    let bound = select.ctes.map(c => identifier(c.0))
+    for name, _ in found {
+      if !bound.contains(name) {
+        names[name] = true
+      }
+    }
   }
 }
 
 ///|
-fn expression_source_names(e : Expr, names : Map[String, Bool]) -> Unit {
+fn expression_source_names(
+  e : Expr,
+  names : Map[String, Bool],
+  shadow~ : Bool = false,
+) -> Unit {
   fn visit(x : Expr) {
-    expression_source_names(x, names)
+    expression_source_names(x, names, shadow~)
   }
 
   match e {
     InSelect(left, select) => {
       visit(left)
-      selection_source_names(select, names)
+      selection_source_names(select, names, shadow~)
     }
     ScalarSelect(select) | Exists(select) =>
-      selection_source_names(select, names)
+      selection_source_names(select, names, shadow~)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => {
       visit(a)

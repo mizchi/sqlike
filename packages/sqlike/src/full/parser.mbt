@@ -929,6 +929,7 @@ fn Parser::selection(
     }
     None => ([], None, [])
   }
+  let with_count = ctes.length()
   let is_values = p.take("values")
   if !is_values {
     p.expect("select")
@@ -1055,7 +1056,7 @@ fn Parser::selection(
     Literal(Integer(0L))
   }
   p.depth -= 1
-  {
+  let parsed : Selection = {
     ctes,
     projections,
     sources,
@@ -1077,6 +1078,11 @@ fn Parser::selection(
     } else {
       Some(names)
     },
+  }
+  if CAP_QUERY_CTE {
+    resolve_with_clause(parsed, with_count)
+  } else {
+    parsed
   }
 }
 

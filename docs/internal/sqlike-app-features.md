@@ -20,7 +20,7 @@
 | 移行 | テーブル名変更・列名変更・列削除。FK・index・view・triggerの参照と保存DDLを更新し、参照が残る列の削除は拒否 |
 | 集約 | group_concat / string_agg、COUNT / SUM等とgroup_concatのDISTINCT引数 |
 | window | PARTITION BY、lag / lead、row_number / rank / dense_rank / percent_rank / cume_dist / ntile、first_value / last_value / nth_value、集約の累積・移動frame |
-| 再帰CTE | WITH RECURSIVE、CTE列名、VALUES seed、行queue、UNION重複排除、LIMIT / OFFSET |
+| 再帰CTE | WITH RECURSIVE（形で判断し、キーワードは省略可）、CTE列名、VALUES seed、複数armのseed、行queue、UNION重複排除、LIMIT / OFFSET。CTEの前方参照と未使用CTEの扱いは[名前解決](cte-resolution.md) |
 
 新しいSELECT・DMLは動的JS / Wasm GC、AOT JS / Wasm GCから同じMoonBit実行器を使う。AOTではparserを配信しない。新しいoptional AST metadataを使わない既存programのJSON表現を維持する。DDLの移行は動的SQLまたはビルド時のschema更新で行い、AOTの固定schemaをその場で別schemaに読み替えない。
 

@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- CTE resolution follows SQLite: a CTE may read one declared later in the same WITH; a compound that reads itself in the FROM of its trailing UNION / UNION ALL arms is recursive without the RECURSIVE keyword, and the arms before them form the seed; CTEs the statement never reaches are not evaluated, so their errors no longer fail the statement. Non-recursive self references, cycles and other recursive shapes fail with SQLite's message (`circular reference`, `multiple references to recursive table`, `multiple recursive references`), and a duplicate WITH name fails with `duplicate WITH table name`. Previously the later duplicate won, some shapes returned wrong rows, and a seed of several arms hit the resource limit.
+- LIMIT and OFFSET no longer see columns of their SELECT or an enclosing one, matching SQLite's `no such column`; UPDATE and DELETE with such a subquery used to write. Their subqueries can now read the SELECT's own CTEs.
 - `format`/`printf` with both `+` and space flags now uses the flag written last, as SQLite does, instead of always preferring `+`.
 - An aliased UPDATE without FROM (`UPDATE t AS d SET …`) now evaluates SET row by row as SQLite does, instead of computing every row's values before the first write, and is allowed in trigger bodies.
 - `(VALUES …)` is accepted as a scalar subquery and as the right side of IN.

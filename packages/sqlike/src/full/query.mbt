@@ -823,10 +823,59 @@ fn selection_template(
     }
   }
   if CAP_QUERY_LIMIT_OFFSET {
-    prepare_expression(select.limit, context, false, false)
-    prepare_expression(select.offset, context, false, false)
+    let scope = limit_scope(select, context, base)
+    prepare_expression(select.limit, scope, false, false)
+    prepare_expression(select.offset, scope, false, false)
   }
   output
+}
+
+///|
+/// SQLite resolves LIMIT and OFFSET with no columns in scope, neither this
+/// SELECT's nor an enclosing one's; their subqueries still see the CTEs. A
+/// CTE is resolved where it is named, so the CTEs of this SELECT that the
+/// subqueries reach are prepared again without the enclosing rows.
+fn limit_scope(
+  select : Selection,
+  context : Evaluation,
+  base : Evaluation,
+) -> Evaluation raise SqlError {
+  let scope = { ..base, row: [], outer: [], }
+  guard CAP_QUERY_CTE &&
+    !select.ctes.is_empty() &&
+    (has_subquery(select.limit) || has_subquery(select.offset)) else {
+    return scope
+  }
+  let wanted : Map[String, Bool] = Map([])
+  expression_source_names(select.limit, wanted, shadow=true)
+  expression_source_names(select.offset, wanted, shadow=true)
+  let mut grown = true
+  while grown {
+    grown = false
+    for c in select.ctes {
+      let name = identifier(c.0)
+      if wanted.contains(name) {
+        let names : Map[String, Bool] = Map([])
+        selection_source_names(c.1, names, shadow=true)
+        for n, _ in names {
+          if !wanted.contains(n) {
+            wanted[n] = true
+            grown = true
+          }
+        }
+      }
+    }
+  }
+  let ctes : Map[String, Relation] = Map(context.ctes.to_array())
+  for c in select.ctes {
+    let name = identifier(c.0)
+    ctes[name] = if wanted.contains(name) {
+      prepare_cte(select, c.0, c.1, { ..scope, ctes, })
+    } else {
+      base.ctes[name]
+    }
+  }
+  { ..scope, ctes, }
 }
 
 ///|

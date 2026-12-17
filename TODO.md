@@ -46,11 +46,12 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **S05（named WINDOW・EXCLUDE）**: 既存のwindowFunctions内で、WINDOW句・`OVER name`・`OVER (base …)`をparse時に解決し、PARTITION / ORDER BY / frameの上書き規則と文言を本家に合わせた。WINDOW句内の上書き違反は未使用でも拒否し、未使用定義の列は解決しない。`window`だけの別名も維持。EXCLUDE CURRENT ROW / GROUP / TIES / NO OTHERSをROWS / RANGE / GROUPSで評価し、frame種類の文字列へ記録してcodecを変えず、知らない種類を以前のreaderが拒否することを確認。引用付きwindow名、重複名の参照、前方・自己・不明のbaseは明示拒否。35例を6経路で差分検証し、拒否時のcatalog失敗と機能除去も確認。[範囲と拒否](docs/internal/named-window.md)
 - [x] **S03後続（浮動小数点format・ordinal・追加escape）**: `%f / %e / %E / %g / %G`を本家の`sqlite3FpDecode`と浮動小数点printfの整数演算移植で実装した。10の冪の表と128 / 160bit積、桁列での四捨五入、16桁（`!`で20桁）の上限、`%!.17g`の短縮、`# / ! / , / 0`、無限大を本家と揃えた。`%r`、`%#q / %#Q`、後に書いた符号flagを優先する規則も追加。3.53.4 / 3.54.1の浮動小数点経路が同じことを確認し、両版との約410万組のfuzz、6経路の差分と両版の一致、1 MiB上限での原子性、コード除去を検査。formatを使うruntimeはBrotli約2.4 KiB増、使わないruntimeは不変。`%j / %J`は版差のため拒否を維持。[範囲と計測](docs/internal/format-functions.md#浮動小数点)
 - [x] **S03後続（unistr・unhex・likelihood）**: 関数群`unistr`（`unistr / unistr_quote`）・`unhex`・`likelihood`（`likely / unlikely / likelihood`）を追加した。`%#Q`と`unistr_quote`は同じescape処理を共有し、埋め込みNUL・区切り文字・NULLを本家と揃えた。`likely`系は値とJSON subtypeを保ち、列のcollation / affinityは引き継がない。`likelihood`の第2引数は0.0〜1.0の浮動小数点literalに限り、本家と同じ文言でprepare時に拒否。surrogateとU+10FFFF超の`unistr`はportable TEXTに入らないため明示拒否。両版の一致を確かめた17問を6経路で差分検証し、生成列・式索引、拒否時の非変更、関数群ごとの独立選択とコード除去を検査。使わないruntimeはJS +698 / Wasm +524 bytes（Brotliでは最大+95）。libm依存の数学関数・乱数・日時は別の関数群として残す。[範囲と計測](docs/internal/text-escape-functions.md)
+- [x] **P12c残り（CTE解決・LIMIT範囲）**: WITH句の前方参照を参照順に並べ替えて解決し、文が辿らないCTEはIRから外して評価しない。RECURSIVEなしの再帰、複数armのseed、自己参照・循環・重複名の拒否と文言を本家に合わせた。LIMIT / OFFSETは列のない範囲で解決し、外側の列は`no such column`、そのSELECTのCTEはsubqueryから読める。60例を6経路・両版で差分検証し、拒否時の非変更とcatalog構築時の拒否も確認。外側のWITHで外側の行を読むCTEを内側のLIMIT subqueryが読む形は受理のまま。[範囲と残る差](docs/internal/cte-resolution.md)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
 | 順番 | ID / 優先度 | 作業 | 完了の判断 |
 | --- | --- | --- | --- |
-| 1 | P12c残り / P2 | INSERT SELECTの逐次挿入・subqueryのLIMIT外側参照・相関subquery内CTEの実体化・CTEの前方参照と自己参照 | SQLiteが1行ずつ挿入する条件、LIMIT / OFFSETの外側列参照の拒否、`MATERIALIZED`や複数参照のCTEを文で一度だけ計算する条件、後に宣言したCTEの解決と非再帰の自己参照の拒否を差分検証。条件が揃えばWITH UPDATEの一度だけ計算されうるCTEの拒否も外す |
+| 1 | P12c残り / P2 | INSERT SELECTの逐次挿入・相関subquery内CTEの実体化 | SQLiteが1行ずつ挿入する条件、`MATERIALIZED`や複数参照のCTEを文で一度だけ計算する条件を差分検証。条件が揃えばWITH UPDATEの一度だけ計算されうるCTEの拒否も外す |
 | 2 | P14 / P1 | UNIQUE二次索引の衝突検査 | INSERT / UPDATE / SQLite画像importの衝突検査が表の全行を走査する（1万行のUNIQUE索引付き表のimportで約6分）。既存の二次索引cacheで同じkeyの範囲だけを調べ、partial index・collation・NULL・除外行と、cacheがない時の構築費用を比較 |
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）

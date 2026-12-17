@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: a196558d2782c982097fef64ef2c2ebac65cbd81f43e8f71936c859407176b22
+// Source SHA256: b3b89a549dc535937fe491ed2351e7382c89c6305a1c6979813922ef411decc3
 
 // Source: aggregate_filter.mbt
 
@@ -5751,16 +5751,31 @@ fn execute_recursive_cte(
   query : Selection,
   ctx : Evaluation,
 ) -> Relation raise SqlError {
-  guard query.compound is Some(arms) && query.orders.is_empty() else {
+  guard query.compound is Some(all_arms) && query.orders.is_empty() else {
     fail("unsupported recursive CTE ordering")
   }
-  guard arms.all(p => p.0 == "union" || p.0 == "union all") else {
+  // The trailing arms with the last operator that read the CTE run per row;
+  // the arms before them belong to the seed, as in SQLite.
+  let own = identifier(name)
+  let op = all_arms[all_arms.length() - 1].0
+  let mut start = all_arms.length()
+  while start > 0 &&
+        all_arms[start - 1].0 == op &&
+        cte_from_references(all_arms[start - 1].1, own) > 0 {
+    start -= 1
+  }
+  guard (op == "union" || op == "union all") && start < all_arms.length() else {
     fail("recursive CTE requires UNION")
   }
+  let arms = all_arms[start:].to_array()
   let template = prepare_cte(owner, name, query, ctx).template
   let core = {
     ..query,
-    compound: None,
+    compound: if start == 0 {
+      None
+    } else {
+      Some(all_arms[0:start].to_array())
+    },
     orders: [],
     limit: Literal(Integer(-1L)),
     offset: Literal(Integer(0L)),
@@ -5768,7 +5783,7 @@ fn execute_recursive_cte(
   let seed = cte_names(owner, name, select_relation_in(core, ctx, false))
   let queue : Array[Environment] = []
   let result : Array[Environment] = []
-  let distinct = arms[0].0 == "union"
+  let distinct = op == "union"
   fn enqueue(row : Environment) -> Unit {
     if !distinct ||
       !queue.any(r => {
@@ -5817,6 +5832,191 @@ fn execute_recursive_cte(
     cursor += 1
   }
   { template, rows: result, }
+}
+
+///|
+/// How many FROM items of `arm` itself name `own`.
+fn cte_from_references(arm : Selection, own : String) -> Int32 {
+  arm.sources.filter(s => identifier(s.name) == own).length()
+}
+
+///|
+/// Whether `own` appears in `arm` outside its own FROM item names: in ON,
+/// FROM subqueries, expressions, CTEs or later compound arms.
+fn cte_named_beyond_from(arm : Selection, own : String) -> Bool {
+  let names : Map[String, Bool] = Map([])
+  selection_source_names({ ..arm, sources: [], }, names, shadow=true)
+  for source in arm.sources {
+    expression_source_names(source.on, names, shadow=true)
+  }
+  names.contains(own)
+}
+
+///|
+/// SQLite's rules for a CTE body that names its own CTE, with or without the
+/// RECURSIVE keyword. The recursive arms are the trailing compound arms that
+/// share the last operator, which must be UNION or UNION ALL, and name the
+/// CTE in their own FROM; the arms before them are the seed. Returns the index
+/// of the first recursive arm in `body.compound`, or -1 when the body does not
+/// name itself. Every other self reference fails with SQLite's message.
+fn cte_recursion(body : Selection, name : String) -> Int32 raise SqlError {
+  let own = identifier(name)
+  let names : Map[String, Bool] = Map([])
+  selection_source_names(body, names, shadow=true)
+  if !names.contains(own) {
+    return -1
+  }
+  let arms = body.compound.unwrap_or([])
+  let mut start = arms.length()
+  if !arms.is_empty() {
+    let op = arms[arms.length() - 1].0
+    if op == "union" || op == "union all" {
+      let mut k = arms.length() - 1
+      while k >= 0 && arms[k].0 == op {
+        let count = cte_from_references(arms[k].1, own)
+        if count == 0 {
+          break
+        }
+        guard count == 1 else {
+          fail("multiple references to recursive table: " + name)
+        }
+        start = k
+        k -= 1
+      }
+    }
+  }
+  guard start < arms.length() else { fail("circular reference: " + name) }
+  let seed : Map[String, Bool] = Map([])
+  selection_source_names(
+    {
+      ..body,
+      compound: if start == 0 {
+        None
+      } else {
+        Some(arms[0:start].to_array())
+      },
+    },
+    seed,
+    shadow=true,
+  )
+  guard !seed.contains(own) else { fail("circular reference: " + name) }
+  for k in start..<arms.length() {
+    guard !cte_named_beyond_from(arms[k].1, own) else {
+      fail("multiple recursive references: " + name)
+    }
+  }
+  start
+}
+
+///|
+/// SQLite resolves a CTE name anywhere in its WITH clause and only for the
+/// CTEs the statement reaches. `select` holds the WITH CTEs first (`count` of
+/// them) and then its FROM subqueries. Unreached CTEs are dropped, a cycle
+/// among reached ones fails as SQLite reports it, and the reached CTEs are
+/// ordered so each follows the ones it reads, keeping declaration order where
+/// possible, as SQLike evaluates them in order. A recursive shape makes the
+/// clause recursive even without the RECURSIVE keyword.
+fn resolve_with_clause(
+  select : Selection,
+  count : Int32,
+) -> Selection raise SqlError {
+  if count == 0 {
+    return select
+  }
+  let withs = select.ctes[0:count].to_array()
+  let index : Map[String, Int32] = Map([])
+  for i, c in withs {
+    let name = identifier(c.0)
+    guard !index.contains(name) else {
+      fail("duplicate WITH table name: " + c.0)
+    }
+    index[name] = i
+  }
+  fn reads(names : Map[String, Bool], skip : Int32) -> Array[Int32] {
+    let out : Array[Int32] = []
+    for name, _ in names {
+      if index.get(name) is Some(j) && j != skip {
+        out.push(j)
+      }
+    }
+    out
+  }
+
+  let body : Map[String, Bool] = Map([])
+  selection_source_names(
+    { ..select, ctes: select.ctes[count:].to_array(), },
+    body,
+    shadow=true,
+  )
+  let roots = reads(body, -1)
+  let deps : Array[Array[Int32]?] = Array::make(count, None)
+  let mut recursive = select.recursive == Some(true)
+  // Depth-first from the body's references, as SQLite expands them: 0 not
+  // reached, 1 open, 2 done. A CTE found open again is a circular reference.
+  let state = Array::make(count, 0)
+  fn visit(i : Int32) -> Unit raise SqlError {
+    if state[i] == 2 {
+      return
+    }
+    guard state[i] == 0 else { fail("circular reference: " + withs[i].0) }
+    state[i] = 1
+    if cte_recursion(withs[i].1, withs[i].0) >= 0 {
+      recursive = true
+    }
+    let names : Map[String, Bool] = Map([])
+    selection_source_names(withs[i].1, names, shadow=true)
+    let edges = reads(names, i)
+    deps[i] = Some(edges)
+    for j in edges {
+      visit(j)
+    }
+    state[i] = 2
+  }
+
+  for i in roots {
+    visit(i)
+  }
+  // Declaration order, moving each reached CTE after the ones it reads.
+  let placed = Array::make(count, false)
+  let order : Array[Int32] = []
+  fn place(i : Int32) -> Unit {
+    if placed[i] {
+      return
+    }
+    placed[i] = true
+    for j in deps[i].unwrap_or([]) {
+      place(j)
+    }
+    order.push(i)
+  }
+
+  for i in 0..<count {
+    if state[i] == 2 {
+      place(i)
+    }
+  }
+  if order.length() == count &&
+    order.mapi((position, i) => position == i).all(same => same) &&
+    recursive == (select.recursive == Some(true)) {
+    return select
+  }
+  let kept = order.map(i => identifier(withs[i].0))
+  {
+    ..select,
+    ctes: order.map(i => withs[i]) + select.ctes[count:].to_array(),
+    recursive: if recursive {
+      Some(true)
+    } else {
+      None
+    },
+    cte_names: match
+      select.cte_names.map(names => {
+        names.filter(n => kept.contains(identifier(n.0)))
+      }) {
+      Some([]) => None
+      other => other
+    },
+  }
 }
 
 // Source: data.mbt
@@ -19380,6 +19580,7 @@ fn Parser::selection(
     }
     None => ([], None, [])
   }
+  let with_count = ctes.length()
   let is_values = p.take("values")
   if !is_values {
     p.expect("select")
@@ -19506,7 +19707,7 @@ fn Parser::selection(
     Literal(Integer(0L))
   }
   p.depth -= 1
-  {
+  let parsed : Selection = {
     ctes,
     projections,
     sources,
@@ -19528,6 +19729,11 @@ fn Parser::selection(
     } else {
       Some(names)
     },
+  }
+  if CAP_QUERY_CTE {
+    resolve_with_clause(parsed, with_count)
+  } else {
+    parsed
   }
 }
 
@@ -23104,10 +23310,59 @@ fn selection_template(
     }
   }
   if CAP_QUERY_LIMIT_OFFSET {
-    prepare_expression(select.limit, context, false, false)
-    prepare_expression(select.offset, context, false, false)
+    let scope = limit_scope(select, context, base)
+    prepare_expression(select.limit, scope, false, false)
+    prepare_expression(select.offset, scope, false, false)
   }
   output
+}
+
+///|
+/// SQLite resolves LIMIT and OFFSET with no columns in scope, neither this
+/// SELECT's nor an enclosing one's; their subqueries still see the CTEs. A
+/// CTE is resolved where it is named, so the CTEs of this SELECT that the
+/// subqueries reach are prepared again without the enclosing rows.
+fn limit_scope(
+  select : Selection,
+  context : Evaluation,
+  base : Evaluation,
+) -> Evaluation raise SqlError {
+  let scope = { ..base, row: [], outer: [], }
+  guard CAP_QUERY_CTE &&
+    !select.ctes.is_empty() &&
+    (has_subquery(select.limit) || has_subquery(select.offset)) else {
+    return scope
+  }
+  let wanted : Map[String, Bool] = Map([])
+  expression_source_names(select.limit, wanted, shadow=true)
+  expression_source_names(select.offset, wanted, shadow=true)
+  let mut grown = true
+  while grown {
+    grown = false
+    for c in select.ctes {
+      let name = identifier(c.0)
+      if wanted.contains(name) {
+        let names : Map[String, Bool] = Map([])
+        selection_source_names(c.1, names, shadow=true)
+        for n, _ in names {
+          if !wanted.contains(n) {
+            wanted[n] = true
+            grown = true
+          }
+        }
+      }
+    }
+  }
+  let ctes : Map[String, Relation] = Map(context.ctes.to_array())
+  for c in select.ctes {
+    let name = identifier(c.0)
+    ctes[name] = if wanted.contains(name) {
+      prepare_cte(select, c.0, c.1, { ..scope, ctes, })
+    } else {
+      base.ctes[name]
+    }
+  }
+  { ..scope, ctes, }
 }
 
 ///|
@@ -30259,15 +30514,7 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
     for name, _ in names {
       reserved[name] = true
     }
-    let own = identifier(c.0)
-    let shaped = recursive_cte({ ..c.1, recursive: Some(true), }, c.0, c.1)
-    if names.contains(own) {
-      // SQLite needs no RECURSIVE keyword for a compound that names itself in
-      // the FROM of a later arm; any other self reference is an error.
-      guard shaped && !recursive_reference_elsewhere(c.1, own) else {
-        fail("circular reference: " + c.0)
-      }
-    }
+    let shaped = cte_recursion(c.1, c.0) >= 0
     recursive.push(shaped)
     let edges : Array[Int32] = []
     for name, _ in names {
@@ -30332,33 +30579,23 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
 }
 
 ///|
-/// Whether a recursive CTE names itself anywhere but the FROM of a compound
-/// arm after the first: SQLite rejects those references.
-fn recursive_reference_elsewhere(body : Selection, own : String) -> Bool {
-  let names : Map[String, Bool] = Map([])
-  selection_source_names({ ..body, compound: None, }, names)
-  for arm in body.compound.unwrap_or([]) {
-    selection_source_names({ ..arm.1, sources: [], }, names)
-    for source in arm.1.sources {
-      expression_source_names(source.on, names)
-    }
-  }
-  names.contains(own)
-}
-
-///|
 /// Every name a FROM reads in `select`, through its CTEs, compound arms,
-/// FROM subqueries and expression subqueries. Views are not followed.
+/// FROM subqueries and expression subqueries. Views are not followed. With
+/// shadow, a name that a WITH inside `select` defines is left out where that
+/// WITH is in scope.
 fn selection_source_names(
   select : Selection,
   names : Map[String, Bool],
+  shadow~ : Bool = false,
 ) -> Unit {
+  let scoped = shadow && !select.ctes.is_empty()
+  let found : Map[String, Bool] = if scoped { Map([]) } else { names }
   for c in select.ctes {
-    selection_source_names(c.1, names)
+    selection_source_names(c.1, found, shadow~)
   }
   for source in select.sources {
-    names[identifier(source.name)] = true
-    expression_source_names(source.on, names)
+    found[identifier(source.name)] = true
+    expression_source_names(source.on, found, shadow~)
   }
   for
     e in select.projections.map(p => p.expression) +
@@ -30366,26 +30603,38 @@ fn selection_source_names(
     select.groups +
     [select.having, select.limit, select.offset] +
     select.orders.map(o => o.expression) {
-    expression_source_names(e, names)
+    expression_source_names(e, found, shadow~)
   }
   for arm in select.compound.unwrap_or([]) {
-    selection_source_names(arm.1, names)
+    selection_source_names(arm.1, found, shadow~)
+  }
+  if scoped {
+    let bound = select.ctes.map(c => identifier(c.0))
+    for name, _ in found {
+      if !bound.contains(name) {
+        names[name] = true
+      }
+    }
   }
 }
 
 ///|
-fn expression_source_names(e : Expr, names : Map[String, Bool]) -> Unit {
+fn expression_source_names(
+  e : Expr,
+  names : Map[String, Bool],
+  shadow~ : Bool = false,
+) -> Unit {
   fn visit(x : Expr) {
-    expression_source_names(x, names)
+    expression_source_names(x, names, shadow~)
   }
 
   match e {
     InSelect(left, select) => {
       visit(left)
-      selection_source_names(select, names)
+      selection_source_names(select, names, shadow~)
     }
     ScalarSelect(select) | Exists(select) =>
-      selection_source_names(select, names)
+      selection_source_names(select, names, shadow~)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => {
       visit(a)
