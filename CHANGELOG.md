@@ -4,6 +4,8 @@
 
 ### Added
 
+- A WITH clause in front of UPDATE. As in SQLite, each CTE is resolved where a FROM names it, may read the target row, and is evaluated again with that SELECT; forward references, recursive CTEs without `RECURSIVE` and unused CTEs behave as in SQLite. Catalogs record the `cte` query part and stay parser-free. SET or RETURNING may not reach a CTE that SQLite may compute once for the statement (one named twice, or a recursive one) when it reads a table the statement changes; such statements, and a nested WITH that redefines a statement CTE name, are rejected before any write.
+- Row-value SET assignments in UPDATE, UPDATE FROM and UPSERT: `SET (a,b)=(x,y)` needs no optional feature, and `SET (a,b)=(SELECT …)` takes the subquery's first row, or NULLs, with `rowValues`. Width mismatches fail with SQLite's message before any write.
 - Drizzle relational queries (`db.query.*` `findMany`/`findFirst` with `with`, `columns`, `extras`, `where`, `orderBy`, `limit`/`offset`) in the synchronous adapter. Related rows are decoded with each column's type, so `sqliteInt64()` keeps every digit and unsafe `number` integers are rejected there too. They need the full engine; the baseline entry rejects their JSON functions. A relation nested inside another relation stays explicitly rejected by the SQLike engine because SQLite 3.53.4 and 3.54.1 disagree on its JSON subtype.
 
 ### Changed
@@ -13,6 +15,8 @@
 
 ### Fixed
 
+- An aliased UPDATE without FROM (`UPDATE t AS d SET …`) now evaluates SET row by row as SQLite does, instead of computing every row's values before the first write, and is allowed in trigger bodies.
+- `(VALUES …)` is accepted as a scalar subquery and as the right side of IN.
 - INSERT/UPDATE/DELETE subqueries now see the same writes as SQLite 3.53/3.54. UPDATE and DELETE test WHERE for every row before the first write and do not test it again. A subquery that does not depend on the row runs once per statement, at first use; RETURNING runs it per row only when its SELECT names the target table in its own FROM. DELETE RETURNING is computed before AFTER triggers. Multi-row INSERT VALUES are evaluated first when INSERT triggers or RETURNING exist or a value reads the target table. Rows a trigger or foreign key action changed or deleted are read again before their own update or delete, so a self-referencing cascade no longer fails or returns removed rows. WITHOUT ROWID rows are read again by their original primary key, so a row whose key a cascade or trigger moved, or that a trigger replaced, is no longer updated or deleted. Inside a correlated subquery, a subquery that reads a CTE computed from the row runs per row, and each view reference keeps its own once result.
 
 ## [0.2.0] - 2026-11-20

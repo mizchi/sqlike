@@ -42,15 +42,15 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **V02のDrizzle relational query（1段の関連）**: `db.query.*`の`findMany` / `findFirst`を、Drizzleのselectionから列ごとの型で復元する。関連行のJSONは整数を`bigint`のまま読み、int64・safe number・BLOB拒否をトップレベルと揃える。Drizzle公式mapperの結果と本家Node・JS / Wasm・SQLite WASMで照合し、npm tarball consumerで`/full`の実行と既定entryの拒否を確認。relationの中のrelationは、scalar subquery境界のJSON subtypeがSQLite 3.53.4（残す）と3.54.1（落とす）で逆になるため、SQLike engineでは明示拒否を維持。ブラウザIDB・実DOのe2eは未追加。[範囲と値の規則](docs/internal/drizzle.md#relational-query)
 - [x] **P12c後続（一般RHS・DML）**: 外側の行を読めないものとしてprepare検証を通るIN SELECTを、JOIN・集約・compound・CTE・view・内側のsubqueryを含めて再利用。INSERT / UPDATE / DELETEの可視性と評価順をSQLite 3.53.4 / 3.54.1に合わせた。WHEREの全行先行判定、行に依存しないsubqueryの文ごとに一度の評価、RETURNINGの対象表規則とAFTER trigger前の計算、INSERT VALUESの先行評価、trigger・FK cascadeが変えた行の再読込。DMLのIN SELECTはその保持結果へhash探索を作る。WITHOUT ROWID表は元の主キーで読み直す。相関subquery内の判定は囲むCTEを解決したまま行い、viewは参照ごとに結果を持つ。70例を6経路で差分検証し、optimizer無効時の除去も確認。[可視性と評価順](docs/internal/dml-subquery-visibility.md) / [範囲と計測](docs/internal/in-select-performance.md)
 - [x] **P13後続（UPDATE FROM一般結合）**: rowid探索を使えない結合で、対象列とRHS列の`=`をprepare時のaffinity / collationでhash化し、候補だけを完全なWHEREで再評価する。WHERE全体が例外を出さない式で、UTF-8 DB、実体化結果のmetadataがlayoutと一致する場合に限る。集約subqueryの一般GROUP BYもhash化した。SET値の書込前確定はSQLiteと同じく維持し、trigger・FK動作のない表では書込時の再探索を省いた。28値×8型の比較行列、複数一致の拒否、100万組上限、UTF-16・trigger・FKを6経路で差分検証し、optimizer無効時の除去も確認。[範囲と計測](docs/internal/update-from.md#一般結合のhash探索)
+- [x] **S04（先頭WITHのUPDATE・行値SET）**: 文のCTEを、名前を書いた各SELECTへparse時に付け加え、SQLiteと同じくそのFROMのscopeで解決し評価ごとに計算し直す。前方参照・RECURSIVE省略の再帰・未使用CTE・重複名・循環参照を本家と揃えた。`SET (a,b)=(…)`は同じ幅のリストを任意機能なしで展開し、subquery形式は最初の行（なければNULL）を`rowValues`で代入する。FROMのない`UPDATE t AS d`を行ごとの評価へ直し、trigger本体でも許可。`(VALUES …)`のscalar / IN subqueryも受理。SQLiteが文で一度だけ計算しうるCTE（2回以上の参照・再帰）で変更される表を読むものをSET / RETURNINGから参照する形、入れ子WITHでの名前の再定義は明示拒否。36例を6経路で差分検証し、拒否時の非変更、trigger / FK、parserなしのcatalog、baselineの拒否も確認。相関subqueryの行値SETは列ごとに評価する（結果は同じで費用は列数倍）。[範囲と拒否条件](docs/internal/update-with.md)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
 | 順番 | ID / 優先度 | 作業 | 完了の判断 |
 | --- | --- | --- | --- |
-| 1 | S04 / P1 | 先頭WITHのUPDATE・行値SET | IRと依存関係を先に決め、自己参照・trigger・rollbackを差分検証 |
-| 2 | S05 / P2 | named WINDOW・EXCLUDE | 既存のwindowFunctionsを利用し、frame・同点・NULLとコード除去を検査 |
-| 3 | S03後続 / P2 | 浮動小数点format等・追加関数 | 正確な丸め・版差・容量を確認。日時・乱数・数学関数は別の関数群 |
-| 4 | P12c残り / P2 | INSERT SELECTの逐次挿入・subqueryのLIMIT外側参照・相関subquery内CTEの実体化・CTEの前方参照と自己参照 | SQLiteが1行ずつ挿入する条件、LIMIT / OFFSETの外側列参照の拒否、`MATERIALIZED`や複数参照のCTEを文で一度だけ計算する条件、後に宣言したCTEの解決と非再帰の自己参照の拒否を差分検証 |
-| 5 | P14 / P1 | UNIQUE二次索引の衝突検査 | INSERT / UPDATE / SQLite画像importの衝突検査が表の全行を走査する（1万行のUNIQUE索引付き表のimportで約6分）。既存の二次索引cacheで同じkeyの範囲だけを調べ、partial index・collation・NULL・除外行と、cacheがない時の構築費用を比較 |
+| 1 | S05 / P2 | named WINDOW・EXCLUDE | 既存のwindowFunctionsを利用し、frame・同点・NULLとコード除去を検査 |
+| 2 | S03後続 / P2 | 浮動小数点format等・追加関数 | 正確な丸め・版差・容量を確認。日時・乱数・数学関数は別の関数群 |
+| 3 | P12c残り / P2 | INSERT SELECTの逐次挿入・subqueryのLIMIT外側参照・相関subquery内CTEの実体化・CTEの前方参照と自己参照 | SQLiteが1行ずつ挿入する条件、LIMIT / OFFSETの外側列参照の拒否、`MATERIALIZED`や複数参照のCTEを文で一度だけ計算する条件、後に宣言したCTEの解決と非再帰の自己参照の拒否を差分検証。条件が揃えばWITH UPDATEの一度だけ計算されうるCTEの拒否も外す |
+| 4 | P14 / P1 | UNIQUE二次索引の衝突検査 | INSERT / UPDATE / SQLite画像importの衝突検査が表の全行を走査する（1万行のUNIQUE索引付き表のimportで約6分）。既存の二次索引cacheで同じkeyの範囲だけを調べ、partial index・collation・NULL・除外行と、cacheがない時の構築費用を比較 |
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）
 
@@ -100,7 +100,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 
 下記は初期サポート済み機能の拡張。対応済み部分を未実装へ戻さない。詳細は[段階的な互換機能](docs/internal/staged-sqlite-compatibility.md)を参照。
 
-- [ ] **S04 — 行値・UPDATE・CTEの残り**: EXISTS内の非ゼロ小数LIMIT（現在は明示拒否）、 行値のsubquery operand / SET代入 / IN右辺compound、先頭WITHのUPDATE、trigger本体のUPDATE FROM、CTE MATERIALIZED指定。[行値](docs/internal/row-values.md) / [UPDATE FROM](docs/internal/update-from.md)
+- [ ] **S04 — 行値・UPDATE・CTEの残り**: EXISTS内の非ゼロ小数LIMIT（現在は明示拒否）、行値のsubquery operand / IN右辺compound、trigger本体のUPDATE FROM、CTE MATERIALIZED指定、WITH UPDATEで文に一度だけ計算されうるCTEの対応（P12c残りの実体化と合わせる）、相関subqueryの行値SETを行ごとに一度だけ評価する改善。先頭WITHのUPDATEと行値SETは追加済み。[行値](docs/internal/row-values.md) / [UPDATE FROM](docs/internal/update-from.md) / [WITH UPDATE](docs/internal/update-with.md)
 - [ ] **S05 — window・集約の残り**: named WINDOW、EXCLUDE、集約代表行規則の残り。単一MIN / MAXの一意な代表行は実装済み。集約内ORDER BY / FILTERは実装済み。C02と重複して実装しない。
 - [ ] **S06 — schemaの残り**: CTASのcompound affinity・乱数を伴う重複列名・固定日時初期化、引用付きDEFAULT式、生成列のREAL affinity / ALTER / STORED、TEMP、ATTACH / DETACH。[式DEFAULT / CTAS](docs/internal/schema-expressions.md) / [生成列](docs/internal/generated-columns.md)
 - [ ] **S07 — trigger・競合処理**: BEFORE書込、INSTEAD OF、RAISE(FAIL / ROLLBACK)、INSERT OR FAIL / ROLLBACK。部分成功・文取消・transaction取消と同期journalを区別する。

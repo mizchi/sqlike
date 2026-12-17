@@ -433,6 +433,9 @@ fn evaluate_call(
   args : Array[Expr],
   ctx : Evaluation,
 ) -> Value raise SqlError {
+  if FEATURE_ROW_VALUES && name == "$row-column" {
+    return row_column_value(args, ctx)
+  }
   if OPT_IN_LIST_LOOKUP && CAP_FUNCTION_IN_LIST && name == "in" {
     if in_list_lookup(args, ctx) is Some(value) {
       return value

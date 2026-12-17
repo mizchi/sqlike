@@ -371,6 +371,7 @@ fn data_statement_frames(
   returning : Array[Expr],
   target : String,
   budget : InCacheBudget,
+  returning_row~ : Environment? = None,
 ) -> StatementFrames {
   guard CAP_EXPRESSION_SUBQUERY &&
     (body.any(has_subquery) || returning.any(has_subquery)) else {
@@ -379,7 +380,12 @@ fn data_statement_frames(
   let scope = once_scope(store, params, row)
   let onces : Array[OnceFrame] = []
   once_frames(body, scope, onces)
-  once_frames(returning, scope, onces, returning_target=Some(target))
+  // An aliased UPDATE's RETURNING names its target by the table name.
+  let returning_scope = match returning_row {
+    Some(other) => once_scope(store, params, other)
+    None => scope
+  }
+  once_frames(returning, returning_scope, onces, returning_target=Some(target))
   {
     onces,
     in_selects: if OPT_IN_SELECT_LOOKUP && CAP_QUERY_IN_SELECT {

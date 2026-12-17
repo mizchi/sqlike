@@ -24,7 +24,7 @@ fn function_features(name : String) -> UInt32 {
     256U
   } else if name == "$aggregate-order" {
     512U
-  } else if name == "$row" {
+  } else if name == "$row" || name == "$row-column" {
     1024U
   } else if name == "$update-from" {
     2048U

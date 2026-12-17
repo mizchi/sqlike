@@ -25,7 +25,7 @@ await buildSqlikeRuntime(
 ## 対応範囲と適用規則
 
 - RHSの通常表・view・FROM subquery・集約結果、対応済みJOINとUSING / NATURALを利用できる。RIGHT / FULL等は既存の機能選択に従う。
-- 更新対象の`AS` aliasと、別のaliasを使う自己結合に対応する。FROMのない`UPDATE t AS dst …`も同じ任意機能で扱う。
+- 更新対象の`AS` aliasと、別のaliasを使う自己結合に対応する。FROMのない`UPDATE t AS dst …`も同じ任意機能で扱い、通常のUPDATEと同じく行ごとに評価する（下のSET値の先行確定はFROMがある場合だけ）。
 - WHEREとSETは対象表・RHSを参照できる。RHS内部のJOIN ONやFROM subqueryには対象表を公開しない。RETURNINGは更新対象の列を使い、RHS・対象alias・`TABLE.*`は拒否する。
 - 一致した全対象行のSET値を、実際の書き込みより前に確定する。自己結合や、AFTER triggerでRHSを書き換える場合も途中の値を後続行へ混入させない。
 - trigger、UNIQUE / CHECK / STRICT、FK検査・CASCADE、RETURNINGは通常UPDATEと同じ行書き込み処理を使う。文途中の失敗は対象表とtriggerの副作用を巻き戻す。
@@ -113,7 +113,7 @@ just update-from-join-bench --before-dir=generated/update-from-before-join --out
 
 ## 残る範囲
 
-先頭WITHを持つUPDATE、triggerの本体内で使うUPDATE FROM、UPDATE OR系の追加、行値によるSET代入は未対応。先頭WITHの代わりにFROM内の対応済みSELECTを利用できる場合は、その形で記述する。複数一致、対象aliasの重複、未対応構文を黙って読み替えない。
+triggerの本体内で使うUPDATE FROMとUPDATE OR系の追加は未対応。先頭WITHと行値によるSET代入は[先頭WITHのUPDATEと行値SET](update-with.md)で追加した。FROMのない`UPDATE t AS d`は通常のUPDATEと同じく行ごとに評価し、trigger本体でも使える。複数一致、対象aliasの重複、未対応構文を黙って読み替えない。
 
 ## 検証と計測
 

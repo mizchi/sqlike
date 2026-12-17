@@ -254,13 +254,14 @@ fn updated_row(
   params : Array[Value],
   generated~ : Bool = true,
   in_lists~ : Array[InListFrame] = [],
+  qualifier~ : String? = None,
 ) -> StoredRow raise SqlError {
   let values = previous.values.copy()
   let ctx = {
     ..evaluation(
       store,
       params,
-      row_environment(table, previous, table.name) + extra,
+      row_environment(table, previous, qualifier.unwrap_or(table.name)) + extra,
     ),
     in_lists,
   }

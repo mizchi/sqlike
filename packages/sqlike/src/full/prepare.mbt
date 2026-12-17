@@ -208,6 +208,10 @@ fn prepare_expression(
           )
         }
         validate_function_features(name)
+        if FEATURE_ROW_VALUES && name == "$row-column" {
+          prepare_row_column(args, ctx)
+          return
+        }
         if FEATURE_ROW_VALUES && name == "in" && args.any(row_value_expression) {
           let width = prepare_row_value(args[0], ctx, aggregates, windows)
           for i in 1..<args.length() {

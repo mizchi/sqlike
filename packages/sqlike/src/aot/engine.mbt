@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: f6ec5069be6894b4fa0f650ad977b6c2da228c091b3ef782b07a54207b3bb2a2
+// Source SHA256: bc7296e745d33f3aeb93e82ef55aa395a80a4bf504abe568e7aeb57f5f67cd36
 
 // Source: aggregate_filter.mbt
 
@@ -6854,6 +6854,9 @@ fn evaluate_call(
   args : Array[Expr],
   ctx : Evaluation,
 ) -> Value raise SqlError {
+  if FEATURE_ROW_VALUES && name == "$row-column" {
+    return row_column_value(args, ctx)
+  }
   if OPT_IN_LIST_LOOKUP && CAP_FUNCTION_IN_LIST && name == "in" {
     if in_list_lookup(args, ctx) is Some(value) {
       return value
@@ -7798,13 +7801,14 @@ fn updated_row(
   params : Array[Value],
   generated~ : Bool = true,
   in_lists~ : Array[InListFrame] = [],
+  qualifier~ : String? = None,
 ) -> StoredRow raise SqlError {
   let values = previous.values.copy()
   let ctx = {
     ..evaluation(
       store,
       params,
-      row_environment(table, previous, table.name) + extra,
+      row_environment(table, previous, qualifier.unwrap_or(table.name)) + extra,
     ),
     in_lists,
   }
@@ -9055,7 +9059,7 @@ fn function_features(name : String) -> UInt32 {
     256U
   } else if name == "$aggregate-order" {
     512U
-  } else if name == "$row" {
+  } else if name == "$row" || name == "$row-column" {
     1024U
   } else if name == "$update-from" {
     2048U
@@ -11114,6 +11118,27 @@ fn statement_in_lists(
   if OPT_IN_LIST_LOOKUP && CAP_FUNCTION_IN_LIST {
     for e in expressions {
       prepare_in_lists(e, context, plans)
+    }
+  }
+  plans
+}
+
+///|
+/// The IN lists of an UPDATE whose RETURNING reads its target under the table
+/// name while WHERE and SET read it under an alias.
+fn update_in_lists(
+  body : Array[Expr],
+  context : Evaluation,
+  returning : Array[Expr],
+  returning_context : Evaluation,
+) -> Array[PreparedInList] raise SqlError {
+  let plans : Array[PreparedInList] = []
+  if OPT_IN_LIST_LOOKUP && CAP_FUNCTION_IN_LIST {
+    for e in body {
+      prepare_in_lists(e, context, plans)
+    }
+    for e in returning {
+      prepare_in_lists(e, returning_context, plans)
     }
   }
   plans
@@ -17895,6 +17920,14 @@ priv struct Parser {
 }
 
 ///|
+/// The WITH clause of a SELECT or of an UPDATE, as written.
+priv struct ParsedWith {
+  ctes : Array[(String, Selection)]
+  recursive : Bool?
+  names : Array[(String, Array[String])]
+}
+
+///|
 fn sql_digit(c : Byte, hex : Bool) -> Int32 {
   if c >= b'0' && c <= b'9' {
     c.to_int() - 48
@@ -18306,7 +18339,7 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
     p.parameter = (index + 1).max(p.parameter)
     Parameter(index)
   } else if word == "(" {
-    let e = if p.peek() == "select" || p.peek() == "with" {
+    let e = if ["select", "with", "values"].contains(p.peek()) {
       ScalarSelect(p.selection())
     } else {
       let first = p.expression(1)
@@ -18510,7 +18543,7 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
         Between(left, low, p.expression(prec + 1))
       } else if operator == "in" {
         p.expect("(")
-        if p.peek() == "select" || p.peek() == "with" {
+        if ["select", "with", "values"].contains(p.peek()) {
           let select = p.selection()
           p.expect(")")
           InSelect(left, select)
@@ -18757,33 +18790,44 @@ fn Parser::sources(
 }
 
 ///|
+/// A WITH clause whose `with` keyword is already consumed. Its CTE bodies are
+/// parsed one level below the statement that owns them.
+fn Parser::with_clause(p : Parser) -> ParsedWith raise SqlError {
+  let ctes : Array[(String, Selection)] = []
+  let names : Array[(String, Array[String])] = []
+  let recursive = if p.take("recursive") { Some(true) } else { None }
+  while true {
+    let name = p.name()
+    if p.peek() == "(" {
+      names.push((name, p.names()))
+    }
+    p.expect("as")
+    p.expect("(")
+    let select = p.selection()
+    p.expect(")")
+    ctes.push((name, select))
+    if !p.take(",") {
+      break
+    }
+  }
+  { ctes, recursive, names, }
+}
+
+///|
 fn Parser::selection(
   p : Parser,
   arm~ : Bool = false,
+  with_clause~ : ParsedWith? = None,
 ) -> Selection raise SqlError {
   p.depth += 1
   guard p.depth <= 16 else { fail("SQL SELECT nesting limit") }
-  let ctes : Array[(String, Selection)] = []
-  let mut recursive : Bool? = None
-  let names : Array[(String, Array[String])] = []
-  if !arm && p.take("with") {
-    if p.take("recursive") {
-      recursive = Some(true)
+  let (ctes, recursive, names) = match with_clause {
+    Some(w) => (w.ctes, w.recursive, w.names)
+    None if !arm && p.take("with") => {
+      let w = p.with_clause()
+      (w.ctes, w.recursive, w.names)
     }
-    while true {
-      let name = p.name()
-      if p.peek() == "(" {
-        names.push((name, p.names()))
-      }
-      p.expect("as")
-      p.expect("(")
-      let select = p.selection()
-      p.expect(")")
-      ctes.push((name, select))
-      if !p.take(",") {
-        break
-      }
-    }
+    None => ([], None, [])
   }
   let is_values = p.take("values")
   if !is_values {
@@ -18912,17 +18956,129 @@ fn Parser::selection(
 }
 
 ///|
+/// `SET (a, b) = …` assigns a row value: a list of the same width, or one
+/// subquery whose first row supplies every column (NULL when it has no row).
+/// Every `$row-column` of one assignment holds the same subquery node.
 fn Parser::setters(p : Parser) -> Array[(String, Expr)] raise SqlError {
   let result : Array[(String, Expr)] = []
   while true {
-    let name = p.name()
-    p.expect("=")
-    result.push((name, p.expression(1)))
+    if p.take("(") {
+      let names = [p.name()]
+      while p.take(",") {
+        names.push(p.name())
+      }
+      p.expect(")")
+      p.expect("=")
+      let value = p.expression(1)
+      let width = names.length()
+      match value {
+        Call("$row", fields) => {
+          guard fields.length() == width else {
+            fail(row_assignment_mismatch(width, fields.length()))
+          }
+          for i, name in names {
+            result.push((name, fields[i]))
+          }
+        }
+        ScalarSelect(_) =>
+          for i, name in names {
+            result.push(
+              (
+                name,
+                Call("$row-column", [
+                  value,
+                  Literal(Integer(i.to_int64())),
+                  Literal(Integer(width.to_int64())),
+                ]),
+              ),
+            )
+          }
+        _ => {
+          guard width == 1 else { fail(row_assignment_mismatch(width, 1)) }
+          result.push((names[0], value))
+        }
+      }
+    } else {
+      let name = p.name()
+      p.expect("=")
+      result.push((name, p.expression(1)))
+    }
     if !p.take(",") {
       break
     }
   }
   result
+}
+
+///|
+/// UPDATE after its keyword. An alias or a FROM goes in a `$update-from`
+/// marker. A statement WITH is given to the subqueries and the FROM that name
+/// its CTEs, and kept in a `$update-with` marker for prepare-time checks.
+fn Parser::update_statement(
+  p : Parser,
+  nested : Bool,
+  with_clause : ParsedWith?,
+) -> ParsedStatement raise SqlError {
+  let name = p.name()
+  let target_alias = if p.take("as") { p.name() } else { name }
+  p.expect("set")
+  let setters = p.setters()
+  let has_from = p.take("from")
+  let extended = has_from || target_alias != name
+  if extended {
+    guard FEATURE_UPDATE_FROM else { fail("feature disabled: updateFrom") }
+    // An alias alone keeps the ordinary UPDATE plan, also in a trigger body.
+    guard !(nested && has_from) else {
+      fail("unsupported UPDATE FROM in trigger body")
+    }
+  }
+  let ctes : Array[(String, Selection)] = []
+  let sources = if has_from { p.sources(ctes, update_from=true) } else { [] }
+  let condition = if p.take("where") { p.expression(1) } else { yes() }
+  let returning = if p.take("returning") { p.projections() } else { [] }
+  let source = { ..empty_selection(), ctes, sources, predicate: condition, }
+  let (setters, source, returning) = match with_clause {
+    Some(w) => {
+      guard CAP_QUERY_CTE else {
+        fail("catalog capability disabled: query cte")
+      }
+      let scope = statement_ctes(w)
+      (
+        setters.map(pair => (pair.0, scope.expr(pair.1))),
+        scope.selection(source),
+        returning.map(p => { ..p, expression: scope.expr(p.expression), }),
+      )
+    }
+    None => (setters, source, returning)
+  }
+  let predicate = if extended {
+    Call("$update-from", [Literal(Text(target_alias)), ScalarSelect(source)])
+  } else {
+    source.predicate
+  }
+  let predicate = match with_clause {
+    Some(w) =>
+      Call("$update-with", [
+        ScalarSelect({
+          ..empty_selection(),
+          ctes: w.ctes,
+          recursive: w.recursive,
+          cte_names: if w.names.is_empty() {
+            None
+          } else {
+            Some(w.names)
+          },
+        }),
+        predicate,
+      ])
+    None => predicate
+  }
+  Update(name, setters, predicate, returning)
+}
+
+///|
+fn row_assignment_mismatch(columns : Int32, values : Int32) -> String {
+  columns.to_string() + " columns assigned " + values.to_string() + " values"
 }
 
 ///|
@@ -19104,9 +19260,20 @@ fn parse_statement(
   nested~ : Bool = false,
 ) -> ParsedStatement raise SqlError {
   let word = p.peek()
-  let stmt : ParsedStatement = if word == "select" ||
-    word == "with" ||
-    word == "values" {
+  let stmt : ParsedStatement = if word == "with" {
+    p.position += 1
+    // CTE bodies keep the depth they have inside a SELECT's own WITH.
+    p.depth += 1
+    let with_clause = p.with_clause()
+    p.depth -= 1
+    if p.take("update") {
+      // SQLite's trigger grammar has no WITH before a body statement.
+      guard !nested else { fail("unsupported WITH UPDATE in trigger body") }
+      p.update_statement(nested, Some(with_clause))
+    } else {
+      Select(p.selection(with_clause=Some(with_clause)))
+    }
+  } else if word == "select" || word == "values" {
     Select(p.selection())
   } else if ["begin", "commit", "end", "rollback", "savepoint", "release"].contains(
       word,
@@ -19536,43 +19703,7 @@ fn parse_statement(
       selection,
     })
   } else if p.take("update") {
-    let name = p.name()
-    let target_alias = if p.take("as") { p.name() } else { name }
-    p.expect("set")
-    let setters = p.setters()
-    let has_from = p.take("from")
-    let extended = has_from || target_alias != name
-    if extended {
-      guard FEATURE_UPDATE_FROM else { fail("feature disabled: updateFrom") }
-      guard !nested else { fail("unsupported UPDATE FROM in trigger body") }
-    }
-    let ctes : Array[(String, Selection)] = []
-    let sources = if has_from { p.sources(ctes, update_from=true) } else { [] }
-    let condition = if p.take("where") { p.expression(1) } else { yes() }
-    let predicate = if extended {
-      Call("$update-from", [
-        Literal(Text(target_alias)),
-        ScalarSelect({
-          ctes,
-          sources,
-          predicate: condition,
-          projections: [],
-          groups: [],
-          having: yes(),
-          orders: [],
-          limit: Literal(Integer(-1L)),
-          offset: Literal(Integer(0L)),
-          distinct: false,
-          compound: None,
-          recursive: None,
-          cte_names: None,
-        }),
-      ])
-    } else {
-      condition
-    }
-    let returning = if p.take("returning") { p.projections() } else { [] }
-    Update(name, setters, predicate, returning)
+    p.update_statement(nested, None)
   } else if p.take("delete") {
     p.expect("from")
     let name = p.name()
@@ -20209,6 +20340,10 @@ fn prepare_expression(
           )
         }
         validate_function_features(name)
+        if FEATURE_ROW_VALUES && name == "$row-column" {
+          prepare_row_column(args, ctx)
+          return
+        }
         if FEATURE_ROW_VALUES && name == "in" && args.any(row_value_expression) {
           let width = prepare_row_value(args[0], ctx, aggregates, windows)
           for i in 1..<args.length() {
@@ -20508,7 +20643,10 @@ priv struct PreparedProjection {
 /// this contains no Store/Table, live row, bindings or connection state.
 priv struct PreparedUpdatePlan {
   table_slot : Int32
+  /// RETURNING reads the target under its table name.
   layout : Environment
+  /// WHERE and SET read it under its target_alias, when it has one.
+  alias_layout : Environment
   columns : Array[String]
   setters : Array[PreparedSetter]
   integer_primary : Int32
@@ -20553,35 +20691,72 @@ fn prepare_update(
       layout
     }
   }
+  let (with_clause, inner) = update_with_parts(predicate)
   if FEATURE_UPDATE_FROM && update_from_expression(predicate) {
-    return prepare_update_from(
-      store, table, layout, setters, predicate, returning, parameters,
+    let prepared = prepare_update_from(
+      store, table, layout, setters, inner, returning, parameters,
+    )
+    if with_clause is Some(w) {
+      validate_update_with(
+        store,
+        table,
+        w,
+        [inner] + setters.map(p => p.1) + returning.map(p => p.expression),
+        returning.map(p => p.expression),
+      )
+    }
+    return prepared
+  }
+  let (target_alias, predicate) = update_target(predicate)
+  let alias_layout = if target_alias == "" {
+    layout
+  } else {
+    layout.map(b => { ..b, qualifier: target_alias, })
+  }
+  let params : Array[Value] = Array::make(parameters, Null)
+  let context = evaluation(store, params, alias_layout)
+  let returning_context = evaluation(store, params, layout)
+  let resolved = validate_update(
+    table,
+    setters,
+    predicate,
+    returning,
+    context,
+    returning_context=Some(returning_context),
+  ).map(pair => {
+    let (column, expression) = pair
+    {
+      column,
+      affinity: column_affinity(table, table.columns[column]),
+      expression: bind_expression(expression, context),
+    }
+  })
+  if with_clause is Some(w) {
+    validate_update_with(
+      store,
+      table,
+      w,
+      [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
+      setters.map(p => p.1) + returning.map(p => p.expression),
     )
   }
-  let context = evaluation(store, Array::make(parameters, Null), layout)
-  let resolved = validate_update(table, setters, predicate, returning, context).map(pair => {
-      let (column, expression) = pair
-      {
-        column,
-        affinity: column_affinity(table, table.columns[column]),
-        expression: bind_expression(expression, context),
-      }
-    },
-  )
-  let in_lists = statement_in_lists(
-    [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
+  let in_lists = update_in_lists(
+    [predicate] + setters.map(p => p.1),
     context,
+    returning.map(p => p.expression),
+    returning_context,
   )
-  let returning = bind_projection(returning, context)
+  let returning = bind_projection(returning, returning_context)
   (
     {
       table_slot: prepared_table_slot(store, table),
       layout,
+      alias_layout,
       columns: setters.map(p => p.0),
       setters: resolved,
       integer_primary: integer_primary(table),
       predicate: bind_expression(predicate, context),
-      access: bind_access(table, predicate, layout),
+      access: bind_access(table, predicate, alias_layout),
       returning,
       from_plan: None,
       in_lists,
@@ -20599,6 +20774,7 @@ fn validate_update(
   predicate : Expr,
   returning : Array[Projection],
   context : Evaluation,
+  returning_context~ : Evaluation? = None,
 ) -> Array[(Int32, Expr)] raise SqlError {
   prepare_expression(predicate, context, false, false)
   let resolved = setters.map(pair => {
@@ -20607,7 +20783,7 @@ fn validate_update(
     prepare_expression(expression, context, false, false)
     (column, expression)
   })
-  prepare_returning(returning, context)
+  prepare_returning(returning, returning_context.unwrap_or(context))
   resolved
 }
 
@@ -20824,14 +21000,45 @@ fn prepared_names(
       } else {
         let table = get_table(store, name)
         prepare_foreign_table(store, table)
+        let (with_clause, _) = update_with_parts(predicate)
+        let (target_alias, predicate) = update_target(predicate)
         let layout = row_environment(
           table,
           { id: 0L, values: Array::make(table.columns.length(), Null), },
           table.name,
         )
-        let context = evaluation(store, params, layout)
-        ignore(validate_update(table, setters, predicate, returning, context))
-        project_template(returning, context).map(b => b.name)
+        let returning_context = evaluation(store, params, layout)
+        let context = if target_alias == "" {
+          returning_context
+        } else {
+          evaluation(
+            store,
+            params,
+            layout.map(b => { ..b, qualifier: target_alias, }),
+          )
+        }
+        ignore(
+          validate_update(
+            table,
+            setters,
+            predicate,
+            returning,
+            context,
+            returning_context=Some(returning_context),
+          ),
+        )
+        if with_clause is Some(w) {
+          validate_update_with(
+            store,
+            table,
+            w,
+            [predicate] +
+            setters.map(p => p.1) +
+            returning.map(p => p.expression),
+            setters.map(p => p.1) + returning.map(p => p.expression),
+          )
+        }
+        project_template(returning, returning_context).map(b => b.name)
       }
     }
     PreparedDelete(name, predicate, returning) => {
@@ -23533,6 +23740,55 @@ fn row_in_rows(
     Null
   } else {
     Integer(0L)
+  }
+}
+
+///|
+/// One column of a row-value SET subquery: the column of its first row, or
+/// NULL when it has none. The columns of one assignment hold the same subquery
+/// node, so a subquery evaluated once per statement is shared by all of them.
+fn row_column_value(
+  args : Array[Expr],
+  ctx : Evaluation,
+) -> Value raise SqlError {
+  guard CAP_EXPRESSION_SUBQUERY else {
+    fail("catalog capability disabled: expression subquery")
+  }
+  guard args
+    is [
+      ScalarSelect(select) as subquery,
+      Literal(Integer(i)),
+      Literal(Integer(n)),
+    ] &&
+    i >= 0L &&
+    i < n else {
+    fail("row value misused")
+  }
+  let relation = subquery_relation(subquery, select, ctx, false)
+  guard !relation.rows.is_empty() else { return Null }
+  let column = i.to_int()
+  guard column < relation.rows[0].length() else { fail("row value misused") }
+  relation.rows[0][column].value
+}
+
+///|
+/// A row-value SET subquery must produce exactly as many columns as it assigns.
+fn prepare_row_column(
+  args : Array[Expr],
+  ctx : Evaluation,
+) -> Unit raise SqlError {
+  guard CAP_EXPRESSION_SUBQUERY else {
+    fail("catalog capability disabled: expression subquery")
+  }
+  guard args is [ScalarSelect(select), Literal(Integer(i)), Literal(Integer(n))] &&
+    i >= 0L &&
+    i < n &&
+    n <= 32767L else {
+    fail("row value misused")
+  }
+  let width = selection_template(select, ctx.nested()).length()
+  guard width.to_int64() == n else {
+    fail(row_assignment_mismatch(n.to_int(), width))
   }
 }
 
@@ -27511,6 +27767,7 @@ fn data_statement_frames(
   returning : Array[Expr],
   target : String,
   budget : InCacheBudget,
+  returning_row~ : Environment? = None,
 ) -> StatementFrames {
   guard CAP_EXPRESSION_SUBQUERY &&
     (body.any(has_subquery) || returning.any(has_subquery)) else {
@@ -27519,7 +27776,12 @@ fn data_statement_frames(
   let scope = once_scope(store, params, row)
   let onces : Array[OnceFrame] = []
   once_frames(body, scope, onces)
-  once_frames(returning, scope, onces, returning_target=Some(target))
+  // An aliased UPDATE's RETURNING names its target by the table name.
+  let returning_scope = match returning_row {
+    Some(other) => once_scope(store, params, other)
+    None => scope
+  }
+  once_frames(returning, returning_scope, onces, returning_target=Some(target))
   {
     onces,
     in_selects: if OPT_IN_SELECT_LOOKUP && CAP_QUERY_IN_SELECT {
@@ -28147,6 +28409,10 @@ fn execute_update(
     None => setters.map(p => p.0)
   }
   prepare_trigger_event(store, table, "update", columns)
+  // An target_alias names the target in WHERE and SET; RETURNING keeps the table name.
+  let (with_clause, _) = update_with_parts(predicate)
+  let (target_alias, predicate) = update_target(predicate)
+  let qualifier = if target_alias == "" { table.name } else { target_alias }
   let with_triggers = store.objects.any(o => {
     o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
   })
@@ -28155,43 +28421,61 @@ fn execute_update(
   let rereads = with_triggers || foreign_actions_possible(store, table, true)
   let rows : Array[Environment] = []
   store.changes = 0
-  let template = match prepared_update {
-    Some(plan) => plan.layout
+  let (template, returning_layout) = match prepared_update {
+    Some(plan) => (plan.alias_layout, plan.layout)
     None => {
-      let template = row_environment(
+      let returning_layout = row_environment(
         table,
         { id: 0L, values: Array::make(table.columns.length(), Null), },
         table.name,
       )
+      let template = if target_alias == "" {
+        returning_layout
+      } else {
+        returning_layout.map(b => { ..b, qualifier, })
+      }
       let context = evaluation(store, params, template)
       prepare_expression(predicate, context, false, false)
-      prepare_returning(returning, context)
+      prepare_returning(returning, evaluation(store, params, returning_layout))
       for (n, e) in setters {
         ignore(writable_column(table, n))
         prepare_expression(e, context, false, false)
       }
-      template
+      if with_clause is Some(w) {
+        validate_update_with(
+          store,
+          table,
+          w,
+          [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
+          setters.map(p => p.1) + returning.map(p => p.expression),
+        )
+      }
+      (template, returning_layout)
     }
   }
+  let access_qualifier = if target_alias == "" { name } else { target_alias }
   let candidates = match prepared_update {
     Some(plan) => bound_candidates(plan.access, store, table, params)
     None =>
-      primary_candidates(store, table, predicate, params, name).unwrap_or_else(() => {
-        candidate_rows(
-          store,
-          table,
-          rowid_equality(table, predicate, params, name),
-        )
-      })
+      primary_candidates(store, table, predicate, params, access_qualifier).unwrap_or_else(() => {
+          candidate_rows(
+            store,
+            table,
+            rowid_equality(table, predicate, params, access_qualifier),
+          )
+        },
+      )
   }
   let budget = in_cache_budget()
   let in_lists = in_list_frames(
     match prepared_update {
       Some(plan) => plan.in_lists
       None =>
-        statement_in_lists(
-          [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
+        update_in_lists(
+          [predicate] + setters.map(p => p.1),
           evaluation(store, params, template),
+          returning.map(p => p.expression),
+          evaluation(store, params, returning_layout),
         )
     },
     budget~,
@@ -28205,6 +28489,7 @@ fn execute_update(
       returning.map(p => p.expression),
       table.name,
       budget,
+      returning_row=Some(returning_layout),
     )
   }
   let bound_input = (row : StoredRow) => {
@@ -28255,6 +28540,7 @@ fn execute_update(
           params,
           generated=false,
           in_lists~,
+          qualifier=Some(qualifier),
         )
     }
     if apply_update_row(
@@ -28265,7 +28551,7 @@ fn execute_update(
         columns,
         params,
         returning,
-        template,
+        returning_layout,
         prepared_update.map(p => p.returning),
         with_triggers,
         in_lists~,
@@ -28339,8 +28625,30 @@ priv struct PendingFromUpdate {
 }
 
 ///|
+/// UPDATE ... FROM: a `$update-from` marker with sources, behind any WITH.
 fn update_from_expression(e : Expr) -> Bool {
-  e is Call("$update-from", _)
+  let (_, inner) = update_with_parts(e)
+  inner is Call("$update-from", [_, ScalarSelect(source)]) &&
+  !source.sources.is_empty()
+}
+
+///|
+/// The alias of an ordinary UPDATE target ("" when it has none) and its WHERE.
+/// `UPDATE t AS a` without FROM keeps the ordinary plan and its per-row SET.
+fn update_target(e : Expr) -> (String, Expr) raise SqlError {
+  let (_, inner) = update_with_parts(e)
+  if FEATURE_UPDATE_FROM && inner is Call("$update-from", args) {
+    guard args is [Literal(Text(target_alias)), ScalarSelect(source)] &&
+      target_alias != "" &&
+      source.sources.is_empty() &&
+      source.ctes.is_empty() &&
+      source.projections.is_empty() &&
+      source.compound is None else {
+      fail("invalid UPDATE alias metadata")
+    }
+    return (target_alias, source.predicate)
+  }
+  ("", inner)
 }
 
 ///|
@@ -28357,9 +28665,11 @@ fn prepare_update_from(
   guard store.triggers.active.is_empty() else {
     fail("unsupported UPDATE FROM in trigger body")
   }
+  // A statement WITH may give the FROM its CTEs, RECURSIVE and column names.
   guard predicate
     is Call("$update-from", [Literal(Text(qualifier)), ScalarSelect(source)]) &&
     qualifier != "" &&
+    !source.sources.is_empty() &&
     source.projections.is_empty() &&
     source.groups.is_empty() &&
     source.having is Literal(Integer(1L)) &&
@@ -28367,9 +28677,7 @@ fn prepare_update_from(
     source.limit is Literal(Integer(-1L)) &&
     source.offset is Literal(Integer(0L)) &&
     !source.distinct &&
-    source.compound is None &&
-    source.recursive is None &&
-    source.cte_names is None else {
+    source.compound is None else {
     fail("invalid UPDATE FROM metadata")
   }
   let scopes : Map[String, Bool] = Map([(identifier(qualifier), true)])
@@ -28468,6 +28776,7 @@ fn prepare_update_from(
   let plan = {
     table_slot: prepared_table_slot(store, table),
     layout,
+    alias_layout: layout,
     columns: setters.map(p => p.0),
     setters: [],
     integer_primary: integer_primary(table),
@@ -29104,6 +29413,719 @@ fn apply_update_row(
     )
   }
   output
+}
+
+// Source: update_with.mbt
+
+///|
+/// A WITH clause in front of UPDATE. SQLite resolves a CTE where a FROM names
+/// it: its columns see the scope of that FROM (the UPDATE's row included), and
+/// it is evaluated again each time that SELECT is. Each SELECT of the statement
+/// that names statement CTEs therefore gets them, with the statement CTEs their
+/// bodies name, at the front of its own WITH. A CTE that nothing names is never
+/// resolved or evaluated, as in SQLite. Bodies are shared, never rewritten.
+priv struct StatementCtes {
+  ctes : Array[(String, Selection)]
+  index : Map[String, Int32]
+  /// For each CTE, itself and the statement CTEs its body names, transitively.
+  closure : Array[Array[Int32]]
+  /// Position in a dependency order: a CTE comes after those it names.
+  rank : Array[Int32]
+  recursive : Array[Bool]
+  names : Array[(String, Array[String])]
+  /// What a nested WITH may not declare: the statement CTE names and every
+  /// name their bodies read, so that a copied CTE resolves as written.
+  reserved : Map[String, Bool]
+  /// Subquery nodes already rewritten; one row-value SET shares its subquery.
+  memo : Array[(Expr, Expr)]
+}
+
+///|
+fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
+  let index : Map[String, Int32] = Map([])
+  let reserved : Map[String, Bool] = Map([])
+  for i, c in w.ctes {
+    let name = identifier(c.0)
+    guard !index.contains(name) else {
+      fail("duplicate WITH table name: " + c.0)
+    }
+    index[name] = i
+    reserved[name] = true
+  }
+  let deps : Array[Array[Int32]] = []
+  let recursive : Array[Bool] = []
+  for i, c in w.ctes {
+    let names : Map[String, Bool] = Map([])
+    selection_source_names(c.1, names)
+    for name, _ in names {
+      reserved[name] = true
+    }
+    let own = identifier(c.0)
+    let shaped = recursive_cte({ ..c.1, recursive: Some(true), }, c.0, c.1)
+    if names.contains(own) {
+      // SQLite needs no RECURSIVE keyword for a compound that names itself in
+      // the FROM of a later arm; any other self reference is an error.
+      guard shaped && !recursive_reference_elsewhere(c.1, own) else {
+        fail("circular reference: " + c.0)
+      }
+    }
+    recursive.push(shaped)
+    let edges : Array[Int32] = []
+    for name, _ in names {
+      if index.get(name) is Some(j) && j != i {
+        edges.push(j)
+      }
+    }
+    deps.push(edges)
+  }
+  // Depth-first order with cycle detection: 0 unvisited, 1 open, 2 done.
+  let state = Array::make(w.ctes.length(), 0)
+  let order : Array[Int32] = []
+  fn visit(i : Int32) -> Unit raise SqlError {
+    if state[i] == 2 {
+      return
+    }
+    guard state[i] == 0 else { fail("circular reference: " + w.ctes[i].0) }
+    state[i] = 1
+    for j in deps[i] {
+      visit(j)
+    }
+    state[i] = 2
+    order.push(i)
+  }
+
+  for i in 0..<w.ctes.length() {
+    visit(i)
+  }
+  let rank = Array::make(w.ctes.length(), 0)
+  for position, i in order {
+    rank[i] = position
+  }
+  let closure = w.ctes.mapi((i, _) => {
+    let seen = Array::make(w.ctes.length(), false)
+    let stack = [i]
+    while stack.pop() is Some(j) {
+      if !seen[j] {
+        seen[j] = true
+        for k in deps[j] {
+          stack.push(k)
+        }
+      }
+    }
+    let members : Array[Int32] = []
+    for j in 0..<w.ctes.length() {
+      if seen[j] {
+        members.push(j)
+      }
+    }
+    members
+  })
+  {
+    ctes: w.ctes,
+    index,
+    closure,
+    rank,
+    recursive,
+    names: w.names,
+    reserved,
+    memo: [],
+  }
+}
+
+///|
+/// Whether a recursive CTE names itself anywhere but the FROM of a compound
+/// arm after the first: SQLite rejects those references.
+fn recursive_reference_elsewhere(body : Selection, own : String) -> Bool {
+  let names : Map[String, Bool] = Map([])
+  selection_source_names({ ..body, compound: None, }, names)
+  for arm in body.compound.unwrap_or([]) {
+    selection_source_names({ ..arm.1, sources: [], }, names)
+    for source in arm.1.sources {
+      expression_source_names(source.on, names)
+    }
+  }
+  names.contains(own)
+}
+
+///|
+/// Every name a FROM reads in `select`, through its CTEs, compound arms,
+/// FROM subqueries and expression subqueries. Views are not followed.
+fn selection_source_names(
+  select : Selection,
+  names : Map[String, Bool],
+) -> Unit {
+  for c in select.ctes {
+    selection_source_names(c.1, names)
+  }
+  for source in select.sources {
+    names[identifier(source.name)] = true
+    expression_source_names(source.on, names)
+  }
+  for
+    e in select.projections.map(p => p.expression) +
+    [select.predicate] +
+    select.groups +
+    [select.having, select.limit, select.offset] +
+    select.orders.map(o => o.expression) {
+    expression_source_names(e, names)
+  }
+  for arm in select.compound.unwrap_or([]) {
+    selection_source_names(arm.1, names)
+  }
+}
+
+///|
+fn expression_source_names(e : Expr, names : Map[String, Bool]) -> Unit {
+  fn visit(x : Expr) {
+    expression_source_names(x, names)
+  }
+
+  match e {
+    InSelect(left, select) => {
+      visit(left)
+      selection_source_names(select, names)
+    }
+    ScalarSelect(select) | Exists(select) =>
+      selection_source_names(select, names)
+    Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
+    Binary(_, a, b) => {
+      visit(a)
+      visit(b)
+    }
+    Call(_, args) =>
+      for x in args {
+        visit(x)
+      }
+    Between(a, b, c) => {
+      visit(a)
+      visit(b)
+      visit(c)
+    }
+    Case(base, arms, other) => {
+      if base is Some(x) {
+        visit(x)
+      }
+      for arm in arms {
+        visit(arm.0)
+        visit(arm.1)
+      }
+      visit(other)
+    }
+    Window(_, args, partitions, orders, _) => {
+      for x in args + partitions {
+        visit(x)
+      }
+      for o in orders {
+        visit(o.expression)
+      }
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        visit(o.expression)
+      }
+    _ => ()
+  }
+}
+
+///|
+fn StatementCtes::exprs(
+  self : StatementCtes,
+  items : Array[Expr],
+) -> (Array[Expr], Bool) raise SqlError {
+  let mut changed = false
+  let result = items.map(x => {
+    let y = self.expr(x)
+    if !physical_equal(x, y) {
+      changed = true
+    }
+    y
+  })
+  (result, changed)
+}
+
+///|
+fn StatementCtes::orders(
+  self : StatementCtes,
+  items : Array[Ordering],
+) -> (Array[Ordering], Bool) raise SqlError {
+  let mut changed = false
+  let result = items.map(o => {
+    let e = self.expr(o.expression)
+    if physical_equal(e, o.expression) {
+      o
+    } else {
+      changed = true
+      { ..o, expression: e, }
+    }
+  })
+  (result, changed)
+}
+
+///|
+/// The expression with statement CTEs given to each subquery that names them.
+/// Unchanged nodes are returned as they are.
+fn StatementCtes::expr(self : StatementCtes, e : Expr) -> Expr raise SqlError {
+  match e {
+    InSelect(_, _) | ScalarSelect(_) | Exists(_) => {
+      for entry in self.memo {
+        if physical_equal(entry.0, e) {
+          return entry.1
+        }
+      }
+      let result = match e {
+        InSelect(left, select) => {
+          let l = self.expr(left)
+          let s = self.selection(select)
+          if physical_equal(l, left) && physical_equal(s, select) {
+            e
+          } else {
+            InSelect(l, s)
+          }
+        }
+        ScalarSelect(select) => {
+          let s = self.selection(select)
+          if physical_equal(s, select) {
+            e
+          } else {
+            ScalarSelect(s)
+          }
+        }
+        Exists(select) => {
+          let s = self.selection(select)
+          if physical_equal(s, select) {
+            e
+          } else {
+            Exists(s)
+          }
+        }
+        _ => e
+      }
+      self.memo.push((e, result))
+      result
+    }
+    Unary(op, a) => {
+      let x = self.expr(a)
+      if physical_equal(x, a) {
+        e
+      } else {
+        Unary(op, x)
+      }
+    }
+    Cast(a, name) => {
+      let x = self.expr(a)
+      if physical_equal(x, a) {
+        e
+      } else {
+        Cast(x, name)
+      }
+    }
+    Collate(a, name) => {
+      let x = self.expr(a)
+      if physical_equal(x, a) {
+        e
+      } else {
+        Collate(x, name)
+      }
+    }
+    Binary(op, a, b) => {
+      let x = self.expr(a)
+      let y = self.expr(b)
+      if physical_equal(x, a) && physical_equal(y, b) {
+        e
+      } else {
+        Binary(op, x, y)
+      }
+    }
+    Call(name, args) => {
+      let (items, changed) = self.exprs(args)
+      if changed {
+        Call(name, items)
+      } else {
+        e
+      }
+    }
+    Between(a, b, c) => {
+      let x = self.expr(a)
+      let y = self.expr(b)
+      let z = self.expr(c)
+      if physical_equal(x, a) && physical_equal(y, b) && physical_equal(z, c) {
+        e
+      } else {
+        Between(x, y, z)
+      }
+    }
+    Case(base, arms, other) => {
+      let mut changed = false
+      let b = match base {
+        Some(x) => {
+          let y = self.expr(x)
+          if !physical_equal(x, y) {
+            changed = true
+          }
+          Some(y)
+        }
+        None => None
+      }
+      let pairs = arms.map(arm => {
+        let w = self.expr(arm.0)
+        let t = self.expr(arm.1)
+        if !physical_equal(w, arm.0) || !physical_equal(t, arm.1) {
+          changed = true
+        }
+        (w, t)
+      })
+      let o = self.expr(other)
+      if changed || !physical_equal(o, other) {
+        Case(b, pairs, o)
+      } else {
+        e
+      }
+    }
+    Window(name, args, partitions, orders, frame) => {
+      let (a, changed_args) = self.exprs(args)
+      let (p, changed_partitions) = self.exprs(partitions)
+      let (o, changed_orders) = self.orders(orders)
+      if changed_args || changed_partitions || changed_orders {
+        Window(name, a, p, o, frame)
+      } else {
+        e
+      }
+    }
+    RowNumber(orders) => {
+      let (o, changed) = self.orders(orders)
+      if changed {
+        RowNumber(o)
+      } else {
+        e
+      }
+    }
+    _ => e
+  }
+}
+
+///|
+fn StatementCtes::selection(
+  self : StatementCtes,
+  select : Selection,
+) -> Selection raise SqlError {
+  for c in select.ctes {
+    guard c.0.has_prefix("\u{0}") || !self.reserved.contains(identifier(c.0)) else {
+      fail("unsupported WITH UPDATE: a nested WITH redefines " + c.0)
+    }
+  }
+  let mut changed = false
+  let ctes = select.ctes.map(c => {
+    let body = self.selection(c.1)
+    if !physical_equal(body, c.1) {
+      changed = true
+    }
+    (c.0, body)
+  })
+  let projections = select.projections.map(p => {
+    let e = self.expr(p.expression)
+    if physical_equal(e, p.expression) {
+      p
+    } else {
+      changed = true
+      { ..p, expression: e, }
+    }
+  })
+  let sources = select.sources.map(s => {
+    let on = self.expr(s.on)
+    if physical_equal(on, s.on) {
+      s
+    } else {
+      changed = true
+      { ..s, on, }
+    }
+  })
+  let (clauses, changed_clauses) = self.exprs([
+    select.predicate,
+    select.having,
+    select.limit,
+    select.offset,
+  ])
+  let (groups, changed_groups) = self.exprs(select.groups)
+  let (orders, changed_orders) = self.orders(select.orders)
+  let compound = match select.compound {
+    Some(arms) =>
+      Some(
+        arms.map(arm => {
+          let body = self.selection(arm.1)
+          if !physical_equal(body, arm.1) {
+            changed = true
+          }
+          (arm.0, body)
+        }),
+      )
+    None => None
+  }
+  let seen = Array::make(self.ctes.length(), false)
+  for s in select.sources {
+    if self.index.get(identifier(s.name)) is Some(i) {
+      for j in self.closure[i] {
+        seen[j] = true
+      }
+    }
+  }
+  let needed : Array[Int32] = []
+  for i in 0..<self.ctes.length() {
+    if seen[i] {
+      needed.push(i)
+    }
+  }
+  guard !needed.is_empty() ||
+    changed ||
+    changed_clauses ||
+    changed_groups ||
+    changed_orders else {
+    return select
+  }
+  needed.sort_by((a, b) => self.rank[a].compare(self.rank[b]))
+  let named : Array[(String, Array[String])] = []
+  for i in needed {
+    let name = identifier(self.ctes[i].0)
+    for entry in self.names {
+      if identifier(entry.0) == name {
+        named.push(entry)
+        break
+      }
+    }
+  }
+  let cte_names = match select.cte_names {
+    Some(own) => named + own
+    None => named
+  }
+  {
+    ..select,
+    ctes: needed.map(i => self.ctes[i]) + ctes,
+    projections,
+    sources,
+    predicate: clauses[0],
+    having: clauses[1],
+    limit: clauses[2],
+    offset: clauses[3],
+    groups,
+    orders,
+    compound,
+    recursive: if needed.any(i => self.recursive[i]) {
+      Some(true)
+    } else {
+      select.recursive
+    },
+    cte_names: if cte_names.is_empty() {
+      None
+    } else {
+      Some(cte_names)
+    },
+  }
+}
+
+///|
+fn empty_selection() -> Selection {
+  {
+    ctes: [],
+    projections: [],
+    sources: [],
+    predicate: yes(),
+    groups: [],
+    having: yes(),
+    orders: [],
+    limit: Literal(Integer(-1L)),
+    offset: Literal(Integer(0L)),
+    distinct: false,
+    compound: None,
+    recursive: None,
+    cte_names: None,
+  }
+}
+
+///|
+/// The statement WITH of an UPDATE predicate, and the predicate without it.
+fn update_with_parts(predicate : Expr) -> (Selection?, Expr) {
+  match predicate {
+    Call("$update-with", [ScalarSelect(with_clause), inner]) =>
+      (Some(with_clause), inner)
+    _ => (None, predicate)
+  }
+}
+
+///|
+/// The statement CTEs a SELECT inside `e` received, and the statement CTE
+/// references counted where they are written: in the statement and once in
+/// the body of each CTE that is evaluated at all.
+fn statement_cte_uses(
+  e : Expr,
+  names : Map[String, Int32],
+  given : Array[Bool],
+  references : Array[Int32]?,
+) -> Unit {
+  fn selection(select : Selection) {
+    for c in select.ctes {
+      match names.get(identifier(c.0)) {
+        Some(i) => given[i] = true
+        None => selection_cte_uses(c.1, names, given, references)
+      }
+    }
+    for source in select.sources {
+      if names.get(identifier(source.name)) is Some(i) &&
+        references is Some(counts) {
+        counts[i] += 1
+      }
+      statement_cte_uses(source.on, names, given, references)
+    }
+    for
+      x in selection_expressions(select) + select.orders.map(o => o.expression) {
+      statement_cte_uses(x, names, given, references)
+    }
+    for arm in select.compound.unwrap_or([]) {
+      selection_cte_uses(arm.1, names, given, references)
+    }
+  }
+
+  fn visit(x : Expr) {
+    statement_cte_uses(x, names, given, references)
+  }
+
+  match e {
+    InSelect(left, select) => {
+      visit(left)
+      selection(select)
+    }
+    ScalarSelect(select) | Exists(select) => selection(select)
+    Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
+    Binary(_, a, b) => {
+      visit(a)
+      visit(b)
+    }
+    Call(_, args) =>
+      for x in args {
+        visit(x)
+      }
+    Between(a, b, c) => {
+      visit(a)
+      visit(b)
+      visit(c)
+    }
+    Case(base, arms, other) => {
+      if base is Some(x) {
+        visit(x)
+      }
+      for arm in arms {
+        visit(arm.0)
+        visit(arm.1)
+      }
+      visit(other)
+    }
+    Window(_, args, partitions, orders, _) => {
+      for x in args + partitions {
+        visit(x)
+      }
+      for o in orders {
+        visit(o.expression)
+      }
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        visit(o.expression)
+      }
+    _ => ()
+  }
+}
+
+///|
+fn selection_cte_uses(
+  select : Selection,
+  names : Map[String, Int32],
+  given : Array[Bool],
+  references : Array[Int32]?,
+) -> Unit {
+  statement_cte_uses(ScalarSelect(select), names, given, references)
+}
+
+///|
+/// SQLite evaluates a CTE again each time the SELECT that names it runs, but a
+/// CTE named more than once, or a recursive one, may instead be computed once
+/// for the statement, at its first use. SET of an ordinary UPDATE and
+/// RETURNING run between writes, so a CTE they reach that may read a table the
+/// statement changes is accepted only when it is named once and is not
+/// recursive; SQLike then evaluates it at each use, as SQLite does. WHERE,
+/// FROM and the SET of UPDATE FROM finish before the first write.
+fn validate_update_with(
+  store : Store,
+  table : Table,
+  with_clause : Selection,
+  statement : Array[Expr],
+  per_row : Array[Expr],
+) -> Unit raise SqlError {
+  guard CAP_QUERY_CTE else { fail("catalog capability disabled: query cte") }
+  let count = with_clause.ctes.length()
+  let names : Map[String, Int32] = Map([])
+  for i, c in with_clause.ctes {
+    names[identifier(c.0)] = i
+  }
+  let row_given = Array::make(count, false)
+  for e in per_row {
+    statement_cte_uses(e, names, row_given, None)
+  }
+  guard row_given.any(x => x) else { return }
+  let given = Array::make(count, false)
+  let references = Array::make(count, 0)
+  for e in statement {
+    statement_cte_uses(e, names, given, Some(references))
+  }
+  for i, c in with_clause.ctes {
+    if given[i] {
+      selection_cte_uses(
+        c.1,
+        names,
+        Array::make(count, false),
+        Some(references),
+      )
+    }
+  }
+  let every_table = store.objects.any(o => {
+      o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
+    }) ||
+    foreign_actions_possible(store, table, true)
+  let stops = with_clause.ctes.map(c => (c.0, Stop))
+  let unstable = with_clause.ctes.map(c => {
+    if every_table {
+      store.tables.any(t => {
+        selection_reads_table(store, c.1, Some(t.name), stops, 0, [])
+      })
+    } else {
+      selection_reads_table(store, c.1, Some(table.name), stops, 0, [])
+    }
+  })
+  // A CTE that names a changing CTE changes as well.
+  let mut grown = true
+  while grown {
+    grown = false
+    for i, c in with_clause.ctes {
+      if !unstable[i] {
+        let read : Map[String, Bool] = Map([])
+        selection_source_names(c.1, read)
+        for name, _ in read {
+          if names.get(name) is Some(j) && unstable[j] {
+            unstable[i] = true
+            grown = true
+            break
+          }
+        }
+      }
+    }
+  }
+  for i, c in with_clause.ctes {
+    let recursive = recursive_cte({ ..c.1, recursive: Some(true), }, c.0, c.1)
+    if row_given[i] && unstable[i] && (references[i] >= 2 || recursive) {
+      fail(
+        "unsupported WITH UPDATE: SET or RETURNING reads CTE " +
+        c.0 +
+        ", which may read a changed table and be computed once",
+      )
+    }
+  }
 }
 
 // Source: value.mbt

@@ -53,8 +53,9 @@ P0のV01 / C01 / R01と、P1のP01 / S01 / P02 / R02は完了。C02の[DO対応]
 | 分野 | 対応している範囲 | 制約・残る範囲 | 主な検証・詳細 |
 | --- | --- | --- | --- |
 | 値・式 | NULL / int64 / REAL / TEXT / BLOB、16進・桁区切り数値literal、affinity・三値論理、BINARY / ASCII NOCASE / RTRIM、CAST・CASE・IN・BETWEEN・GLOB・相関subquery | 独自collation・関数は不可。表現できないTEXT変換は拒否 | [値・式の差分](../../tests/sqlite-expressions.test.ts)、[基本式の追加](../../tests/sqlike-basic-expressions.test.ts)、[出力契約](sqlite-output-compatibility.md) |
-| 行値 | 任意機能`rowValues`。列・bind等の行値比較・BETWEEN・CASE・複合IN、対応する索引での複合キー探索 | 行値subquery operand・SET代入・IN右辺compound / USING等のmetadata未対応範囲は明示拒否 | [範囲・容量・5千 / 10万行の計測](row-values.md) |
-| UPDATE FROM | 任意機能`updateFrom`。別表・集約・自己結合、snapshot、trigger / FK、RETURNING。rowid元表の等値探索 | 複数一致は文全体を変更前に拒否。先頭WITH・trigger本体・行値SET等は未対応 | [範囲・容量・5千 / 10万行](update-from.md) |
+| 行値 | 任意機能`rowValues`。列・bind等の行値比較・BETWEEN・CASE・複合IN、対応する索引での複合キー探索、UPDATE SETのsubquery代入（同じ幅のリスト代入は任意機能なし） | 行値subquery operand・IN右辺compound / USING等のmetadata未対応範囲は明示拒否 | [範囲・容量・5千 / 10万行の計測](row-values.md)、[SET代入](update-with.md) |
+| UPDATE FROM | 任意機能`updateFrom`。別表・集約・自己結合、snapshot、trigger / FK、RETURNING。rowid元表の等値探索、一般結合のhash探索 | 複数一致は文全体を変更前に拒否。trigger本体のUPDATE FROM等は未対応 | [範囲・容量・5千 / 10万行](update-from.md) |
+| 先頭WITHのUPDATE | CTEを名前を書いたSELECTごとに解決・再計算。前方参照・再帰・未使用CTE、trigger / FK、UPDATE FROM、行値SET | 文で一度だけ計算されうるCTEをSET / RETURNINGから読む形、入れ子WITHでの名前の再定義、trigger本体のWITHは明示拒否 | [範囲と拒否条件](update-with.md) |
 | 生成列 | 任意機能`generatedColumns`。VIRTUALの依存・制約・索引・再開・SQLite / LTX | STORED、REAL affinity、ALTER、日時・非決定的な式、Session同期は明示拒否。生成値はメモリにcacheする | [範囲・容量・費用](generated-columns.md) |
 | JSON table関数 | 任意機能`jsonTableFunctions`。json_each / json_tree、相関INNER / CROSS / LEFT JOIN、型・path・ID | JSONB、複合root、hidden入力の追加制約、曖昧なsubtype伝播等は明示拒否。展開行は一時保持 | [範囲・容量・費用](json-table-functions.md) |
 | CRUD | 複数VALUES、INSERT SELECT、UPDATE / DELETE、UPSERT、IGNORE / REPLACE、RETURNING、bind | 全conflict構文・任意のSQLite拡張を受理するものではない | [4実行経路の差分](../../tests/compatibility/sqlike-paths.ts)、[追加差分](sqlite-differential-findings.md) |
@@ -354,4 +355,4 @@ just aot-upload-check /path/to/litestream
 just do-consumer-check
 ```
 
-変更履歴と過去の倍率は[従来の最適化記録](sqlike-optimization-plan.md)、個々の測定方法は[SQL速度](sqlite-performance.md)・[IDB](column-delta.md)・[行ストア](row-store.md)・[LTX送信](aot-ltx-upload.md)・[DO consumer](do-consumer-sql.md)に残す。P0 / P01 / S01 / P02 / R02とC02のDO対応分は各段階で完了。現在の次の作業は[TODO.md](../../TODO.md)の順に選び、代表行・formatの未対応規則や行値SET等も固定SQLと拒否時の非変更から進める。
+変更履歴と過去の倍率は[従来の最適化記録](sqlike-optimization-plan.md)、個々の測定方法は[SQL速度](sqlite-performance.md)・[IDB](column-delta.md)・[行ストア](row-store.md)・[LTX送信](aot-ltx-upload.md)・[DO consumer](do-consumer-sql.md)に残す。P0 / P01 / S01 / P02 / R02とC02のDO対応分は各段階で完了。現在の次の作業は[TODO.md](../../TODO.md)の順に選び、代表行・formatの未対応規則等も固定SQLと拒否時の非変更から進める。

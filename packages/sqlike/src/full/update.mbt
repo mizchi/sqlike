@@ -21,6 +21,10 @@ fn execute_update(
     None => setters.map(p => p.0)
   }
   prepare_trigger_event(store, table, "update", columns)
+  // An target_alias names the target in WHERE and SET; RETURNING keeps the table name.
+  let (with_clause, _) = update_with_parts(predicate)
+  let (target_alias, predicate) = update_target(predicate)
+  let qualifier = if target_alias == "" { table.name } else { target_alias }
   let with_triggers = store.objects.any(o => {
     o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
   })
@@ -29,43 +33,61 @@ fn execute_update(
   let rereads = with_triggers || foreign_actions_possible(store, table, true)
   let rows : Array[Environment] = []
   store.changes = 0
-  let template = match prepared_update {
-    Some(plan) => plan.layout
+  let (template, returning_layout) = match prepared_update {
+    Some(plan) => (plan.alias_layout, plan.layout)
     None => {
-      let template = row_environment(
+      let returning_layout = row_environment(
         table,
         { id: 0L, values: Array::make(table.columns.length(), Null), },
         table.name,
       )
+      let template = if target_alias == "" {
+        returning_layout
+      } else {
+        returning_layout.map(b => { ..b, qualifier, })
+      }
       let context = evaluation(store, params, template)
       prepare_expression(predicate, context, false, false)
-      prepare_returning(returning, context)
+      prepare_returning(returning, evaluation(store, params, returning_layout))
       for (n, e) in setters {
         ignore(writable_column(table, n))
         prepare_expression(e, context, false, false)
       }
-      template
+      if with_clause is Some(w) {
+        validate_update_with(
+          store,
+          table,
+          w,
+          [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
+          setters.map(p => p.1) + returning.map(p => p.expression),
+        )
+      }
+      (template, returning_layout)
     }
   }
+  let access_qualifier = if target_alias == "" { name } else { target_alias }
   let candidates = match prepared_update {
     Some(plan) => bound_candidates(plan.access, store, table, params)
     None =>
-      primary_candidates(store, table, predicate, params, name).unwrap_or_else(() => {
-        candidate_rows(
-          store,
-          table,
-          rowid_equality(table, predicate, params, name),
-        )
-      })
+      primary_candidates(store, table, predicate, params, access_qualifier).unwrap_or_else(() => {
+          candidate_rows(
+            store,
+            table,
+            rowid_equality(table, predicate, params, access_qualifier),
+          )
+        },
+      )
   }
   let budget = in_cache_budget()
   let in_lists = in_list_frames(
     match prepared_update {
       Some(plan) => plan.in_lists
       None =>
-        statement_in_lists(
-          [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
+        update_in_lists(
+          [predicate] + setters.map(p => p.1),
           evaluation(store, params, template),
+          returning.map(p => p.expression),
+          evaluation(store, params, returning_layout),
         )
     },
     budget~,
@@ -79,6 +101,7 @@ fn execute_update(
       returning.map(p => p.expression),
       table.name,
       budget,
+      returning_row=Some(returning_layout),
     )
   }
   let bound_input = (row : StoredRow) => {
@@ -129,6 +152,7 @@ fn execute_update(
           params,
           generated=false,
           in_lists~,
+          qualifier=Some(qualifier),
         )
     }
     if apply_update_row(
@@ -139,7 +163,7 @@ fn execute_update(
         columns,
         params,
         returning,
-        template,
+        returning_layout,
         prepared_update.map(p => p.returning),
         with_triggers,
         in_lists~,

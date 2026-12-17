@@ -156,6 +156,27 @@ fn statement_in_lists(
 }
 
 ///|
+/// The IN lists of an UPDATE whose RETURNING reads its target under the table
+/// name while WHERE and SET read it under an alias.
+fn update_in_lists(
+  body : Array[Expr],
+  context : Evaluation,
+  returning : Array[Expr],
+  returning_context : Evaluation,
+) -> Array[PreparedInList] raise SqlError {
+  let plans : Array[PreparedInList] = []
+  if OPT_IN_LIST_LOOKUP && CAP_FUNCTION_IN_LIST {
+    for e in body {
+      prepare_in_lists(e, context, plans)
+    }
+    for e in returning {
+      prepare_in_lists(e, returning_context, plans)
+    }
+  }
+  plans
+}
+
+///|
 fn lookup_expression(e : Expr) -> Bool {
   match e {
     InSelect(_, _) => OPT_IN_SELECT_LOOKUP

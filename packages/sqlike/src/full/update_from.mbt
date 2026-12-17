@@ -58,8 +58,30 @@ priv struct PendingFromUpdate {
 }
 
 ///|
+/// UPDATE ... FROM: a `$update-from` marker with sources, behind any WITH.
 fn update_from_expression(e : Expr) -> Bool {
-  e is Call("$update-from", _)
+  let (_, inner) = update_with_parts(e)
+  inner is Call("$update-from", [_, ScalarSelect(source)]) &&
+  !source.sources.is_empty()
+}
+
+///|
+/// The alias of an ordinary UPDATE target ("" when it has none) and its WHERE.
+/// `UPDATE t AS a` without FROM keeps the ordinary plan and its per-row SET.
+fn update_target(e : Expr) -> (String, Expr) raise SqlError {
+  let (_, inner) = update_with_parts(e)
+  if FEATURE_UPDATE_FROM && inner is Call("$update-from", args) {
+    guard args is [Literal(Text(target_alias)), ScalarSelect(source)] &&
+      target_alias != "" &&
+      source.sources.is_empty() &&
+      source.ctes.is_empty() &&
+      source.projections.is_empty() &&
+      source.compound is None else {
+      fail("invalid UPDATE alias metadata")
+    }
+    return (target_alias, source.predicate)
+  }
+  ("", inner)
 }
 
 ///|
@@ -76,9 +98,11 @@ fn prepare_update_from(
   guard store.triggers.active.is_empty() else {
     fail("unsupported UPDATE FROM in trigger body")
   }
+  // A statement WITH may give the FROM its CTEs, RECURSIVE and column names.
   guard predicate
     is Call("$update-from", [Literal(Text(qualifier)), ScalarSelect(source)]) &&
     qualifier != "" &&
+    !source.sources.is_empty() &&
     source.projections.is_empty() &&
     source.groups.is_empty() &&
     source.having is Literal(Integer(1L)) &&
@@ -86,9 +110,7 @@ fn prepare_update_from(
     source.limit is Literal(Integer(-1L)) &&
     source.offset is Literal(Integer(0L)) &&
     !source.distinct &&
-    source.compound is None &&
-    source.recursive is None &&
-    source.cte_names is None else {
+    source.compound is None else {
     fail("invalid UPDATE FROM metadata")
   }
   let scopes : Map[String, Bool] = Map([(identifier(qualifier), true)])
@@ -187,6 +209,7 @@ fn prepare_update_from(
   let plan = {
     table_slot: prepared_table_slot(store, table),
     layout,
+    alias_layout: layout,
     columns: setters.map(p => p.0),
     setters: [],
     integer_primary: integer_primary(table),
