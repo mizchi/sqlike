@@ -35,7 +35,7 @@ sorterの追加保持量はグループ内の入力件数に比例する。任�
 - scalar関数へのORDER BY、window呼び出しの引数内ORDER BY、`count(* ORDER BY …)`は本家と同様に拒否する。
 - 単一引数・単一ソートキーで、USING / NATURALにより統合・抑制された同名列を別の修飾で参照すると、内部の式同一性を現在のenvironmentから復元できない場合がある。誤った値・代表表記を返さず、準備時に`unsupported aggregate ordering of merged join columns`で拒否する。同じ列参照の表記を使う場合や、複数ソートキーでpayloadを保持する場合は差分検証した範囲で受理する。
 - 既存のJSON BLOB値・NULL object label・JSONのscalar subquery / min-maxを経由したsubtypeの制限は維持する。ORDER BY / FILTER / DISTINCTで隠しても検査を迂回できない。
-- 集約bare column、named WINDOW、EXCLUDE、JSON集約のwindow利用は今回の対象外。
+- 集約bare column、named WINDOW、EXCLUDE、JSON集約のwindow利用は今回の対象外。named WINDOWとEXCLUDEは後で[追加](named-window.md)した。
 
 ## 検証と容量
 

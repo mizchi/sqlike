@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 5fb1bd8772d09206258ff95afeec260e06249b3558afb260534d184e0951dab4
+// Source SHA256: 563a9c3b3bcbc7869998a5fb6403d2ca09a48cbcfe7085caa27061323ae8765a
 
 // Source: aggregate_filter.mbt
 
@@ -18465,24 +18465,24 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
         arguments[0] = Call("$filter", [arguments[0], predicate])
       }
       if p.take("over") {
-        p.expect("(")
-        let partitions : Array[Expr] = []
-        if p.take("partition") {
-          p.expect("by")
-          partitions.push(p.expression(1))
-          while p.take(",") {
-            partitions.push(p.expression(1))
+        let name = identifier(token.word)
+        if p.take("(") {
+          let spec = p.window_spec()
+          p.expect(")")
+          let frame = match spec.base {
+            Some(base) => window_reference(base, spec.frame, false)
+            None => spec.frame.unwrap_or(default_window_frame())
           }
-        }
-        let orders = if p.take("order") {
-          p.expect("by")
-          p.orderings()
+          Window(name, arguments, spec.partitions, spec.orders, frame)
         } else {
-          []
+          Window(
+            name,
+            arguments,
+            [],
+            [],
+            window_reference(p.window_name(), None, true),
+          )
         }
-        let frame = p.window_frame()
-        p.expect(")")
-        Window(identifier(token.word), arguments, partitions, orders, frame)
       } else {
         Call(identifier(token.word), arguments)
       }
@@ -18683,7 +18683,8 @@ fn Parser::sources(
           "where", "order", "group", "having", "limit", "join", "left", "inner",
           "cross", "using", "natural", "right", "full", "outer", "on", "returning",
           "union", "intersect", "except",
-        ].contains(p.peek())
+        ].contains(p.peek()) &&
+        !p.window_clause_ahead()
       ) {
       p.name()
     } else {
@@ -18857,6 +18858,23 @@ fn Parser::selection(
     }
   }
   let having = if p.take("having") { p.expression(1) } else { yes() }
+  let windows = if !is_values && p.window_clause_ahead() {
+    guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
+    p.position += 1
+    p.window_definitions()
+  } else {
+    []
+  }
+  // Window functions in WHERE, GROUP BY or HAVING keep their reference, and
+  // prepare rejects them as misused, as SQLite does.
+  let projections = if FEATURE_WINDOWS {
+    projections.map(projection => {
+      ..projection,
+      expression: resolve_window_names(projection.expression, windows),
+    })
+  } else {
+    projections
+  }
   let compound : Array[(String, Selection)] = []
   if is_values {
     while p.take(",") {
@@ -18909,7 +18927,15 @@ fn Parser::selection(
   }
   let orders = if !arm && p.take("order") {
     p.expect("by")
-    p.orderings()
+    let orders = p.orderings()
+    if FEATURE_WINDOWS && compound.is_empty() {
+      orders.map(o => {
+        ..o,
+        expression: resolve_window_names(o.expression, windows),
+      })
+    } else {
+      orders
+    }
   } else {
     []
   }
@@ -20274,7 +20300,11 @@ fn prepare_expression(
       }
     Window(name, args, partitions, orders, frame) => {
       guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
-      guard ["rows", "range", "groups"].contains(frame.kind) else {
+      if window_reference_parts(frame) is Some((target, _)) {
+        guard windows else { fail("misuse of window function: " + name) }
+        fail("no such window: " + target)
+      }
+      guard window_frame_kind(frame.kind).0 != "" else {
         fail("unsupported SQL window frame: " + frame.kind)
       }
       guard windows && window_arity(name, args.length()) else {
@@ -30724,18 +30754,297 @@ fn Parser::window_bound(p : Parser) -> WindowBound raise SqlError {
 }
 
 ///|
-fn Parser::window_frame(p : Parser) -> WindowFrame raise SqlError {
+/// The frame used when a window names none.
+fn default_window_frame() -> WindowFrame {
+  { kind: "range", start: UnboundedPreceding, end: Current, }
+}
+
+///|
+/// An explicit frame, if one follows. EXCLUDE is kept in the frame kind
+/// ("rows exclude ties"), so the stored IR and its codecs are unchanged and a
+/// reader without EXCLUDE rejects the kind instead of ignoring it.
+fn Parser::window_frame(p : Parser) -> WindowFrame? raise SqlError {
   let kind = p.peek()
   if !["rows", "range", "groups"].contains(kind) {
-    return { kind: "range", start: UnboundedPreceding, end: Current, }
+    return None
   }
   p.position += 1
-  if p.take("between") {
+  let (start, end) = if p.take("between") {
     let start = p.window_bound()
     p.expect("and")
-    { kind, start, end: p.window_bound(), }
+    (start, p.window_bound())
   } else {
-    { kind, start: p.window_bound(), end: Current, }
+    (p.window_bound(), Current)
+  }
+  let kind = if p.take("exclude") {
+    if p.take("no") {
+      p.expect("others")
+      kind
+    } else if p.take("current") {
+      p.expect("row")
+      kind + " exclude current row"
+    } else if p.take("group") {
+      kind + " exclude group"
+    } else {
+      p.expect("ties")
+      kind + " exclude ties"
+    }
+  } else {
+    kind
+  }
+  Some({ kind, start, end, })
+}
+
+///|
+/// The frame type and EXCLUDE mode of a frame kind, or ("", "") for a kind
+/// this reader does not know.
+fn window_frame_kind(kind : String) -> (String, String) {
+  for base in ["rows", "range", "groups"] {
+    if kind == base {
+      return (base, "no others")
+    }
+    for mode in ["current row", "group", "ties"] {
+      if kind == base + " exclude " + mode {
+        return (base, mode)
+      }
+    }
+  }
+  ("", "")
+}
+
+///|
+/// A window as written in `OVER (…)` or in a WINDOW clause. `base` names an
+/// earlier window whose PARTITION BY, ORDER BY and frame this one extends.
+priv struct WindowSpec {
+  base : String?
+  partitions : Array[Expr]
+  orders : Array[Ordering]
+  frame : WindowFrame?
+}
+
+///|
+/// A WINDOW clause entry with its base window already applied. A quoted name
+/// never matches: SQLite compares window names as written, quotes included,
+/// and SQLike rejects a quoted reference instead of copying that rule.
+priv struct NamedWindow {
+  name : String
+  quoted : Bool
+  spec : WindowSpec
+}
+
+///|
+fn Parser::window_name(p : Parser) -> String raise SqlError {
+  let t = p.tokens[p.position]
+  guard t.kind != 2 else { fail("unsupported quoted window name: " + t.word) }
+  p.name()
+}
+
+///|
+fn Parser::window_spec(p : Parser) -> WindowSpec raise SqlError {
+  let base = if p.tokens[p.position].kind == 2 ||
+    (
+      p.tokens[p.position].kind == 0 &&
+      !["partition", "order", "rows", "range", "groups", ")"].contains(p.peek())
+    ) {
+    Some(p.window_name())
+  } else {
+    None
+  }
+  let partitions : Array[Expr] = []
+  if p.take("partition") {
+    p.expect("by")
+    partitions.push(p.expression(1))
+    while p.take(",") {
+      partitions.push(p.expression(1))
+    }
+  }
+  let orders = if p.take("order") {
+    p.expect("by")
+    p.orderings()
+  } else {
+    []
+  }
+  { base, partitions, orders, frame: p.window_frame(), }
+}
+
+///|
+/// Whether a WINDOW clause starts here. `window` alone stays an alias, as in
+/// SQLite: the clause needs a name and AS after it.
+fn Parser::window_clause_ahead(p : Parser) -> Bool {
+  let i = p.position
+  i + 2 < p.tokens.length() &&
+  p.peek() == "window" &&
+  (p.tokens[i + 1].kind == 0 || p.tokens[i + 1].kind == 2) &&
+  p.tokens[i + 2].kind == 0 &&
+  identifier(p.tokens[i + 2].word) == "as"
+}
+
+///|
+/// The WINDOW clause after its keyword. A base window must be an earlier
+/// entry; SQLite applies the override rules here even to unused entries, and
+/// silently ignores a base it cannot find, which SQLike rejects.
+fn Parser::window_definitions(p : Parser) -> Array[NamedWindow] raise SqlError {
+  let windows : Array[NamedWindow] = []
+  while true {
+    let quoted = p.tokens[p.position].kind == 2
+    let name = p.name()
+    p.expect("as")
+    p.expect("(")
+    let spec = p.window_spec()
+    p.expect(")")
+    let spec = match spec.base {
+      Some(base) =>
+        match named_window(windows, base) {
+          Some(earlier) => chain_window(earlier, spec, base)
+          None =>
+            fail(
+              "unsupported WINDOW base that is not an earlier window: " + base,
+            )
+        }
+      None => spec
+    }
+    windows.push({ name, quoted, spec, })
+    if !p.take(",") {
+      break
+    }
+  }
+  windows
+}
+
+///|
+fn named_window(
+  windows : Array[NamedWindow],
+  name : String,
+) -> WindowSpec? raise SqlError {
+  let key = identifier(name)
+  let found = windows.filter(w => !w.quoted && identifier(w.name) == key)
+  guard found.length() <= 1 else {
+    fail("unsupported duplicate WINDOW name: " + name)
+  }
+  found.get(0).map(w => w.spec)
+}
+
+///|
+/// `own` written as `(base …)`: it may add ORDER BY when the base has none
+/// and a frame when the base has none, but never PARTITION BY.
+fn chain_window(
+  base : WindowSpec,
+  own : WindowSpec,
+  name : String,
+) -> WindowSpec raise SqlError {
+  guard own.partitions.is_empty() else {
+    fail("cannot override PARTITION clause of window: " + name)
+  }
+  guard own.orders.is_empty() || base.orders.is_empty() else {
+    fail("cannot override ORDER BY clause of window: " + name)
+  }
+  guard base.frame is None else {
+    fail("cannot override frame specification of window: " + name)
+  }
+  {
+    base: None,
+    partitions: base.partitions,
+    orders: if own.orders.is_empty() {
+      base.orders
+    } else {
+      own.orders
+    },
+    frame: own.frame,
+  }
+}
+
+///|
+/// A window function that names a window of the WINDOW clause, which follows
+/// it. The frame kind holds "\0", how it was written ("=" for `OVER name`,
+/// "" for `OVER (name …)` without a frame, else that frame's kind), "\0" and
+/// the name, until the clause resolves it.
+fn window_reference(
+  name : String,
+  own : WindowFrame?,
+  bare : Bool,
+) -> WindowFrame {
+  let frame = own.unwrap_or(default_window_frame())
+  let mode = if bare {
+    "="
+  } else {
+    match own {
+      Some(f) => f.kind
+      None => ""
+    }
+  }
+  { kind: "\u{0}" + mode + "\u{0}" + name, start: frame.start, end: frame.end, }
+}
+
+///|
+/// The name and mode of an unresolved window reference.
+fn window_reference_parts(frame : WindowFrame) -> (String, String)? {
+  guard frame.kind.has_prefix("\u{0}") else { return None }
+  guard frame.kind.split("\u{0}").to_array() is [_, mode, name] else {
+    return None
+  }
+  Some((name.to_owned(), mode.to_owned()))
+}
+
+///|
+/// The expression with each window reference of this SELECT replaced by the
+/// window it names. Subqueries resolved their own references already.
+fn resolve_window_names(
+  e : Expr,
+  windows : Array[NamedWindow],
+) -> Expr raise SqlError {
+  fn go(x : Expr) -> Expr raise SqlError {
+    resolve_window_names(x, windows)
+  }
+
+  match e {
+    Window(name, args, partitions, orders, frame) => {
+      let args = args.map(go)
+      let partitions = partitions.map(go)
+      let orders = orders.map(o => { ..o, expression: go(o.expression), })
+      guard window_reference_parts(frame) is Some((target, mode)) else {
+        return Window(name, args, partitions, orders, frame)
+      }
+      guard named_window(windows, target) is Some(spec) else {
+        fail("no such window: " + target)
+      }
+      let spec = if mode == "=" {
+        spec
+      } else {
+        chain_window(
+          spec,
+          {
+            base: None,
+            partitions,
+            orders,
+            frame: if mode == "" {
+              None
+            } else {
+              Some({ kind: mode, start: frame.start, end: frame.end, })
+            },
+          },
+          target,
+        )
+      }
+      Window(
+        name,
+        args,
+        spec.partitions,
+        spec.orders,
+        spec.frame.unwrap_or(default_window_frame()),
+      )
+    }
+    Unary(op, a) => Unary(op, go(a))
+    Cast(a, t) => Cast(go(a), t)
+    Collate(a, c) => Collate(go(a), c)
+    Binary(op, a, b) => Binary(op, go(a), go(b))
+    Call(name, args) => Call(name, args.map(go))
+    Between(a, b, c) => Between(go(a), go(b), go(c))
+    Case(base, arms, other) =>
+      Case(base.map(go), arms.map(arm => (go(arm.0), go(arm.1))), go(other))
+    InSelect(left, select) => InSelect(go(left), select)
+    RowNumber(orders) =>
+      RowNumber(orders.map(o => { ..o, expression: go(o.expression), }))
+    _ => e
   }
 }
 
@@ -30900,6 +31209,7 @@ fn compute_windows(
       }
     }
     let identity = @json.to_json(expression).stringify()
+    let (frame_kind, exclude) = window_frame_kind(frame.kind)
     for group in groups {
       let ranked = group.map(ctx => {
         output: [],
@@ -30983,7 +31293,7 @@ fn compute_windows(
               UnboundedPreceding => 0
               UnboundedFollowing => n
               Current =>
-                if frame.kind == "rows" {
+                if frame_kind == "rows" {
                   index + (if finish { 1 } else { 0 })
                 } else if finish {
                   peer_end
@@ -30993,11 +31303,11 @@ fn compute_windows(
               Preceding(e) | Following(e) => {
                 let amount = window_offset(e, base)
                 let sign = if bound is Preceding(_) { -1 } else { 1 }
-                if frame.kind == "rows" {
+                if frame_kind == "rows" {
                   (index + sign * amount + (if finish { 1 } else { 0 }))
                   .max(0)
                   .min(n)
-                } else if frame.kind == "groups" {
+                } else if frame_kind == "groups" {
                   let starts : Array[Int32] = [0]
                   for j in 1..<n {
                     if !peer(j, j - 1) {
@@ -31053,16 +31363,36 @@ fn compute_windows(
           }
           let start = boundary(frame.start, false)
           let end = if orders.is_empty() &&
-            frame.kind == "range" &&
+            frame_kind == "range" &&
             frame.end is Current {
             n
           } else {
             boundary(frame.end, true)
           }
-          let members = if end > start {
-            ranked[start:end].to_owned()
+          // EXCLUDE removes the current row, its peers, or the peers but not
+          // the row itself; without ORDER BY every row is a peer.
+          let members = if exclude == "no others" {
+            if end > start {
+              ranked[start:end].to_owned()
+            } else {
+              []
+            }
           } else {
-            []
+            let kept = []
+            for j in start..<end {
+              let peer_row = j >= rank && j < peer_end
+              let dropped = if exclude == "current row" {
+                j == index
+              } else if exclude == "group" {
+                peer_row
+              } else {
+                peer_row && j != index
+              }
+              if !dropped {
+                kept.push(ranked[j])
+              }
+            }
+            kept
           }
           let members = if aggregate_predicate(args[0]) is Some(predicate) {
             members.filter(entry => {

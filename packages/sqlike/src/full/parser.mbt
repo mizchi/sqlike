@@ -570,24 +570,24 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
         arguments[0] = Call("$filter", [arguments[0], predicate])
       }
       if p.take("over") {
-        p.expect("(")
-        let partitions : Array[Expr] = []
-        if p.take("partition") {
-          p.expect("by")
-          partitions.push(p.expression(1))
-          while p.take(",") {
-            partitions.push(p.expression(1))
+        let name = identifier(token.word)
+        if p.take("(") {
+          let spec = p.window_spec()
+          p.expect(")")
+          let frame = match spec.base {
+            Some(base) => window_reference(base, spec.frame, false)
+            None => spec.frame.unwrap_or(default_window_frame())
           }
-        }
-        let orders = if p.take("order") {
-          p.expect("by")
-          p.orderings()
+          Window(name, arguments, spec.partitions, spec.orders, frame)
         } else {
-          []
+          Window(
+            name,
+            arguments,
+            [],
+            [],
+            window_reference(p.window_name(), None, true),
+          )
         }
-        let frame = p.window_frame()
-        p.expect(")")
-        Window(identifier(token.word), arguments, partitions, orders, frame)
       } else {
         Call(identifier(token.word), arguments)
       }
@@ -788,7 +788,8 @@ fn Parser::sources(
           "where", "order", "group", "having", "limit", "join", "left", "inner",
           "cross", "using", "natural", "right", "full", "outer", "on", "returning",
           "union", "intersect", "except",
-        ].contains(p.peek())
+        ].contains(p.peek()) &&
+        !p.window_clause_ahead()
       ) {
       p.name()
     } else {
@@ -962,6 +963,23 @@ fn Parser::selection(
     }
   }
   let having = if p.take("having") { p.expression(1) } else { yes() }
+  let windows = if !is_values && p.window_clause_ahead() {
+    guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
+    p.position += 1
+    p.window_definitions()
+  } else {
+    []
+  }
+  // Window functions in WHERE, GROUP BY or HAVING keep their reference, and
+  // prepare rejects them as misused, as SQLite does.
+  let projections = if FEATURE_WINDOWS {
+    projections.map(projection => {
+      ..projection,
+      expression: resolve_window_names(projection.expression, windows),
+    })
+  } else {
+    projections
+  }
   let compound : Array[(String, Selection)] = []
   if is_values {
     while p.take(",") {
@@ -1014,7 +1032,15 @@ fn Parser::selection(
   }
   let orders = if !arm && p.take("order") {
     p.expect("by")
-    p.orderings()
+    let orders = p.orderings()
+    if FEATURE_WINDOWS && compound.is_empty() {
+      orders.map(o => {
+        ..o,
+        expression: resolve_window_names(o.expression, windows),
+      })
+    } else {
+      orders
+    }
   } else {
     []
   }

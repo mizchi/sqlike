@@ -148,7 +148,11 @@ fn prepare_expression(
       }
     Window(name, args, partitions, orders, frame) => {
       guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
-      guard ["rows", "range", "groups"].contains(frame.kind) else {
+      if window_reference_parts(frame) is Some((target, _)) {
+        guard windows else { fail("misuse of window function: " + name) }
+        fail("no such window: " + target)
+      }
+      guard window_frame_kind(frame.kind).0 != "" else {
         fail("unsupported SQL window frame: " + frame.kind)
       }
       guard windows && window_arity(name, args.length()) else {
