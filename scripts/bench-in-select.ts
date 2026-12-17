@@ -47,7 +47,17 @@ function measure(run: () => bigint, expected: bigint) {
     afterGcHeapDelta: afterGc - startHeap,
   };
 }
-for (const kind of ["scalar", "row"] as const)
+// compound: a right side the cache used to skip. update: a DML WHERE right side
+// that SQLite runs once per statement.
+const readSql = {
+  scalar: "SELECT count(*) FROM t WHERE n IN(SELECT n FROM r WHERE n>=?1 OR n IS NULL)",
+  row: "SELECT count(*) FROM t WHERE (n,s) IN(SELECT n,s FROM r WHERE n>=?1 OR n IS NULL)",
+  compound:
+    "SELECT count(*) FROM t WHERE n IN(SELECT n FROM r WHERE n>=?1 UNION SELECT n FROM r WHERE n IS NULL)",
+  update:
+    "UPDATE t SET s=s WHERE n IN(SELECT n FROM r WHERE n>=?1 OR n IS NULL)",
+};
+for (const kind of ["scalar", "row", "compound", "update"] as const)
   for (const count of [5000, 100000]) {
     const width = count === 5000 ? 64 : 8,
       batch = 100;
@@ -62,10 +72,8 @@ for (const kind of ["scalar", "row"] as const)
           sql: `INSERT INTO t VALUES ${Array.from({ length: batch }, (_, i) => `(?${i * 3 + 1},?${i * 3 + 2},?${i * 3 + 3})`).join(",")}`,
         },
         { name: "rhs", sql: "INSERT INTO r VALUES(?1,?2)" },
-        {
-          name: "read",
-          sql: `SELECT count(*) FROM t WHERE ${kind === "row" ? "(n,s)" : "n"} IN(SELECT ${kind === "row" ? "n,s" : "n"} FROM r WHERE n>=?1 OR n IS NULL)`,
-        },
+        { name: "read", sql: readSql[kind] },
+        { name: "changes", sql: "SELECT changes()" },
       ],
     };
     const native = new DatabaseSync(":memory:");
@@ -83,8 +91,11 @@ for (const kind of ["scalar", "row"] as const)
     native.exec("COMMIT");
     const stmt = native.prepare(source.queries[2]!.sql);
     stmt.setReadBigInts(true);
-    stmt.setReturnArrays(true);
-    const runNative = () => (stmt.all(0n) as unknown as bigint[][])[0]![0]!,
+    if (kind !== "update") stmt.setReturnArrays(true);
+    const runNative =
+        kind === "update"
+          ? () => BigInt(stmt.run(0n).changes)
+          : () => (stmt.all(0n) as unknown as bigint[][])[0]![0]!,
       expected = runNative();
     globalThis.gc?.();
     results.push({
@@ -166,10 +177,17 @@ for (const kind of ["scalar", "row"] as const)
               ),
             );
           const params = aotBindings([0n]),
-            run = () =>
+            value = (name: string, p = params) =>
               aotValue(
-                checked(raw.aot_execute(db, "read", params)).rows[0][0],
-              ) as bigint;
+                checked(raw.aot_execute(db, name, p)).rows[0][0],
+              ) as bigint,
+            run =
+              kind === "update"
+                ? () => {
+                    checked(raw.aot_execute(db, "read", params));
+                    return value("changes", aotBindings([]));
+                  }
+                : () => value("read");
           globalThis.gc?.();
           results.push({
             kind,
@@ -195,7 +213,7 @@ await writeFile(
       moon: execFileSync("moon", ["version"], { encoding: "utf8" }).trim(),
       sqliteVersion,
       scope:
-    "In-memory prepared COUNT over unindexed columns and an independent physical RHS; one warmup and GC then three single-query samples, setup/bind encoding excluded. Same source/profile/exports/other optimizers per pair; only inSelectLookup differs, including the slot aggregate visitor. Heap samples are after calls, include garbage and are not peak/RSS bounds. afterGcHeapDelta is relative to a GC baseline after warmup and includes JIT/runtime retention, not a cache heap upper bound.",
+    "In-memory prepared COUNT over unindexed columns and an independent RHS (physical, or a UNION for compound), and for update an UPDATE whose WHERE holds the same RHS, timed with its changes() read; one warmup and GC then three single-query samples, setup/bind encoding excluded. Same source/profile/exports/other optimizers per pair; only inSelectLookup differs, including the slot aggregate visitor. Heap samples are after calls, include garbage and are not peak/RSS bounds. afterGcHeapDelta is relative to a GC baseline after warmup and includes JIT/runtime retention, not a cache heap upper bound.",
       fixtures,
       results,
       sizes,

@@ -22,6 +22,8 @@ priv struct InSelectFrame {
   budget : InCacheBudget
   mut lookup : InSelectLookup?
   mut disabled : Bool
+  /// A data statement's once result, shared with the generic comparison.
+  once : OnceFrame?
 }
 
 ///|
@@ -29,33 +31,105 @@ fn in_select_frames(
   plans : Array[PreparedInSelect],
   budget~ : InCacheBudget = in_cache_budget(),
 ) -> Array[InSelectFrame] {
-  plans.map(plan => { plan, budget, lookup: None, disabled: false, })
+  plans.map(plan => { plan, budget, lookup: None, disabled: false, once: None, })
 }
 
 ///|
-/// Scope checking below proves no outer column is needed. Keep the first
-/// supported cache deliberately free of nested queries and volatile functions.
-fn in_select_local_expression(e : Expr) -> Bool {
-  match e {
-    Literal(_) | Parameter(_) | Column(_, _) | TruthLiteral(_) | Star(_) => true
-    Unary(_, e) | Cast(e, _) | Collate(e, _) => in_select_local_expression(e)
-    Binary(_, a, b) =>
-      in_select_local_expression(a) && in_select_local_expression(b)
-    Between(e, a, b) => [e, a, b].all(in_select_local_expression)
-    Case(base, arms, other) =>
-      base.map(in_select_local_expression).unwrap_or(true) &&
-      arms.all(p => {
-        in_select_local_expression(p.0) && in_select_local_expression(p.1)
-      }) &&
-      in_select_local_expression(other)
-    Call(name, args) =>
+/// Lookup frames over a data statement's once-evaluated IN subqueries. Only
+/// the statement's own scope plans comparison metadata; an IN inside a
+/// correlated SELECT, or a left side this scope cannot resolve, keeps the
+/// generic comparison over the same once result.
+fn statement_in_select_frames(
+  onces : Array[OnceFrame],
+  ctx : Evaluation,
+  budget : InCacheBudget,
+) -> Array[InSelectFrame] {
+  let frames : Array[InSelectFrame] = []
+  guard OPT_IN_SELECT_LOOKUP && CAP_QUERY_IN_SELECT else { return frames }
+  for once in onces {
+    if frames.length() < 64 &&
+      once.top &&
+      once.expression is InSelect(left, select) {
+      let plan = Some(in_select_metadata(once.expression, left, select, ctx)) catch {
+        _ => None
+      }
+      if plan is Some(plan) {
+        frames.push({
+          plan,
+          budget,
+          lookup: None,
+          disabled: false,
+          once: Some(once),
+        })
+      }
+    }
+  }
+  frames
+}
+
+///|
+/// The right side is cached only when it names no outer column, proved by
+/// validating it with the enclosing row unreadable. Metadata errors keep the
+/// generic path, which raises them only if the comparison is evaluated.
+fn in_select_plan(e : Expr, ctx : Evaluation) -> PreparedInSelect? {
+  guard e is InSelect(left, select) else { return None }
+  guard independent_subquery(select, { ..ctx, row: unreadable_row(ctx.row), }) else {
+    return None
+  }
+  Some(in_select_metadata(e, left, select, ctx)) catch {
+    _ => None
+  }
+}
+
+///|
+/// Same affinity and collation sources as the generic comparison: a compound's
+/// scalar metadata comes from its final arm.
+fn in_select_metadata(
+  e : Expr,
+  left : Expr,
+  select : Selection,
+  ctx : Evaluation,
+) -> PreparedInSelect raise SqlError {
+  let row = FEATURE_ROW_VALUES && row_value_expression(left)
+  let fields = if row && left is Call("$row", fields) { fields } else { [left] }
+  let lm = fields.map(e => row_field_metadata(e, ctx))
+  let rm = if row { row_select_metadata(select, ctx) } else { [] }
+  let source = if row { select } else { subquery_metadata_selection(select) }
+  let right = selection_template(source, ctx.nested())
+  guard fields.length() == right.length() else {
+    fail("row value size mismatch")
+  }
+  {
+    expression: e,
+    left,
+    selection: select,
+    left_metadata: lm,
+    row,
+    affinities: lm.mapi((i, m) => {
+      in_comparison_affinity(m.affinity, right[i].affinity)
+    }),
+    collations: if row {
+      lm.mapi((i, m) => {
+        if m.explicit_collation {
+          m.collation
+        } else if rm[i].explicit_collation {
+          rm[i].collation
+        } else if m.column {
+          m.collation
+        } else {
+          rm[i].collation
+        }
+      })
+    } else {
       [
-        "abs", "lower", "upper", "length", "typeof", "coalesce", "ifnull", "nullif",
-        "iif", "if", "substr", "substring", "trim", "ltrim", "rtrim", "replace",
-        "instr", "in", "hex", "round", "sign",
-      ].contains(name) &&
-      args.all(in_select_local_expression)
-    _ => false
+        comparison_collation(
+          left,
+          source.projections[0].expression,
+          ctx,
+          right_default=Some(right[0].collation),
+        ),
+      ]
+    },
   }
 }
 
@@ -69,71 +143,9 @@ fn prepare_in_select(
     return
   }
   match e {
-    InSelect(left, select) => {
-      if select.ctes.is_empty() &&
-        select.compound is None &&
-        select.sources.length() <= 1 &&
-        select.sources.all(s => {
-          ctx.store.tables.any(t => {
-            matches_identifier(t.name, identifier(s.name))
-          })
-        }) &&
-        ctx.ctes.is_empty() &&
-        select.groups.is_empty() &&
-        select.having is Literal(Integer(1L)) &&
-        select.projections.all(p => in_select_local_expression(p.expression)) &&
-        [select.predicate, select.limit, select.offset].all(
-          in_select_local_expression,
-        ) &&
-        select.orders.all(o => in_select_local_expression(o.expression)) {
-        let independent = { ..ctx.nested(), outer: [], row: [], ctes: Map([]), }
-        let right = Some(selection_template(select, independent)) catch {
-          _ => None
-        }
-        if right is Some(right) {
-          let row = FEATURE_ROW_VALUES && row_value_expression(left)
-          let fields = if row && left is Call("$row", fields) {
-            fields
-          } else {
-            [left]
-          }
-          let lm = fields.map(e => row_field_metadata(e, ctx))
-          let rm = if row { row_select_metadata(select, ctx) } else { [] }
-          if fields.length() == right.length() {
-            output.push({
-              expression: e,
-              left,
-              selection: select,
-              left_metadata: lm,
-              row,
-              affinities: lm.mapi((i, m) => {
-                in_comparison_affinity(m.affinity, right[i].affinity)
-              }),
-              collations: if row {
-                lm.mapi((i, m) => {
-                  if m.explicit_collation {
-                    m.collation
-                  } else if rm[i].explicit_collation {
-                    rm[i].collation
-                  } else if m.column {
-                    m.collation
-                  } else {
-                    rm[i].collation
-                  }
-                })
-              } else {
-                [
-                  comparison_collation(
-                    left,
-                    select.projections[0].expression,
-                    ctx,
-                    right_default=Some(right[0].collation),
-                  ),
-                ]
-              },
-            })
-          }
-        }
+    InSelect(left, _) => {
+      if in_select_plan(e, ctx) is Some(plan) {
+        output.push(plan)
       }
       prepare_in_select(left, ctx, output)
     }
@@ -166,37 +178,53 @@ fn prepare_in_select(
 }
 
 ///|
+fn in_select_frame(
+  frames : Array[InSelectFrame],
+  expression : Expr,
+) -> InSelectFrame? {
+  for frame in frames {
+    if !frame.disabled && physical_equal(frame.plan.expression, expression) {
+      return Some(frame)
+    }
+  }
+  None
+}
+
+///|
 fn in_select_lookup(
   expression : Expr,
   ctx : Evaluation,
 ) -> Value? raise SqlError {
-  for frame in ctx.in_selects {
-    if frame.disabled || !physical_equal(frame.plan.expression, expression) {
-      continue
-    }
-    let plan = frame.plan
-    let left = if FEATURE_ROW_VALUES && plan.row {
-      let value = row_value(plan.left, ctx, true)
-      plan.affinities.mapi((i, a) => {
-        apply_affinity(row_value_at(value, i, ctx), a)
-      })
-    } else {
-      let value = evaluate(plan.left, ctx)
-      [
-        apply_affinity(
-          merged_comparison_value(
-            plan.left,
-            value,
-            plan.left_metadata[0].affinity,
-            ctx,
-          ),
-          plan.affinities[0],
-        ),
-      ]
-    }
-    return Some(in_select_values(frame, left, ctx))
+  // A SELECT's own frames, then the running data statement's once frames.
+  let frame = match in_select_frame(ctx.in_selects, expression) {
+    Some(frame) => frame
+    None =>
+      match in_select_frame(ctx.store.triggers.frames.in_selects, expression) {
+        Some(frame) => frame
+        None => return None
+      }
   }
-  None
+  let plan = frame.plan
+  let left = if FEATURE_ROW_VALUES && plan.row {
+    let value = row_value(plan.left, ctx, true)
+    plan.affinities.mapi((i, a) => {
+      apply_affinity(row_value_at(value, i, ctx), a)
+    })
+  } else {
+    let value = evaluate(plan.left, ctx)
+    [
+      apply_affinity(
+        merged_comparison_value(
+          plan.left,
+          value,
+          plan.left_metadata[0].affinity,
+          ctx,
+        ),
+        plan.affinities[0],
+      ),
+    ]
+  }
+  Some(in_select_values(frame, left, ctx))
 }
 
 ///|
@@ -209,7 +237,16 @@ fn in_select_values(
   let lookup = match frame.lookup {
     Some(lookup) => lookup
     None => {
-      let relation = select_relation_in(plan.selection, ctx.nested(), false)
+      // A SELECT's own lookup keeps its metadata over the statement's once
+      // result when the running data statement holds one for this IN.
+      let once = match frame.once {
+        Some(once) => Some(once)
+        None => once_frame(ctx.store, plan.expression)
+      }
+      let relation = match once {
+        Some(once) => once_relation(once, plan.selection, ctx, false)
+        None => select_relation_in(plan.selection, ctx.nested(), false)
+      }
       let rows = relation.rows.map(row => {
         row.mapi((i, b) => apply_affinity(b.value, plan.affinities[i]))
       })

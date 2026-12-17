@@ -40,15 +40,16 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **S02の差分logical checkpoint**: immutableな旧partを世代付きmanifestから再利用し、変更blockだけを符号化。metadataだけなら新partを保存しない。旧partのGC・journal clear・page / CRC / LTXを同じstrict transactionに含め、旧形式移行、世代不一致、破損、abort、ACK消失を検査。初回とcold再開後の最初のcompactionは全量。[契約と比較](docs/internal/incremental-logical-checkpoint.md)
 - [x] **R02のoutbox上限対応**: 既定128件でcheckpointを保留し、SQLの論理保存を継続する。再読込後も保留を判定し、検証済みACK回収後に最新SQLをLTXへ反映。再接続は既存pendingの送信→checkpoint→追加分の送信を最大2巡とし、ACK消失・実IDB・本家復元・Worker UIを検査。[契約と検証](docs/internal/aot-outbox-backpressure.md)
 - [x] **V02のDrizzle relational query（1段の関連）**: `db.query.*`の`findMany` / `findFirst`を、Drizzleのselectionから列ごとの型で復元する。関連行のJSONは整数を`bigint`のまま読み、int64・safe number・BLOB拒否をトップレベルと揃える。Drizzle公式mapperの結果と本家Node・JS / Wasm・SQLite WASMで照合し、npm tarball consumerで`/full`の実行と既定entryの拒否を確認。relationの中のrelationは、scalar subquery境界のJSON subtypeがSQLite 3.53.4（残す）と3.54.1（落とす）で逆になるため、SQLike engineでは明示拒否を維持。ブラウザIDB・実DOのe2eは未追加。[範囲と値の規則](docs/internal/drizzle.md#relational-query)
+- [x] **P12c後続（一般RHS・DML）**: 外側の行を読めないものとしてprepare検証を通るIN SELECTを、JOIN・集約・compound・CTE・view・内側のsubqueryを含めて再利用。INSERT / UPDATE / DELETEの可視性と評価順をSQLite 3.53.4 / 3.54.1に合わせた。WHEREの全行先行判定、行に依存しないsubqueryの文ごとに一度の評価、RETURNINGの対象表規則とAFTER trigger前の計算、INSERT VALUESの先行評価、trigger・FK cascadeが変えた行の再読込。DMLのIN SELECTはその保持結果へhash探索を作る。WITHOUT ROWID表は元の主キーで読み直す。相関subquery内の判定は囲むCTEを解決したまま行い、viewは参照ごとに結果を持つ。70例を6経路で差分検証し、optimizer無効時の除去も確認。[可視性と評価順](docs/internal/dml-subquery-visibility.md) / [範囲と計測](docs/internal/in-select-performance.md)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
 | 順番 | ID / 優先度 | 作業 | 完了の判断 |
 | --- | --- | --- | --- |
-| 1 | P12c後続 / P1 | 一般RHS・DMLのIN SELECT再利用 | 相関・書込途中の可視性・評価順を固定し、再利用可能な形だけ拡張 |
-| 2 | P13後続 / P1 | 一般結合・SET値の保持 | 一意source探索のslot化は維持し、残るEnvironmentと全対象行のSET値保持をprofile |
-| 3 | S04 / P1 | 先頭WITHのUPDATE・行値SET | IRと依存関係を先に決め、自己参照・trigger・rollbackを差分検証 |
-| 4 | S05 / P2 | named WINDOW・EXCLUDE | 既存のwindowFunctionsを利用し、frame・同点・NULLとコード除去を検査 |
-| 5 | S03後続 / P2 | 浮動小数点format等・追加関数 | 正確な丸め・版差・容量を確認。日時・乱数・数学関数は別の関数群 |
+| 1 | P13後続 / P1 | 一般結合・SET値の保持 | 一意source探索のslot化は維持し、残るEnvironmentと全対象行のSET値保持をprofile |
+| 2 | S04 / P1 | 先頭WITHのUPDATE・行値SET | IRと依存関係を先に決め、自己参照・trigger・rollbackを差分検証 |
+| 3 | S05 / P2 | named WINDOW・EXCLUDE | 既存のwindowFunctionsを利用し、frame・同点・NULLとコード除去を検査 |
+| 4 | S03後続 / P2 | 浮動小数点format等・追加関数 | 正確な丸め・版差・容量を確認。日時・乱数・数学関数は別の関数群 |
+| 5 | P12c残り / P2 | INSERT SELECTの逐次挿入・subqueryのLIMIT外側参照・相関subquery内CTEの実体化・CTEの前方参照と自己参照 | SQLiteが1行ずつ挿入する条件、LIMIT / OFFSETの外側列参照の拒否、`MATERIALIZED`や複数参照のCTEを文で一度だけ計算する条件、後に宣言したCTEの解決と非再帰の自己参照の拒否を差分検証 |
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）
 

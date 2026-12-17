@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 5ebafb98194d82c4c7cfbaba5c352c841f9aff16c9f274527e04d46c829f3b24
+// Source SHA256: dc05a338b0779be582399da989d6509f3860b16d770d0140f618578aea3128fa
 
 // Source: aggregate_filter.mbt
 
@@ -5821,9 +5821,13 @@ fn execute_data_statement(
   if !data_readonly(statement) {
     store.triggers.failed_statement = false
   }
+  // Each INSERT / UPDATE / DELETE installs its own once-evaluated subqueries;
+  // a trigger body statement must not replace the firing statement's.
+  let previous_frames = store.triggers.frames
   defer {
     store.triggers.prior_changes = previous
     store.triggers.data_depth -= 1
+    store.triggers.frames = previous_frames
   }
   let result = match statement {
     PreparedTransaction(op, name) => {
@@ -5893,6 +5897,8 @@ fn execute_data_statement(
         o.kind == "trigger" &&
         matches_identifier(o.table, identifier(table.name))
       })
+      let rereads = with_triggers ||
+        foreign_actions_possible(store, table, false)
       let rows : Array[Environment] = []
       store.changes = 0
       let template = row_environment(
@@ -5907,12 +5913,31 @@ fn execute_data_statement(
         false,
       )
       prepare_returning(returning, evaluation(store, params, template))
+      let budget = in_cache_budget()
       let in_lists = in_list_frames(
         statement_in_lists(
           [predicate] + returning.map(p => p.expression),
           evaluation(store, params, template),
         ),
+        budget~,
       )
+      if CAP_EXPRESSION_SUBQUERY {
+        store.triggers.frames = data_statement_frames(
+          store,
+          params,
+          template,
+          [predicate],
+          returning.map(p => p.expression),
+          table.name,
+          budget,
+        )
+      }
+      let row_context = (row : StoredRow) => {
+        ..evaluation(store, params, row_environment_from(template, row)),
+        in_lists,
+      }
+      // As in UPDATE, every row is tested before the first delete.
+      let matched : Array[StoredRow] = []
       for
         candidate in primary_candidates(store, table, predicate, params, name).unwrap_or_else(() => {
             candidate_rows(
@@ -5922,25 +5947,26 @@ fn execute_data_statement(
             )
           },
         ) {
-        let row = if with_triggers {
-          guard table_row_by_id(store, table, candidate.id) is Some(current) else {
+        if truth(evaluate(predicate, row_context(candidate))) == 1 {
+          matched.push(candidate)
+        }
+      }
+      for candidate in matched {
+        let row = if rereads {
+          guard reread_target_row(store, table, candidate) is Some(current) else {
             continue
           }
           current
         } else {
           candidate
         }
-        let ctx = {
-          ..evaluation(store, params, row_environment_from(template, row)),
-          in_lists,
-        }
-        if truth(evaluate(predicate, ctx)) != 1 {
-          continue
-        }
-        if delete_row(store, table, row, 0, true) {
+        if remove_row(store, table, row, 0, true) {
+          // SQLite computes RETURNING after the row's foreign key actions and
+          // before its AFTER triggers.
           if !returning.is_empty() {
-            rows.push(project(returning, ctx))
+            rows.push(project(returning, row_context(row)))
           }
+          after_delete_triggers(store, table, row, true)
           store.changes += 1
         }
       }
@@ -6756,10 +6782,10 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
           }
         }
         if FEATURE_ROW_VALUES && row_value_expression(value) {
-          return row_in_select(value, select, ctx)
+          return row_in_select(expression, value, select, ctx)
         }
         let left = evaluate(value, ctx)
-        let relation = select_relation_in(select, ctx.nested(), false)
+        let relation = subquery_relation(expression, select, ctx, false)
         let source = subquery_metadata_selection(select)
         let metadata = selection_template(source, ctx.nested())[0]
         let la = expression_affinity(value, ctx)
@@ -6796,7 +6822,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       }
     ScalarSelect(select) =>
       if CAP_EXPRESSION_SUBQUERY {
-        let relation = select_relation_in(select, ctx.nested(), false)
+        let relation = subquery_relation(expression, select, ctx, false)
         if relation.rows.is_empty() {
           Null
         } else {
@@ -6807,7 +6833,9 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       }
     Exists(select) =>
       if CAP_EXPRESSION_SUBQUERY {
-        boolean(!select_relation_in(select, ctx.nested(), true).rows.is_empty())
+        boolean(
+          !subquery_relation(expression, select, ctx, true).rows.is_empty(),
+        )
       } else {
         fail("catalog capability disabled: expression subquery")
       }
@@ -7869,6 +7897,21 @@ fn delete_row(
   depth : Int32,
   fire_events : Bool,
 ) -> Bool raise SqlError {
+  guard remove_row(store, table, row, depth, fire_events) else { return false }
+  after_delete_triggers(store, table, row, fire_events)
+  true
+}
+
+///|
+/// BEFORE triggers, the delete and its foreign key actions. False when a
+/// BEFORE trigger skipped the row.
+fn remove_row(
+  store : Store,
+  table : Table,
+  row : StoredRow,
+  depth : Int32,
+  fire_events : Bool,
+) -> Bool raise SqlError {
   if FEATURE_FOREIGN_KEYS {
     guard depth <= 32 else { fail("foreign key cascade depth limit") }
   }
@@ -7880,17 +7923,22 @@ fn delete_row(
   }
   foreign_restrict(store, table, row, None)
   remove_table_row(store, table, row)
-  if !store.foreign_keys {
-    if fire_events {
-      ignore(run_triggers(store, table, "after", "delete", [], Some(row), None))
-    }
-    return true
+  if store.foreign_keys {
+    foreign_actions(store, table, row, None, depth)
   }
-  foreign_actions(store, table, row, None, depth)
+  true
+}
+
+///|
+fn after_delete_triggers(
+  store : Store,
+  table : Table,
+  row : StoredRow,
+  fire_events : Bool,
+) -> Unit raise SqlError {
   if fire_events {
     ignore(run_triggers(store, table, "after", "delete", [], Some(row), None))
   }
-  true
 }
 
 ///|
@@ -7979,9 +8027,61 @@ fn insert_rows(
   )
   prepare_returning(stmt.returning, evaluation(store, params, template))
   for expressions in stmt.values {
+    guard expressions.is_empty() || expressions.length() == columns.length() else {
+      fail("table column/value count mismatch")
+    }
     for e in expressions {
       prepare_expression(e, evaluation(store, params, []), false, false)
     }
+  }
+  // SQLite fills a temporary table from VALUES before the first row is written
+  // when INSERT triggers or RETURNING exist or a value reads the target table;
+  // otherwise each row's values see the rows written before it.
+  let mut staged : Array[Array[Value]]? = None
+  if stmt.values.length() > 1 &&
+    (
+      !stmt.returning.is_empty() ||
+      (
+        FEATURE_TRIGGERS &&
+        store.objects.any(o => {
+          o.kind == "trigger" &&
+          matches_identifier(o.table, identifier(table.name)) &&
+          o.trigger is Some(t) &&
+          t.event == "insert"
+        })
+      ) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        ({
+          let memo = []
+          stmt.values.any(row => {
+            row.any(e => {
+              expression_reads_table(store, e, Some(table.name), [], 0, memo)
+            })
+          })
+        })
+      )
+    ) {
+    let rows : Array[Array[Value]] = []
+    for row in stmt.values {
+      let values : Array[Value] = []
+      for e in row {
+        values.push(evaluate(e, evaluation(store, params, [])))
+      }
+      rows.push(values)
+    }
+    staged = Some(rows)
+  }
+  if CAP_EXPRESSION_SUBQUERY {
+    store.triggers.frames = data_statement_frames(
+      store,
+      params,
+      template + excluded,
+      stmt.updates.map(p => p.1) + [stmt.predicate],
+      stmt.returning.map(p => p.expression),
+      table.name,
+      in_cache_budget(),
+    )
   }
   let ipk = integer_primary(table)
   let before_generated = FEATURE_TRIGGERS &&
@@ -8004,25 +8104,26 @@ fn insert_rows(
   }
   let defaults = table.columns.mapi((i, _) => i).filter(i => !supplied[i])
   store.changes = 0
-  for expressions in stmt.values {
-    guard expressions.is_empty() || expressions.length() == columns.length() else {
-      fail("table column/value count mismatch")
-    }
+  for r, expressions in stmt.values {
     let mut values : Array[Value] = Array::make(table.columns.length(), Null)
     for i in defaults {
       values[i] = column_default(store, table, table.columns[i], params)
     }
     let mut explicit_id : Value = Null
     for i, e in expressions {
+      let value = match staged {
+        Some(rows) => rows[r][i]
+        None => evaluate(e, evaluation(store, params, []))
+      }
       if columns[i] < 0 {
-        explicit_id = evaluate(e, evaluation(store, params, []))
+        explicit_id = value
         if ipk >= 0 {
           values[ipk] = explicit_id
         }
         continue
       }
       values[columns[i]] = apply_affinity(
-        evaluate(e, evaluation(store, params, [])),
+        value,
         column_affinity(table, table.columns[columns[i]]),
       )
     }
@@ -9759,6 +9860,24 @@ fn foreign_restrict(
       }
     }
   }
+}
+
+///|
+/// Whether a write to `table` can run a foreign key action. Its cascades and
+/// the triggers they fire can change rows that the statement already matched.
+fn foreign_actions_possible(
+  store : Store,
+  table : Table,
+  update : Bool,
+) -> Bool {
+  FEATURE_FOREIGN_KEYS &&
+  store.foreign_keys &&
+  store.tables.any(child => {
+    child.foreign_keys.any(fk => {
+      identifier(fk.parent) == identifier(table.name) &&
+      !["no action", "restrict"].contains(foreign_action(fk, update))
+    })
+  })
 }
 
 ///|
@@ -11516,6 +11635,8 @@ priv struct InSelectFrame {
   budget : InCacheBudget
   mut lookup : InSelectLookup?
   mut disabled : Bool
+  /// A data statement's once result, shared with the generic comparison.
+  once : OnceFrame?
 }
 
 ///|
@@ -11523,33 +11644,105 @@ fn in_select_frames(
   plans : Array[PreparedInSelect],
   budget~ : InCacheBudget = in_cache_budget(),
 ) -> Array[InSelectFrame] {
-  plans.map(plan => { plan, budget, lookup: None, disabled: false, })
+  plans.map(plan => { plan, budget, lookup: None, disabled: false, once: None, })
 }
 
 ///|
-/// Scope checking below proves no outer column is needed. Keep the first
-/// supported cache deliberately free of nested queries and volatile functions.
-fn in_select_local_expression(e : Expr) -> Bool {
-  match e {
-    Literal(_) | Parameter(_) | Column(_, _) | TruthLiteral(_) | Star(_) => true
-    Unary(_, e) | Cast(e, _) | Collate(e, _) => in_select_local_expression(e)
-    Binary(_, a, b) =>
-      in_select_local_expression(a) && in_select_local_expression(b)
-    Between(e, a, b) => [e, a, b].all(in_select_local_expression)
-    Case(base, arms, other) =>
-      base.map(in_select_local_expression).unwrap_or(true) &&
-      arms.all(p => {
-        in_select_local_expression(p.0) && in_select_local_expression(p.1)
-      }) &&
-      in_select_local_expression(other)
-    Call(name, args) =>
+/// Lookup frames over a data statement's once-evaluated IN subqueries. Only
+/// the statement's own scope plans comparison metadata; an IN inside a
+/// correlated SELECT, or a left side this scope cannot resolve, keeps the
+/// generic comparison over the same once result.
+fn statement_in_select_frames(
+  onces : Array[OnceFrame],
+  ctx : Evaluation,
+  budget : InCacheBudget,
+) -> Array[InSelectFrame] {
+  let frames : Array[InSelectFrame] = []
+  guard OPT_IN_SELECT_LOOKUP && CAP_QUERY_IN_SELECT else { return frames }
+  for once in onces {
+    if frames.length() < 64 &&
+      once.top &&
+      once.expression is InSelect(left, select) {
+      let plan = Some(in_select_metadata(once.expression, left, select, ctx)) catch {
+        _ => None
+      }
+      if plan is Some(plan) {
+        frames.push({
+          plan,
+          budget,
+          lookup: None,
+          disabled: false,
+          once: Some(once),
+        })
+      }
+    }
+  }
+  frames
+}
+
+///|
+/// The right side is cached only when it names no outer column, proved by
+/// validating it with the enclosing row unreadable. Metadata errors keep the
+/// generic path, which raises them only if the comparison is evaluated.
+fn in_select_plan(e : Expr, ctx : Evaluation) -> PreparedInSelect? {
+  guard e is InSelect(left, select) else { return None }
+  guard independent_subquery(select, { ..ctx, row: unreadable_row(ctx.row), }) else {
+    return None
+  }
+  Some(in_select_metadata(e, left, select, ctx)) catch {
+    _ => None
+  }
+}
+
+///|
+/// Same affinity and collation sources as the generic comparison: a compound's
+/// scalar metadata comes from its final arm.
+fn in_select_metadata(
+  e : Expr,
+  left : Expr,
+  select : Selection,
+  ctx : Evaluation,
+) -> PreparedInSelect raise SqlError {
+  let row = FEATURE_ROW_VALUES && row_value_expression(left)
+  let fields = if row && left is Call("$row", fields) { fields } else { [left] }
+  let lm = fields.map(e => row_field_metadata(e, ctx))
+  let rm = if row { row_select_metadata(select, ctx) } else { [] }
+  let source = if row { select } else { subquery_metadata_selection(select) }
+  let right = selection_template(source, ctx.nested())
+  guard fields.length() == right.length() else {
+    fail("row value size mismatch")
+  }
+  {
+    expression: e,
+    left,
+    selection: select,
+    left_metadata: lm,
+    row,
+    affinities: lm.mapi((i, m) => {
+      in_comparison_affinity(m.affinity, right[i].affinity)
+    }),
+    collations: if row {
+      lm.mapi((i, m) => {
+        if m.explicit_collation {
+          m.collation
+        } else if rm[i].explicit_collation {
+          rm[i].collation
+        } else if m.column {
+          m.collation
+        } else {
+          rm[i].collation
+        }
+      })
+    } else {
       [
-        "abs", "lower", "upper", "length", "typeof", "coalesce", "ifnull", "nullif",
-        "iif", "if", "substr", "substring", "trim", "ltrim", "rtrim", "replace",
-        "instr", "in", "hex", "round", "sign",
-      ].contains(name) &&
-      args.all(in_select_local_expression)
-    _ => false
+        comparison_collation(
+          left,
+          source.projections[0].expression,
+          ctx,
+          right_default=Some(right[0].collation),
+        ),
+      ]
+    },
   }
 }
 
@@ -11563,71 +11756,9 @@ fn prepare_in_select(
     return
   }
   match e {
-    InSelect(left, select) => {
-      if select.ctes.is_empty() &&
-        select.compound is None &&
-        select.sources.length() <= 1 &&
-        select.sources.all(s => {
-          ctx.store.tables.any(t => {
-            matches_identifier(t.name, identifier(s.name))
-          })
-        }) &&
-        ctx.ctes.is_empty() &&
-        select.groups.is_empty() &&
-        select.having is Literal(Integer(1L)) &&
-        select.projections.all(p => in_select_local_expression(p.expression)) &&
-        [select.predicate, select.limit, select.offset].all(
-          in_select_local_expression,
-        ) &&
-        select.orders.all(o => in_select_local_expression(o.expression)) {
-        let independent = { ..ctx.nested(), outer: [], row: [], ctes: Map([]), }
-        let right = Some(selection_template(select, independent)) catch {
-          _ => None
-        }
-        if right is Some(right) {
-          let row = FEATURE_ROW_VALUES && row_value_expression(left)
-          let fields = if row && left is Call("$row", fields) {
-            fields
-          } else {
-            [left]
-          }
-          let lm = fields.map(e => row_field_metadata(e, ctx))
-          let rm = if row { row_select_metadata(select, ctx) } else { [] }
-          if fields.length() == right.length() {
-            output.push({
-              expression: e,
-              left,
-              selection: select,
-              left_metadata: lm,
-              row,
-              affinities: lm.mapi((i, m) => {
-                in_comparison_affinity(m.affinity, right[i].affinity)
-              }),
-              collations: if row {
-                lm.mapi((i, m) => {
-                  if m.explicit_collation {
-                    m.collation
-                  } else if rm[i].explicit_collation {
-                    rm[i].collation
-                  } else if m.column {
-                    m.collation
-                  } else {
-                    rm[i].collation
-                  }
-                })
-              } else {
-                [
-                  comparison_collation(
-                    left,
-                    select.projections[0].expression,
-                    ctx,
-                    right_default=Some(right[0].collation),
-                  ),
-                ]
-              },
-            })
-          }
-        }
+    InSelect(left, _) => {
+      if in_select_plan(e, ctx) is Some(plan) {
+        output.push(plan)
       }
       prepare_in_select(left, ctx, output)
     }
@@ -11660,37 +11791,53 @@ fn prepare_in_select(
 }
 
 ///|
+fn in_select_frame(
+  frames : Array[InSelectFrame],
+  expression : Expr,
+) -> InSelectFrame? {
+  for frame in frames {
+    if !frame.disabled && physical_equal(frame.plan.expression, expression) {
+      return Some(frame)
+    }
+  }
+  None
+}
+
+///|
 fn in_select_lookup(
   expression : Expr,
   ctx : Evaluation,
 ) -> Value? raise SqlError {
-  for frame in ctx.in_selects {
-    if frame.disabled || !physical_equal(frame.plan.expression, expression) {
-      continue
-    }
-    let plan = frame.plan
-    let left = if FEATURE_ROW_VALUES && plan.row {
-      let value = row_value(plan.left, ctx, true)
-      plan.affinities.mapi((i, a) => {
-        apply_affinity(row_value_at(value, i, ctx), a)
-      })
-    } else {
-      let value = evaluate(plan.left, ctx)
-      [
-        apply_affinity(
-          merged_comparison_value(
-            plan.left,
-            value,
-            plan.left_metadata[0].affinity,
-            ctx,
-          ),
-          plan.affinities[0],
-        ),
-      ]
-    }
-    return Some(in_select_values(frame, left, ctx))
+  // A SELECT's own frames, then the running data statement's once frames.
+  let frame = match in_select_frame(ctx.in_selects, expression) {
+    Some(frame) => frame
+    None =>
+      match in_select_frame(ctx.store.triggers.frames.in_selects, expression) {
+        Some(frame) => frame
+        None => return None
+      }
   }
-  None
+  let plan = frame.plan
+  let left = if FEATURE_ROW_VALUES && plan.row {
+    let value = row_value(plan.left, ctx, true)
+    plan.affinities.mapi((i, a) => {
+      apply_affinity(row_value_at(value, i, ctx), a)
+    })
+  } else {
+    let value = evaluate(plan.left, ctx)
+    [
+      apply_affinity(
+        merged_comparison_value(
+          plan.left,
+          value,
+          plan.left_metadata[0].affinity,
+          ctx,
+        ),
+        plan.affinities[0],
+      ),
+    ]
+  }
+  Some(in_select_values(frame, left, ctx))
 }
 
 ///|
@@ -11703,7 +11850,16 @@ fn in_select_values(
   let lookup = match frame.lookup {
     Some(lookup) => lookup
     None => {
-      let relation = select_relation_in(plan.selection, ctx.nested(), false)
+      // A SELECT's own lookup keeps its metadata over the statement's once
+      // result when the running data statement holds one for this IN.
+      let once = match frame.once {
+        Some(once) => Some(once)
+        None => once_frame(ctx.store, plan.expression)
+      }
+      let relation = match once {
+        Some(once) => once_relation(once, plan.selection, ctx, false)
+        None => select_relation_in(plan.selection, ctx.nested(), false)
+      }
       let rows = relation.rows.map(row => {
         row.mapi((i, b) => apply_affinity(b.value, plan.affinities[i]))
       })
@@ -19853,7 +20009,15 @@ fn prepare_expression(
   windows : Bool,
 ) -> Unit raise SqlError {
   match e {
-    Literal(_) | Parameter(_) | TruthLiteral(_) => ()
+    Literal(_) | Parameter(_) => ()
+    // TRUE/FALSE read a same-named column; an unreadable one fails like a
+    // column reference (the correlation probe for statement-once subqueries).
+    TruthLiteral(value) =>
+      if CAP_EXPRESSION_SUBQUERY &&
+        find_context(ctx, "", if value { "true" } else { "false" }) is Some(b) &&
+        !b.readable {
+        fail("unsupported physical schema column: " + b.name)
+      }
     CurrentTime(name) => {
       guard FEATURE_DATETIME else { fail("feature disabled: dateTime") }
       guard ["date", "time", "datetime"].contains(name) else {
@@ -21058,6 +21222,54 @@ fn table_row_by_id(store : Store, table : Table, id : Int64) -> StoredRow? {
 }
 
 ///|
+/// The key SQLite uses to read a matched row again: the rowid, or in a
+/// WITHOUT ROWID table the original primary key (a trigger or cascade that
+/// moves the key, or deletes and reinserts the row, changes which row it names).
+fn target_row_key(table : Table, row : StoredRow) -> String? {
+  if table.without_rowid {
+    primary_value_key(table, row.values)
+  } else {
+    None
+  }
+}
+
+///|
+fn current_target_row(
+  store : Store,
+  table : Table,
+  key : String?,
+  id : Int64,
+) -> StoredRow? {
+  match key {
+    Some(key) =>
+      if FEATURE_PRIMARY_INDEX {
+        primary_key_row(primary_index(store, table), table, key)
+      } else {
+        table.rows
+        .iter()
+        .find_first(row => primary_value_key(table, row.values) == Some(key))
+      }
+    None => table_row_by_id(store, table, id)
+  }
+}
+
+///|
+/// UPDATE / DELETE read a matched row again after triggers or foreign key
+/// actions ran. Stored rows are replaced, never changed in place, so `row`
+/// still holds its original key. Builds without both features never reread.
+fn reread_target_row(
+  store : Store,
+  table : Table,
+  row : StoredRow,
+) -> StoredRow? {
+  if (FEATURE_TRIGGERS || FEATURE_FOREIGN_KEYS) && table.without_rowid {
+    current_target_row(store, table, target_row_key(table, row), row.id)
+  } else {
+    table_row_by_id(store, table, row.id)
+  }
+}
+
+///|
 fn primary_terms(
   table : Table,
   predicate : Expr,
@@ -21329,12 +21541,13 @@ fn schema_rows(store : Store) -> Array[Environment] {
 ///|
 fn source_rows(
   store : Store,
-  name : String,
+  source : Source,
   params : Array[Value],
   ctes : Map[String, Relation],
   depth : Int32,
 ) -> Array[Environment] raise SqlError {
   guard depth <= 16 else { fail("SQL view/CTE recursion limit") }
+  let name = source.name
   if ctes.get(identifier(name)) is Some(relation) {
     return source_column_rows(relation.rows)
   }
@@ -21346,6 +21559,14 @@ fn source_rows(
       guard object.selection is Some(selection) else {
         fail("view has no compiled query")
       }
+      // A data statement's once frames are found per view reference.
+      let views = store.triggers.frames.views
+      let tracked = CAP_EXPRESSION_SUBQUERY &&
+        !store.triggers.frames.onces.is_empty()
+      if tracked {
+        views.push(source)
+      }
+      defer (if tracked { ignore(views.pop()) })
       return source_column_rows(
         select_rows(store, selection, params, depth + 1),
       )
@@ -21628,7 +21849,7 @@ fn select_relation_in(
           input = joined.rows
           template = joined.template
         } else {
-          input = source_rows(store, source.name, params, ctes, depth).map(row => {
+          input = source_rows(store, source, params, ctes, depth).map(row => {
             row.map(b => { ..b, qualifier: source.qualifier, })
           })
           guard input.length() <= 100000 else {
@@ -21655,7 +21876,7 @@ fn select_relation_in(
         if source.right == Some(true) && !FEATURE_OUTER_JOIN {
           fail("feature disabled: rightFullJoin")
         }
-        let right = source_rows(store, source.name, params, ctes, depth).map(row => {
+        let right = source_rows(store, source, params, ctes, depth).map(row => {
           row.map(b => { ..b, qualifier: source.qualifier, })
         })
         let empty = empty_source(store, source, ctes, params, depth)
@@ -23239,13 +23460,14 @@ fn materialized_row(
 
 ///|
 fn row_in_select(
+  expression : Expr,
   e : Expr,
   select : Selection,
   ctx : Evaluation,
 ) -> Value raise SqlError {
   let left = row_value(e, ctx, true)
   let metadata = row_select_metadata(select, ctx)
-  let relation = select_relation_in(select, ctx.nested(), false)
+  let relation = subquery_relation(expression, select, ctx, false)
   row_in_rows(
     left,
     relation.rows.iter().map(row => row.map(b => b.value)),
@@ -26918,6 +27140,612 @@ impl @json.ToJson for ColumnDef with fn to_json(self) {
   json
 }
 
+// Source: subquery_once.mbt
+
+///|
+/// A subquery that names no column outside itself runs once per statement
+/// execution in SQLite (OP_Once): its first use materializes it, and later rows
+/// reuse that result even after the statement or its triggers change the tables
+/// it reads. Frames live only for one data statement and never enter a Program.
+priv struct OnceFrame {
+  expression : Expr
+  mut relation : Relation?
+  /// Registered in the statement's own scope, where IN lookup metadata is
+  /// planned; one inside a correlated SELECT keeps the generic comparison.
+  top : Bool
+  /// The view references, outermost first, that the expression is reached
+  /// through. SQLite expands a view at each reference, so each has its result.
+  views : Array[Source]
+}
+
+///|
+priv struct StatementFrames {
+  onces : Array[OnceFrame]
+  in_selects : Array[InSelectFrame]
+  /// The view references being evaluated now, outermost first.
+  views : Array[Source]
+}
+
+///|
+fn no_statement_frames() -> StatementFrames {
+  { onces: [], in_selects: [], views: [], }
+}
+
+///|
+fn unreadable_row(row : Environment) -> Environment {
+  row.map(b => { ..b, readable: false, })
+}
+
+///|
+/// The scope with every row readable, to resolve names (never to read rows)
+/// of a source or CTE that may read the target row.
+fn readable_scope(scope : Evaluation) -> Evaluation {
+  fn readable(row : Environment) {
+    row.map(b => { ..b, readable: true, })
+  }
+
+  { ..scope, row: readable(scope.row), outer: scope.outer.map(readable), }
+}
+
+///|
+/// What reading a CTE name visible to a subquery means: `Follow` walks its
+/// body (recursive or not), `Stop` reads nothing more (a recursive working
+/// table, or a CTE independent of the target row), and `Poison` marks a CTE
+/// whose rows depend on the target row.
+priv enum CteRead {
+  Follow(Selection, Bool)
+  Stop
+  Poison
+}
+
+///|
+/// The subquery is validated with every enclosing row present but unreadable:
+/// a name that would resolve outside the subquery fails, so success proves it
+/// is not correlated. NEW/OLD stay readable; they are fixed for one trigger run.
+/// A TRUE/FALSE literal that resolves to such a column fails the same way.
+fn independent_subquery(select : Selection, scope : Evaluation) -> Bool {
+  guard CAP_EXPRESSION_SUBQUERY else { return false }
+  let template = Some(selection_template(select, scope.nested())) catch {
+    _ => None
+  }
+  template is Some(_)
+}
+
+///|
+/// Whether `select` reads a visible CTE computed from the target row.
+fn reads_dependent_cte(
+  store : Store,
+  select : Selection,
+  visible : Array[(String, CteRead)],
+) -> Bool {
+  CAP_QUERY_CTE &&
+  visible.any(c => c.1 is Poison) &&
+  selection_reads_table(store, select, None, visible, 0, [])
+}
+
+///|
+/// SQLite 3.53/3.54 mark a RETURNING subquery correlated when the SELECT that
+/// the expression holds (a compound's final arm) names the target in its FROM.
+fn final_arm_reads(select : Selection, target : String) -> Bool {
+  let arm = match select.compound {
+    Some(arms) if CAP_QUERY_COMPOUND && !arms.is_empty() =>
+      arms[arms.length() - 1].1
+    _ => select
+  }
+  let shadowed = (select.ctes + arm.ctes).map(c => identifier(c.0))
+  arm.sources.any(s => {
+    let name = identifier(s.name)
+    name == identifier(target) &&
+    !shadowed.contains(name) &&
+    !(FEATURE_JSON_TABLE && json_table_source(s))
+  })
+}
+
+///|
+fn selection_expressions(select : Selection) -> Array[Expr] {
+  select.projections.map(p => p.expression) +
+  select.sources.map(s => s.on) +
+  [select.predicate] +
+  select.groups +
+  [select.having, select.limit, select.offset]
+}
+
+///|
+/// Register the statement's once-evaluated subqueries. A correlated subquery
+/// (or a per-row RETURNING one) still runs its own independent subqueries once.
+/// `visible` are the CTEs of enclosing correlated SELECTs, innermost last.
+fn register_once_subqueries(
+  e : Expr,
+  scope : Evaluation,
+  output : Array[OnceFrame],
+  returning_target~ : String? = None,
+  top~ : Bool = true,
+  views~ : Array[Source] = [],
+  visible~ : Array[(String, CteRead)] = [],
+) -> Unit {
+  guard CAP_EXPRESSION_SUBQUERY else { return }
+  fn visit(x : Expr) {
+    register_once_subqueries(
+      x,
+      scope,
+      output,
+      returning_target~,
+      top~,
+      views~,
+      visible~,
+    )
+  }
+  fn selection(select : Selection) {
+    register_once_selection(
+      e, select, scope, output, returning_target, top, views, visible,
+    )
+  }
+
+  match e {
+    InSelect(left, select) => {
+      visit(left)
+      selection(select)
+    }
+    ScalarSelect(select) | Exists(select) => selection(select)
+    Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
+    Binary(_, a, b) => {
+      visit(a)
+      visit(b)
+    }
+    Call(_, args) =>
+      for x in args {
+        visit(x)
+      }
+    Between(a, b, c) => {
+      visit(a)
+      visit(b)
+      visit(c)
+    }
+    Case(base, arms, other) => {
+      if base is Some(x) {
+        visit(x)
+      }
+      for arm in arms {
+        visit(arm.0)
+        visit(arm.1)
+      }
+      visit(other)
+    }
+    Window(_, args, partitions, orders, _) => {
+      for x in args + partitions {
+        visit(x)
+      }
+      for o in orders {
+        visit(o.expression)
+      }
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        visit(o.expression)
+      }
+    _ => ()
+  }
+}
+
+///|
+fn register_once_selection(
+  e : Expr,
+  select : Selection,
+  scope : Evaluation,
+  output : Array[OnceFrame],
+  returning_target : String?,
+  top : Bool,
+  views : Array[Source],
+  visible : Array[(String, CteRead)],
+) -> Unit {
+  let per_row = returning_target is Some(target) &&
+    final_arm_reads(select, target)
+  if !per_row &&
+    independent_subquery(select, scope) &&
+    !reads_dependent_cte(scope.store, select, visible) {
+    output.push({ expression: e, relation: None, top, views, })
+    return
+  }
+  register_once_body(select, scope, output, returning_target, views, visible)
+}
+
+///|
+/// The independent subqueries inside a SELECT that itself runs per row: its
+/// CTEs and FROM subqueries (each seeing the CTEs before it), its clauses, its
+/// ORDER BY (where result aliases come first), and the views it reads. A CTE
+/// computed from the target row is resolved but marks what reads it per row.
+fn register_once_body(
+  select : Selection,
+  scope : Evaluation,
+  output : Array[OnceFrame],
+  returning_target : String?,
+  views : Array[Source],
+  visible : Array[(String, CteRead)],
+) -> Unit {
+  guard scope.depth <= 16 else { return }
+  let ctes = Map(scope.ctes.to_array())
+  let visible = visible.copy()
+  if CAP_QUERY_CTE {
+    for cte in select.ctes {
+      let (name, body) = cte
+      let recursive = CAP_QUERY_RECURSIVE_CTE &&
+        recursive_cte(select, name, body)
+      // A recursive CTE's working table enters `ctes` here.
+      let relation = Some(
+        prepare_cte(select, name, body, {
+          ..readable_scope(scope).nested(),
+          ctes,
+        }),
+      ) catch {
+        _ => None
+      }
+      guard relation is Some(relation) else { return }
+      let body_scope = { ..scope, ctes: Map(ctes.to_array()), }
+      let working = if recursive { [(name, Poison)] } else { [] }
+      register_once_body(
+        body,
+        body_scope,
+        output,
+        returning_target,
+        views,
+        visible + working,
+      )
+      let independent = independent_subquery(body, body_scope) &&
+        !reads_dependent_cte(
+          scope.store,
+          body,
+          visible + (if recursive { [(name, Stop)] } else { [] }),
+        )
+      ctes[identifier(name)] = relation
+      visible.push((name, if independent { Stop } else { Poison }))
+    }
+  }
+  // The arm prepares its own CTEs again over the enclosing ones, in order.
+  register_once_arm(select, scope, output, returning_target, views, visible)
+  let scope = { ..scope, ctes, }
+  if CAP_QUERY_COMPOUND {
+    for arm in select.compound.unwrap_or([]) {
+      register_once_body(arm.1, scope, output, returning_target, views, visible)
+    }
+  }
+}
+
+///|
+fn register_once_arm(
+  arm : Selection,
+  scope : Evaluation,
+  output : Array[OnceFrame],
+  returning_target : String?,
+  views : Array[Source],
+  visible : Array[(String, CteRead)],
+) -> Unit {
+  // Sources resolve with the enclosing rows readable, then every row is masked
+  // so that inner subqueries are checked against the arm's sources as well: a
+  // name the arm would shadow cannot pass as a NEW/OLD reference.
+  let context = Some(
+    selection_source_context(arm, readable_scope(scope).nested()),
+  ) catch {
+    _ => None
+  }
+  guard context is Some(context) else { return }
+  let inner = {
+    ..scope.nested(),
+    ctes: context.ctes,
+    row: unreadable_row(context.row),
+  }
+  for source in arm.sources {
+    if inner.ctes.contains(identifier(source.name)) {
+      continue
+    }
+    for object in scope.store.objects {
+      if object.kind == "view" &&
+        matches_identifier(object.name, identifier(source.name)) &&
+        object.selection is Some(view) {
+        register_once_body(
+          view,
+          {
+            ..evaluation(scope.store, scope.params, []),
+            depth: scope.depth + 1,
+          },
+          output,
+          returning_target,
+          views + [source],
+          [],
+        )
+      }
+    }
+  }
+  let aliases = unreadable_row(arm.projections.map(p => binding(p.label, Null)))
+  let ordering = { ..inner, row: aliases + inner.row, }
+  for x in selection_expressions(arm) {
+    register_once_subqueries(
+      x,
+      inner,
+      output,
+      returning_target~,
+      top=false,
+      views~,
+      visible~,
+    )
+  }
+  for o in arm.orders {
+    register_once_subqueries(
+      o.expression,
+      ordering,
+      output,
+      returning_target~,
+      top=false,
+      views~,
+      visible~,
+    )
+  }
+}
+
+///|
+/// Statement scope for registration: the row a statement evaluates per target,
+/// with NEW/OLD as the only readable outer scope inside a trigger body.
+fn once_scope(
+  store : Store,
+  params : Array[Value],
+  row : Environment,
+) -> Evaluation {
+  evaluation(store, params, unreadable_row(row))
+}
+
+///|
+fn once_frames(
+  expressions : Array[Expr],
+  scope : Evaluation,
+  output : Array[OnceFrame],
+  returning_target~ : String? = None,
+) -> Unit {
+  for e in expressions {
+    register_once_subqueries(e, scope, output, returning_target~)
+  }
+}
+
+///|
+/// Frames for one INSERT / UPDATE / DELETE execution. `body` is WHERE, SET and
+/// UPSERT expressions; RETURNING keeps per-row subqueries that read the target.
+fn data_statement_frames(
+  store : Store,
+  params : Array[Value],
+  row : Environment,
+  body : Array[Expr],
+  returning : Array[Expr],
+  target : String,
+  budget : InCacheBudget,
+) -> StatementFrames {
+  guard CAP_EXPRESSION_SUBQUERY &&
+    (body.any(has_subquery) || returning.any(has_subquery)) else {
+    return no_statement_frames()
+  }
+  let scope = once_scope(store, params, row)
+  let onces : Array[OnceFrame] = []
+  once_frames(body, scope, onces)
+  once_frames(returning, scope, onces, returning_target=Some(target))
+  {
+    onces,
+    in_selects: if OPT_IN_SELECT_LOOKUP && CAP_QUERY_IN_SELECT {
+      statement_in_select_frames(onces, evaluation(store, params, row), budget)
+    } else {
+      []
+    },
+    views: [],
+  }
+}
+
+///|
+/// Whether evaluating `e` may read `target` (a physical table, when given) or
+/// a `Poison` CTE through a subquery, a view, a CTE or a FROM subquery. `ctes`
+/// are the CTE names in scope, innermost last; a FROM follows the last one of
+/// its name, whose body sees only the entries before it (and its working table
+/// when recursive), as SQLike evaluates it. `memo` keeps each body's answer so
+/// that repeated references cost one walk. Unsure cases answer true.
+fn expression_reads_table(
+  store : Store,
+  e : Expr,
+  target : String?,
+  ctes : Array[(String, CteRead)],
+  depth : Int32,
+  memo : Array[(Selection, Bool)],
+) -> Bool {
+  fn visit(x : Expr) {
+    expression_reads_table(store, x, target, ctes, depth, memo)
+  }
+
+  match e {
+    InSelect(left, select) =>
+      visit(left) ||
+      selection_reads_table(store, select, target, ctes, depth + 1, memo)
+    ScalarSelect(select) | Exists(select) =>
+      selection_reads_table(store, select, target, ctes, depth + 1, memo)
+    Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
+    Binary(_, a, b) => visit(a) || visit(b)
+    Call(_, args) => args.any(visit)
+    Between(a, b, c) => visit(a) || visit(b) || visit(c)
+    Case(base, arms, other) =>
+      base.map(visit).unwrap_or(false) ||
+      arms.any(p => visit(p.0) || visit(p.1)) ||
+      visit(other)
+    Window(_, args, partitions, orders, _) =>
+      args.any(visit) ||
+      partitions.any(visit) ||
+      orders.any(o => visit(o.expression))
+    RowNumber(orders) => orders.any(o => visit(o.expression))
+    _ => false
+  }
+}
+
+///|
+fn selection_reads_table(
+  store : Store,
+  select : Selection,
+  target : String?,
+  ctes : Array[(String, CteRead)],
+  depth : Int32,
+  memo : Array[(Selection, Bool)],
+) -> Bool {
+  guard depth <= 32 else { return true }
+  let ctes = if CAP_QUERY_CTE {
+    ctes +
+    select.ctes.map(c => {
+      (
+        c.0,
+        Follow(c.1, CAP_QUERY_RECURSIVE_CTE && recursive_cte(select, c.0, c.1)),
+      )
+    })
+  } else {
+    ctes
+  }
+  for source in select.sources {
+    let name = identifier(source.name)
+    if FEATURE_JSON_TABLE && json_table_source(source) {
+      continue
+    }
+    let mut cte = -1
+    if CAP_QUERY_CTE {
+      for i, c in ctes {
+        if identifier(c.0) == name {
+          cte = i
+        }
+      }
+    }
+    if cte >= 0 {
+      match ctes[cte].1 {
+        Poison => return true
+        Stop => ()
+        Follow(body, recursive) => {
+          let scope : Array[(String, CteRead)] = []
+          for i in 0..<cte {
+            scope.push(ctes[i])
+          }
+          if recursive {
+            scope.push((ctes[cte].0, Stop))
+          }
+          if body_reads_table(store, body, target, scope, depth + 1, memo) {
+            return true
+          }
+        }
+      }
+      continue
+    }
+    guard target is Some(target) else { continue }
+    if name == identifier(target) {
+      return true
+    }
+    for object in store.objects {
+      if object.kind == "view" &&
+        matches_identifier(object.name, name) &&
+        object.selection is Some(view) &&
+        body_reads_table(store, view, Some(target), [], depth + 1, memo) {
+        return true
+      }
+    }
+  }
+  for e in selection_expressions(select) + select.orders.map(o => o.expression) {
+    if expression_reads_table(store, e, target, ctes, depth, memo) {
+      return true
+    }
+  }
+  for arm in select.compound.unwrap_or([]) {
+    if selection_reads_table(store, arm.1, target, ctes, depth + 1, memo) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// A CTE or view body sees a fixed scope, so its answer is kept by identity.
+/// While it is walked the entry answers true, which only a cycle can read.
+fn body_reads_table(
+  store : Store,
+  body : Selection,
+  target : String?,
+  ctes : Array[(String, CteRead)],
+  depth : Int32,
+  memo : Array[(Selection, Bool)],
+) -> Bool {
+  // Only a CTE chain can repeat references without repeating evaluation; a
+  // view is expanded at each reference when it is evaluated as well.
+  guard CAP_QUERY_CTE else {
+    return selection_reads_table(store, body, target, ctes, depth, memo)
+  }
+  for entry in memo {
+    if physical_equal(entry.0, body) {
+      return entry.1
+    }
+  }
+  let at = memo.length()
+  memo.push((body, true))
+  let reads = selection_reads_table(store, body, target, ctes, depth, memo)
+  memo[at] = (body, reads)
+  reads
+}
+
+///|
+fn once_frame(store : Store, expression : Expr) -> OnceFrame? {
+  let frames = store.triggers.frames
+  for frame in frames.onces {
+    if physical_equal(frame.expression, expression) &&
+      same_views(frame.views, frames.views) {
+      return Some(frame)
+    }
+  }
+  None
+}
+
+///|
+fn same_views(a : Array[Source], b : Array[Source]) -> Bool {
+  guard a.length() == b.length() else { return false }
+  for i, s in a {
+    if !physical_equal(s, b[i]) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn once_relation(
+  frame : OnceFrame,
+  select : Selection,
+  ctx : Evaluation,
+  existence : Bool,
+) -> Relation raise SqlError {
+  match frame.relation {
+    Some(relation) => relation
+    None => {
+      let relation = select_relation_in(select, ctx.nested(), existence)
+      // A scalar subquery reads its first row and EXISTS only its emptiness.
+      let relation = if !(frame.expression is InSelect(_, _)) &&
+        relation.rows.length() > 1 {
+        { ..relation, rows: [relation.rows[0]], }
+      } else {
+        relation
+      }
+      frame.relation = Some(relation)
+      relation
+    }
+  }
+}
+
+///|
+/// The relation a subquery expression reads now: its statement-once result if
+/// registered, otherwise a fresh evaluation for this row.
+fn subquery_relation(
+  expression : Expr,
+  select : Selection,
+  ctx : Evaluation,
+  existence : Bool,
+) -> Relation raise SqlError {
+  if once_frame(ctx.store, expression) is Some(frame) {
+    return once_relation(frame, select, ctx, existence)
+  }
+  select_relation_in(select, ctx.nested(), existence)
+}
+
 // Source: transaction.mbt
 
 ///|
@@ -27052,6 +27880,7 @@ priv struct TriggerRuntime {
   mut data_depth : Int32
   mut failed_statement : Bool
   mut conflict_override : String?
+  mut frames : StatementFrames
 }
 
 ///|
@@ -27065,6 +27894,7 @@ fn trigger_runtime() -> TriggerRuntime {
     data_depth: 0,
     failed_statement: false,
     conflict_override: None,
+    frames: no_statement_frames(),
   }
 }
 
@@ -27324,6 +28154,9 @@ fn execute_update(
   let with_triggers = store.objects.any(o => {
     o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
   })
+  // Triggers and foreign key actions can change or delete a matched row before
+  // its own turn; SQLite then reads the row again by its rowid.
+  let rereads = with_triggers || foreign_actions_possible(store, table, true)
   let rows : Array[Environment] = []
   store.changes = 0
   let template = match prepared_update {
@@ -27355,6 +28188,7 @@ fn execute_update(
         )
       })
   }
+  let budget = in_cache_budget()
   let in_lists = in_list_frames(
     match prepared_update {
       Some(plan) => plan.in_lists
@@ -27364,16 +28198,20 @@ fn execute_update(
           evaluation(store, params, template),
         )
     },
+    budget~,
   )
-  for candidate in candidates {
-    let row = if with_triggers {
-      guard table_row_by_id(store, table, candidate.id) is Some(current) else {
-        continue
-      }
-      current
-    } else {
-      candidate
-    }
+  if CAP_EXPRESSION_SUBQUERY {
+    store.triggers.frames = data_statement_frames(
+      store,
+      params,
+      template,
+      [predicate] + setters.map(p => p.1),
+      returning.map(p => p.expression),
+      table.name,
+      budget,
+    )
+  }
+  let bound_input = (row : StoredRow) => {
     let input : BoundInput = {
       store,
       params,
@@ -27383,13 +28221,32 @@ fn execute_update(
       joined: None,
       in_lists,
     }
+    input
+  }
+  // SQLite evaluates the whole WHERE before the first write, so its subqueries
+  // and the rows it tests are never the ones this statement or a trigger wrote.
+  let matched : Array[StoredRow] = []
+  for candidate in candidates {
     let matches = match prepared_update {
-      Some(plan) => evaluate_bound(plan.predicate, input)
-      None => evaluate(predicate, input.environment())
+      Some(plan) => evaluate_bound(plan.predicate, bound_input(candidate))
+      None => evaluate(predicate, bound_input(candidate).environment())
     }
-    if truth(matches) != 1 {
-      continue
+    if truth(matches) == 1 {
+      matched.push(candidate)
     }
+  }
+  // A row a trigger changed is still updated from its current values; a row a
+  // trigger deleted is skipped. WHERE is not tested again.
+  for candidate in matched {
+    let row = if rereads {
+      guard reread_target_row(store, table, candidate) is Some(current) else {
+        continue
+      }
+      current
+    } else {
+      candidate
+    }
+    let input = bound_input(row)
     let next = match prepared_update {
       Some(plan) => updated_row_from_plan(plan, row, input)
       None =>
@@ -27766,11 +28623,7 @@ fn execute_update_from(
           if truth(evaluate_bound(slots.predicate, input)) == 1 {
             pending.push({
               target_id: previous.id,
-              original_key: if table.without_rowid {
-                primary_value_key(table, previous.values)
-              } else {
-                None
-              },
+              original_key: target_row_key(table, previous),
               assignments: slots.setters.map(e => evaluate_bound(e, input)),
             })
           }
@@ -27801,11 +28654,7 @@ fn execute_update_from(
     if matched is Some(row) {
       pending.push({
         target_id: previous.id,
-        original_key: if table.without_rowid {
-          primary_value_key(table, previous.values)
-        } else {
-          None
-        },
+        original_key: target_row_key(table, previous),
         assignments: from.setters.map(s => {
           evaluate(s.expression, { ..context, row, })
         }),
@@ -27813,20 +28662,28 @@ fn execute_update_from(
     }
   }
   let output : Array[Environment] = []
+  // Assignments above were computed before any write; RETURNING subqueries
+  // that do not read the target run once, at first use.
+  if CAP_EXPRESSION_SUBQUERY {
+    store.triggers.frames = data_statement_frames(
+      store,
+      params,
+      plan.layout,
+      [],
+      returning.map(p => p.expression),
+      table.name,
+      budget,
+    )
+  }
   for update in pending {
     // SQLite's temporary update table is keyed by the original physical key.
     // WITHOUT ROWID keys may move or be deleted/reinserted by an earlier trigger.
-    let current = match update.original_key {
-      Some(key) =>
-        if FEATURE_PRIMARY_INDEX {
-          primary_key_row(primary_index(store, table), table, key)
-        } else {
-          table.rows
-          .iter()
-          .find_first(row => primary_value_key(table, row.values) == Some(key))
-        }
-      None => table_row_by_id(store, table, update.target_id)
-    }
+    let current = current_target_row(
+      store,
+      table,
+      update.original_key,
+      update.target_id,
+    )
     guard current is Some(previous) else { continue }
     let values = previous.values.copy()
     for i, setter in from.setters {

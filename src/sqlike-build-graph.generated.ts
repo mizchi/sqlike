@@ -316,6 +316,7 @@ export const sqlikeBuildGraph = {
         "sqlite_file.mbt",
         "storage_plan.mbt",
         "strict.mbt",
+        "subquery_once.mbt",
         "transaction.mbt",
         "update.mbt",
         "update_row.mbt",

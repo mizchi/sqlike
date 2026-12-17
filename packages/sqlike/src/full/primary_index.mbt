@@ -198,6 +198,54 @@ fn table_row_by_id(store : Store, table : Table, id : Int64) -> StoredRow? {
 }
 
 ///|
+/// The key SQLite uses to read a matched row again: the rowid, or in a
+/// WITHOUT ROWID table the original primary key (a trigger or cascade that
+/// moves the key, or deletes and reinserts the row, changes which row it names).
+fn target_row_key(table : Table, row : StoredRow) -> String? {
+  if table.without_rowid {
+    primary_value_key(table, row.values)
+  } else {
+    None
+  }
+}
+
+///|
+fn current_target_row(
+  store : Store,
+  table : Table,
+  key : String?,
+  id : Int64,
+) -> StoredRow? {
+  match key {
+    Some(key) =>
+      if FEATURE_PRIMARY_INDEX {
+        primary_key_row(primary_index(store, table), table, key)
+      } else {
+        table.rows
+        .iter()
+        .find_first(row => primary_value_key(table, row.values) == Some(key))
+      }
+    None => table_row_by_id(store, table, id)
+  }
+}
+
+///|
+/// UPDATE / DELETE read a matched row again after triggers or foreign key
+/// actions ran. Stored rows are replaced, never changed in place, so `row`
+/// still holds its original key. Builds without both features never reread.
+fn reread_target_row(
+  store : Store,
+  table : Table,
+  row : StoredRow,
+) -> StoredRow? {
+  if (FEATURE_TRIGGERS || FEATURE_FOREIGN_KEYS) && table.without_rowid {
+    current_target_row(store, table, target_row_key(table, row), row.id)
+  } else {
+    table_row_by_id(store, table, row.id)
+  }
+}
+
+///|
 fn primary_terms(
   table : Table,
   predicate : Expr,

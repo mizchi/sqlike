@@ -128,7 +128,7 @@ JSONの重複キーは、初期実装での拒否から**保持する実装へ�
 | O11 | VIRTUAL生成値と依存順・列slotを再構築可能なcacheへ分離 | 反復読み取りの式評価、生成値のsnapshot / patch出力 | 生成列分のValueを保持し、書き込み・再開時に計算。[範囲と計測](generated-columns.md) |
 | O12 | 通常式projectionへの主キーaccess・列slot評価 | 算術式等のPK検索での全行environment生成 | 集約・window・subquery・一般ORDER BY等は既存経路。[実装と前後比較](performance-next.md) |
 | O13 | JSON tableの単純集約visitor | 展開行environment・JSONB配置用の補助木 | JSON DOMは保持。WHERE / JOIN / ID・path等は既存の展開器。[実装と前後比較](performance-next.md) |
-| O14 | 行値metadata、literal / bind IN・非相関IN SELECTのcache、IN集約slot走査 | 反復metadata解決、同じRHSの再実行・線形比較、単純集約のEnvironment / group生成 | 4,096 entry / 推定256 KiBを共有。一般RHS・書込中のIN SELECT・NULL候補走査・全heapの上限は別。[範囲と計測](in-select-performance.md) |
+| O14 | 行値metadata、literal / bind IN・非相関IN SELECT（一般RHS・DMLを含む）のcache、IN集約slot走査 | 反復metadata解決、同じRHSの再実行・線形比較、単純集約のEnvironment / group生成 | 4,096 entry / 推定256 KiBを共有。DMLはSQLiteの[可視性と評価順](dml-subquery-visibility.md)で文に一度評価した結果を使う。NULL候補走査・全heapの上限は別。[範囲と計測](in-select-performance.md) |
 | O15 | UPDATE FROMの一意source lookupと列slot評価 | rowid元表の全走査、対象 / source列のEnvironment生成 | 全SETの先行確定・保持は維持。一般結合・汎用式・割当量の測定は残る。[前後比較](update-from.md) |
 | O16 | rowid維持UPDATEのSQLiteページ生成、非同期page providerと増分LTX | 全行からの画像再生成・全buffer比較・全ページCRC再計算 | 初回 / 構造変更は全量、論理行と前後recordはメモリ保持。変更検出はDB規模に比例。binary CRCは変更ページ分だけを保存し、旧JSON経路は一覧処理を残す。[実装・同条件の計測](incremental-pager.md) |
 

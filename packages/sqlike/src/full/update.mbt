@@ -24,6 +24,9 @@ fn execute_update(
   let with_triggers = store.objects.any(o => {
     o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
   })
+  // Triggers and foreign key actions can change or delete a matched row before
+  // its own turn; SQLite then reads the row again by its rowid.
+  let rereads = with_triggers || foreign_actions_possible(store, table, true)
   let rows : Array[Environment] = []
   store.changes = 0
   let template = match prepared_update {
@@ -55,6 +58,7 @@ fn execute_update(
         )
       })
   }
+  let budget = in_cache_budget()
   let in_lists = in_list_frames(
     match prepared_update {
       Some(plan) => plan.in_lists
@@ -64,16 +68,20 @@ fn execute_update(
           evaluation(store, params, template),
         )
     },
+    budget~,
   )
-  for candidate in candidates {
-    let row = if with_triggers {
-      guard table_row_by_id(store, table, candidate.id) is Some(current) else {
-        continue
-      }
-      current
-    } else {
-      candidate
-    }
+  if CAP_EXPRESSION_SUBQUERY {
+    store.triggers.frames = data_statement_frames(
+      store,
+      params,
+      template,
+      [predicate] + setters.map(p => p.1),
+      returning.map(p => p.expression),
+      table.name,
+      budget,
+    )
+  }
+  let bound_input = (row : StoredRow) => {
     let input : BoundInput = {
       store,
       params,
@@ -83,13 +91,32 @@ fn execute_update(
       joined: None,
       in_lists,
     }
+    input
+  }
+  // SQLite evaluates the whole WHERE before the first write, so its subqueries
+  // and the rows it tests are never the ones this statement or a trigger wrote.
+  let matched : Array[StoredRow] = []
+  for candidate in candidates {
     let matches = match prepared_update {
-      Some(plan) => evaluate_bound(plan.predicate, input)
-      None => evaluate(predicate, input.environment())
+      Some(plan) => evaluate_bound(plan.predicate, bound_input(candidate))
+      None => evaluate(predicate, bound_input(candidate).environment())
     }
-    if truth(matches) != 1 {
-      continue
+    if truth(matches) == 1 {
+      matched.push(candidate)
     }
+  }
+  // A row a trigger changed is still updated from its current values; a row a
+  // trigger deleted is skipped. WHERE is not tested again.
+  for candidate in matched {
+    let row = if rereads {
+      guard reread_target_row(store, table, candidate) is Some(current) else {
+        continue
+      }
+      current
+    } else {
+      candidate
+    }
+    let input = bound_input(row)
     let next = match prepared_update {
       Some(plan) => updated_row_from_plan(plan, row, input)
       None =>

@@ -263,6 +263,24 @@ fn foreign_restrict(
 }
 
 ///|
+/// Whether a write to `table` can run a foreign key action. Its cascades and
+/// the triggers they fire can change rows that the statement already matched.
+fn foreign_actions_possible(
+  store : Store,
+  table : Table,
+  update : Bool,
+) -> Bool {
+  FEATURE_FOREIGN_KEYS &&
+  store.foreign_keys &&
+  store.tables.any(child => {
+    child.foreign_keys.any(fk => {
+      identifier(fk.parent) == identifier(table.name) &&
+      !["no action", "restrict"].contains(foreign_action(fk, update))
+    })
+  })
+}
+
+///|
 fn foreign_actions(
   store : Store,
   table : Table,

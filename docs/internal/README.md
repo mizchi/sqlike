@@ -46,6 +46,8 @@
 | [schema-expressions.md](schema-expressions.md) | 式DEFAULT、CTAS初期行、binary kind 7と評価コスト |
 | [schema-metadata.md](schema-metadata.md) | 名前衝突、schema affinity、物理metadataの拒否とadapter列挙契約 |
 | [in-list-performance.md](in-list-performance.md) | 行値metadata・IN索引・slot集約のpaired速度と容量 |
+| [in-select-performance.md](in-select-performance.md) | 非相関IN SELECT（一般RHS・DML）の再利用、保持予算と計測 |
+| [dml-subquery-visibility.md](dml-subquery-visibility.md) | INSERT / UPDATE / DELETEのsubquery可視性と評価順 |
 | [sqlike-app-features.md](sqlike-app-features.md) | 一般的なアプリ向けの追加機能 |
 | [sqlike-development.md](sqlike-development.md) | SQLike の互換性と速度 |
 | [sqlike-feature-profiles.md](sqlike-feature-profiles.md) | 機能を選択するランタイム |
