@@ -13,9 +13,13 @@ fn execute_data_statement(
   if !data_readonly(statement) {
     store.triggers.failed_statement = false
   }
+  // Each INSERT / UPDATE / DELETE installs its own once-evaluated subqueries;
+  // a trigger body statement must not replace the firing statement's.
+  let previous_frames = store.triggers.frames
   defer {
     store.triggers.prior_changes = previous
     store.triggers.data_depth -= 1
+    store.triggers.frames = previous_frames
   }
   let result = match statement {
     PreparedTransaction(op, name) => {
@@ -85,6 +89,8 @@ fn execute_data_statement(
         o.kind == "trigger" &&
         matches_identifier(o.table, identifier(table.name))
       })
+      let rereads = with_triggers ||
+        foreign_actions_possible(store, table, false)
       let rows : Array[Environment] = []
       store.changes = 0
       let template = row_environment(
@@ -99,12 +105,31 @@ fn execute_data_statement(
         false,
       )
       prepare_returning(returning, evaluation(store, params, template))
+      let budget = in_cache_budget()
       let in_lists = in_list_frames(
         statement_in_lists(
           [predicate] + returning.map(p => p.expression),
           evaluation(store, params, template),
         ),
+        budget~,
       )
+      if CAP_EXPRESSION_SUBQUERY {
+        store.triggers.frames = data_statement_frames(
+          store,
+          params,
+          template,
+          [predicate],
+          returning.map(p => p.expression),
+          table.name,
+          budget,
+        )
+      }
+      let row_context = (row : StoredRow) => {
+        ..evaluation(store, params, row_environment_from(template, row)),
+        in_lists,
+      }
+      // As in UPDATE, every row is tested before the first delete.
+      let matched : Array[StoredRow] = []
       for
         candidate in primary_candidates(store, table, predicate, params, name).unwrap_or_else(() => {
             candidate_rows(
@@ -114,7 +139,12 @@ fn execute_data_statement(
             )
           },
         ) {
-        let row = if with_triggers {
+        if truth(evaluate(predicate, row_context(candidate))) == 1 {
+          matched.push(candidate)
+        }
+      }
+      for candidate in matched {
+        let row = if rereads {
           guard table_row_by_id(store, table, candidate.id) is Some(current) else {
             continue
           }
@@ -122,17 +152,13 @@ fn execute_data_statement(
         } else {
           candidate
         }
-        let ctx = {
-          ..evaluation(store, params, row_environment_from(template, row)),
-          in_lists,
-        }
-        if truth(evaluate(predicate, ctx)) != 1 {
-          continue
-        }
-        if delete_row(store, table, row, 0, true) {
+        if remove_row(store, table, row, 0, true) {
+          // SQLite computes RETURNING after the row's foreign key actions and
+          // before its AFTER triggers.
           if !returning.is_empty() {
-            rows.push(project(returning, ctx))
+            rows.push(project(returning, row_context(row)))
           }
+          after_delete_triggers(store, table, row, true)
           store.changes += 1
         }
       }

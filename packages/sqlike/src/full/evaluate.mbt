@@ -361,10 +361,10 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
           }
         }
         if FEATURE_ROW_VALUES && row_value_expression(value) {
-          return row_in_select(value, select, ctx)
+          return row_in_select(expression, value, select, ctx)
         }
         let left = evaluate(value, ctx)
-        let relation = select_relation_in(select, ctx.nested(), false)
+        let relation = subquery_relation(expression, select, ctx, false)
         let source = subquery_metadata_selection(select)
         let metadata = selection_template(source, ctx.nested())[0]
         let la = expression_affinity(value, ctx)
@@ -401,7 +401,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       }
     ScalarSelect(select) =>
       if CAP_EXPRESSION_SUBQUERY {
-        let relation = select_relation_in(select, ctx.nested(), false)
+        let relation = subquery_relation(expression, select, ctx, false)
         if relation.rows.is_empty() {
           Null
         } else {
@@ -412,7 +412,9 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       }
     Exists(select) =>
       if CAP_EXPRESSION_SUBQUERY {
-        boolean(!select_relation_in(select, ctx.nested(), true).rows.is_empty())
+        boolean(
+          !subquery_relation(expression, select, ctx, true).rows.is_empty(),
+        )
       } else {
         fail("catalog capability disabled: expression subquery")
       }

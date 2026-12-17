@@ -431,13 +431,14 @@ fn materialized_row(
 
 ///|
 fn row_in_select(
+  expression : Expr,
   e : Expr,
   select : Selection,
   ctx : Evaluation,
 ) -> Value raise SqlError {
   let left = row_value(e, ctx, true)
   let metadata = row_select_metadata(select, ctx)
-  let relation = select_relation_in(select, ctx.nested(), false)
+  let relation = subquery_relation(expression, select, ctx, false)
   row_in_rows(
     left,
     relation.rows.iter().map(row => row.map(b => b.value)),

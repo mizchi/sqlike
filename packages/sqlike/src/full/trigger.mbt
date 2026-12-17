@@ -19,6 +19,7 @@ priv struct TriggerRuntime {
   mut data_depth : Int32
   mut failed_statement : Bool
   mut conflict_override : String?
+  mut frames : StatementFrames
 }
 
 ///|
@@ -32,6 +33,7 @@ fn trigger_runtime() -> TriggerRuntime {
     data_depth: 0,
     failed_statement: false,
     conflict_override: None,
+    frames: no_statement_frames(),
   }
 }
 

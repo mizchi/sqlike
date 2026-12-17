@@ -6,6 +6,14 @@
 
 - Drizzle relational queries (`db.query.*` `findMany`/`findFirst` with `with`, `columns`, `extras`, `where`, `orderBy`, `limit`/`offset`) in the synchronous adapter. Related rows are decoded with each column's type, so `sqliteInt64()` keeps every digit and unsafe `number` integers are rejected there too. They need the full engine; the baseline entry rejects their JSON functions. A relation nested inside another relation stays explicitly rejected by the SQLike engine because SQLite 3.53.4 and 3.54.1 disagree on its JSON subtype.
 
+### Changed
+
+- Reuse non-correlated IN SELECT results whose right side joins, groups, aggregates, uses a compound, CTE, view, FROM subquery or nested subquery. The right side is proved non-correlated by validating it with the enclosing row unreadable; correlated right sides still run per row. INSERT/UPDATE/DELETE build the lookup over the statement's once-evaluated result.
+
+### Fixed
+
+- INSERT/UPDATE/DELETE subqueries now see the same writes as SQLite 3.53/3.54. UPDATE and DELETE test WHERE for every row before the first write and do not test it again. A subquery that does not depend on the row runs once per statement, at first use; RETURNING runs it per row only when its SELECT names the target table in its own FROM. DELETE RETURNING is computed before AFTER triggers. Multi-row INSERT VALUES are evaluated first when INSERT triggers or RETURNING exist or a value reads the target table. Rows a trigger or foreign key action changed or deleted are read again before their own update or delete, so a self-referencing cascade no longer fails or returns removed rows.
+
 ## [0.2.0] - 2026-11-20
 
 **Breaking:** The default npm and MoonBit SQLike entries now provide a baseline engine. Applications using JSON, CTEs, triggers or window functions through the default entry must import `@mizchi/sqlike/full` or `mizchi/sqlike/full`. Each MoonBit entry has independent connection/statement types. See the [migration guide](docs/releases/v0.2.0.md#upgrade-from-012).

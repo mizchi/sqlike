@@ -353,6 +353,21 @@ fn delete_row(
   depth : Int32,
   fire_events : Bool,
 ) -> Bool raise SqlError {
+  guard remove_row(store, table, row, depth, fire_events) else { return false }
+  after_delete_triggers(store, table, row, fire_events)
+  true
+}
+
+///|
+/// BEFORE triggers, the delete and its foreign key actions. False when a
+/// BEFORE trigger skipped the row.
+fn remove_row(
+  store : Store,
+  table : Table,
+  row : StoredRow,
+  depth : Int32,
+  fire_events : Bool,
+) -> Bool raise SqlError {
   if FEATURE_FOREIGN_KEYS {
     guard depth <= 32 else { fail("foreign key cascade depth limit") }
   }
@@ -364,17 +379,22 @@ fn delete_row(
   }
   foreign_restrict(store, table, row, None)
   remove_table_row(store, table, row)
-  if !store.foreign_keys {
-    if fire_events {
-      ignore(run_triggers(store, table, "after", "delete", [], Some(row), None))
-    }
-    return true
+  if store.foreign_keys {
+    foreign_actions(store, table, row, None, depth)
   }
-  foreign_actions(store, table, row, None, depth)
+  true
+}
+
+///|
+fn after_delete_triggers(
+  store : Store,
+  table : Table,
+  row : StoredRow,
+  fire_events : Bool,
+) -> Unit raise SqlError {
   if fire_events {
     ignore(run_triggers(store, table, "after", "delete", [], Some(row), None))
   }
-  true
 }
 
 ///|
@@ -463,9 +483,55 @@ fn insert_rows(
   )
   prepare_returning(stmt.returning, evaluation(store, params, template))
   for expressions in stmt.values {
+    guard expressions.is_empty() || expressions.length() == columns.length() else {
+      fail("table column/value count mismatch")
+    }
     for e in expressions {
       prepare_expression(e, evaluation(store, params, []), false, false)
     }
+  }
+  // SQLite fills a temporary table from VALUES before the first row is written
+  // when INSERT triggers or RETURNING exist or a value reads the target table;
+  // otherwise each row's values see the rows written before it.
+  let mut value_rows = stmt.values
+  if stmt.values.length() > 1 &&
+    (
+      !stmt.returning.is_empty() ||
+      (
+        FEATURE_TRIGGERS &&
+        store.objects.any(o => {
+          o.kind == "trigger" &&
+          matches_identifier(o.table, identifier(table.name)) &&
+          o.trigger is Some(t) &&
+          t.event == "insert"
+        })
+      ) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        stmt.values.any(row => {
+          row.any(e => expression_reads_table(store, e, table.name, [], 0))
+        })
+      )
+    ) {
+    value_rows = []
+    for row in stmt.values {
+      let values : Array[Expr] = []
+      for e in row {
+        values.push(Literal(evaluate(e, evaluation(store, params, []))))
+      }
+      value_rows.push(values)
+    }
+  }
+  if CAP_EXPRESSION_SUBQUERY {
+    store.triggers.frames = data_statement_frames(
+      store,
+      params,
+      template + excluded,
+      stmt.updates.map(p => p.1) + [stmt.predicate],
+      stmt.returning.map(p => p.expression),
+      table.name,
+      in_cache_budget(),
+    )
   }
   let ipk = integer_primary(table)
   let before_generated = FEATURE_TRIGGERS &&
@@ -488,10 +554,7 @@ fn insert_rows(
   }
   let defaults = table.columns.mapi((i, _) => i).filter(i => !supplied[i])
   store.changes = 0
-  for expressions in stmt.values {
-    guard expressions.is_empty() || expressions.length() == columns.length() else {
-      fail("table column/value count mismatch")
-    }
+  for expressions in value_rows {
     let mut values : Array[Value] = Array::make(table.columns.length(), Null)
     for i in defaults {
       values[i] = column_default(store, table, table.columns[i], params)

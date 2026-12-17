@@ -35,6 +35,11 @@ test("IN SELECT cache is optional across AOT/binary JS/Wasm and never survives r
         sql: "SELECT id,n IN(SELECT n FROM r WHERE r.n=t.n AND r.n<>?1) FROM t ORDER BY id",
       },
       { name: "change", sql: "UPDATE r SET n=9 WHERE n=1" },
+      {
+        name: "dml",
+        sql: "UPDATE t SET n=n+10 WHERE n+1 IN(SELECT n FROM t WHERE n IS NOT NULL) RETURNING id,n,id IN(SELECT n FROM r),n IN(SELECT n FROM t),(s,n-10) IN(SELECT s,n FROM r)",
+      },
+      { name: "all", sql: "SELECT * FROM t ORDER BY id" },
     ],
   };
   const dir = await mkdtemp(join(tmpdir(), "sqlike-in-select-"));
@@ -52,7 +57,7 @@ test("IN SELECT cache is optional across AOT/binary JS/Wasm and never survives r
         if (!enabled)
           assert.doesNotMatch(
             await readFile(join(built.directory, "runtime.js"), "utf8"),
-            /function [^\n]*(?:in__select__lookup|prepare__in__select)\(/,
+            /function [^\n]*(?:in__select__lookup|prepare__in__select|in__select__metadata|statement__in__select__frames)\(/,
           );
         const js = await import(
             pathToFileURL(join(built.directory, "runtime.js")).href
@@ -96,6 +101,14 @@ test("IN SELECT cache is optional across AOT/binary JS/Wasm and never survives r
                 );
                 await db.execute("change");
               }
+            }
+            for (const name of ["dml", "all"]) {
+              const sql = source.queries.find((q) => q.name === name)!.sql;
+              assert.deepEqual(
+                (await db.execute(name)).rows,
+                nativeValues(native, sql),
+                `${mode}/${enabled}/${i}/${name}`,
+              );
             }
             if ("restore" in db) {
               db.restore(image as string);

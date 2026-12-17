@@ -172,3 +172,24 @@ test("merged FULL JOIN columns keep scalar IN coercion under reuse", async () =>
     ["INSERT INTO a VALUES(1),(NULL)", "INSERT INTO b VALUES('01'),('2')"],
   );
 });
+
+test("IN SELECT reuse covers joined, grouped, compound, CTE, view and nested right sides and keeps correlated ones per row", async () => {
+  await compareSixQueries(
+    [
+      "SELECT id,n IN(SELECT r.n FROM r JOIN r AS q ON q.s=r.s),n IN(SELECT max(n) FROM r GROUP BY s),n IN(SELECT n FROM r ORDER BY n DESC LIMIT 1) FROM t ORDER BY id",
+      "SELECT id,n IN(SELECT n FROM r UNION SELECT 2),n IN(SELECT n FROM r EXCEPT SELECT 1),s IN(SELECT s FROM r UNION ALL SELECT 'BIG'),s IN(SELECT 'BIG' UNION ALL SELECT s FROM r) FROM t ORDER BY id",
+      "WITH c AS(SELECT n FROM r WHERE n>1) SELECT id,n IN(SELECT n FROM c),n IN(WITH d AS(SELECT n FROM r) SELECT n FROM d),n IN(SELECT x FROM(SELECT n AS x FROM r)),n IN(SELECT n FROM rv) FROM t ORDER BY id",
+      "SELECT id,n IN(SELECT n FROM r WHERE n IN(SELECT n FROM r WHERE s IS NOT NULL)),(n,s) IN(SELECT r.n,q.s FROM r JOIN r AS q ON q.n=r.n) FROM t ORDER BY id",
+      "SELECT id,n IN(SELECT n FROM r WHERE EXISTS(SELECT 1 FROM r AS q WHERE q.n=t.n)),n IN(SELECT max(n) FROM r GROUP BY s HAVING max(n)<t.id),n IN(SELECT n FROM r UNION SELECT t.id) FROM t ORDER BY id",
+    ],
+    [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,n NUMERIC,s TEXT COLLATE NOCASE)",
+      "CREATE TABLE r(n INTEGER,s TEXT)",
+      "CREATE VIEW rv AS SELECT n+1 AS n FROM r",
+    ],
+    [
+      "INSERT INTO t VALUES(1,1,'A'),(2,2,'big'),(3,NULL,'a'),(4,3,NULL),(5,4,'b')",
+      "INSERT INTO r VALUES(1,'a'),(2,'BIG'),(NULL,'a'),(3,NULL),(2,'b')",
+    ],
+  );
+});

@@ -385,6 +385,19 @@ fn execute_update_from(
     }
   }
   let output : Array[Environment] = []
+  // Assignments above were computed before any write; RETURNING subqueries
+  // that do not read the target run once, at first use.
+  if CAP_EXPRESSION_SUBQUERY {
+    store.triggers.frames = data_statement_frames(
+      store,
+      params,
+      plan.layout,
+      [],
+      returning.map(p => p.expression),
+      table.name,
+      budget,
+    )
+  }
   for update in pending {
     // SQLite's temporary update table is keyed by the original physical key.
     // WITHOUT ROWID keys may move or be deleted/reinserted by an earlier trigger.
