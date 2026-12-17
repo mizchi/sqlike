@@ -409,6 +409,18 @@ const cases: Case[] = [
     seed: [],
     sql: "INSERT INTO t VALUES(1,last_insert_rowid(),0),(2,(WITH a AS (SELECT * FROM t), b AS (SELECT * FROM a) SELECT last_insert_rowid()+count(*) FROM b),0)",
   },
+  {
+    name: "INSERT VALUES through a recursive CTE named like the target stream",
+    schema: [t],
+    seed: [],
+    sql: "INSERT INTO t VALUES(1,0,0),(2,(WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t WHERE n<2) SELECT last_insert_rowid() FROM t LIMIT 1),0)",
+  },
+  {
+    name: "INSERT VALUES resolve a CTE body with the CTEs before it",
+    schema: [t],
+    seed: ["INSERT INTO t VALUES(1,1,0)"],
+    sql: "INSERT INTO t VALUES(2,0,0),(3,(WITH c AS (SELECT count(*) AS n FROM t), t AS (SELECT 0 AS n) SELECT n FROM c),(WITH a AS (SELECT count(*) AS n FROM t) SELECT n FROM (WITH t AS (SELECT 0 AS id) SELECT n FROM a) AS d))",
+  },
   // Correlation is decided where each subquery is evaluated.
   {
     name: "a TRUE column outside the subquery keeps it once",
@@ -451,6 +463,49 @@ const cases: Case[] = [
     ],
     seed: ["INSERT INTO t VALUES(1,1,0,0),(2,2,0,0)"],
     sql: "UPDATE t SET v=(WITH c AS (SELECT (SELECT sum(v) FROM t) AS s) SELECT s FROM c WHERE t.id>0), w=(SELECT s FROM (SELECT (SELECT sum(v) FROM t) AS s) WHERE t.id>0), z=(SELECT s FROM vs WHERE t.id>0) RETURNING id,v,w,z",
+  },
+  {
+    name: "a subquery beside a CTE that reads the row runs once",
+    schema: [t],
+    seed: ["INSERT INTO t VALUES(1,1,0),(2,2,0)"],
+    sql: "UPDATE t SET v=(WITH c AS (SELECT t.id AS z) SELECT (SELECT sum(v) FROM t) FROM c WHERE z>0) RETURNING id,v",
+  },
+  {
+    name: "a nested subquery resolves the enclosing CTEs",
+    schema: [t, "CREATE TABLE c(n)"],
+    seed: ["INSERT INTO t VALUES(1,1,0),(2,2,0)"],
+    sql: "UPDATE t SET v=(WITH c AS (SELECT sum(v) AS s FROM t) SELECT (SELECT s FROM c) WHERE t.id>0), w=(WITH c(n) AS (SELECT t.id), d(n) AS (SELECT (SELECT n FROM c)) SELECT n FROM d) RETURNING id,v,w",
+  },
+  {
+    name: "each view reference runs its subqueries once",
+    schema: [
+      t,
+      log,
+      logUpdate,
+      "CREATE VIEW vt AS SELECT (SELECT count(*) FROM log) AS n",
+    ],
+    seed: [t3],
+    sql: "UPDATE t SET v=(SELECT n FROM vt WHERE t.id>0), w=CASE WHEN id=3 THEN (SELECT n FROM vt WHERE t.id>0) END RETURNING id,v,w",
+  },
+  {
+    name: "a view inside a view keeps one result per reference",
+    schema: [
+      t,
+      "CREATE VIEW vs AS SELECT (SELECT sum(v) FROM t) AS s",
+      "CREATE VIEW vv AS SELECT s FROM vs",
+    ],
+    seed: ["INSERT INTO t VALUES(1,1,0),(2,2,0)"],
+    sql: "UPDATE t SET v=(SELECT s FROM vv WHERE t.id>0), w=CASE WHEN id=2 THEN (SELECT s FROM vv WHERE t.id>0)+(SELECT s FROM vs) END RETURNING id,v,w",
+  },
+  {
+    name: "a view's own IN lookup reads the statement's result",
+    schema: [
+      t,
+      "CREATE TABLE u(x)",
+      "CREATE VIEW b AS SELECT 1 IN (SELECT v FROM t) AS b FROM u",
+    ],
+    seed: ["INSERT INTO t VALUES(1,1,0),(2,2,0)", "INSERT INTO u VALUES(1)"],
+    sql: "UPDATE t SET v=(SELECT b+10 FROM b WHERE t.id>0) RETURNING id,v",
   },
   {
     name: "an IN inside a correlated subquery compares in its own scope",
@@ -578,5 +633,28 @@ test("DML visibility: computed VALUES are stored as is in UTF-16 databases", () 
       native.close();
       db.close();
     }
+  }
+});
+
+// SQLite rejects this chain (it expands each reference past 200 FROM terms);
+// SQLike computes each CTE once, and deciding whether VALUES read the target
+// walks each CTE body once rather than once per reference.
+test("DML visibility: INSERT VALUES over a long CTE chain", { timeout: 20000 }, () => {
+  const chain = Array.from(
+    { length: 24 },
+    (_, i) => `c${i + 1} AS (SELECT a.x FROM c${i} a, c${i} b)`,
+  ).join(", ");
+  const db = new MoonDatabase();
+  try {
+    db.run("CREATE TABLE t(id INTEGER PRIMARY KEY,v,w)");
+    db.run(
+      `INSERT INTO t VALUES(1,last_insert_rowid(),0),(2,(WITH c0 AS (SELECT 1 AS x), ${chain} SELECT x+last_insert_rowid() FROM c24),0)`,
+    );
+    assert.deepEqual(db.values("SELECT * FROM t ORDER BY id"), [
+      [1n, 0n, 0n],
+      [2n, 2n, 0n],
+    ]);
+  } finally {
+    db.close();
   }
 });

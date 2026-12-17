@@ -237,7 +237,13 @@ fn in_select_values(
   let lookup = match frame.lookup {
     Some(lookup) => lookup
     None => {
-      let relation = match frame.once {
+      // A SELECT's own lookup keeps its metadata over the statement's once
+      // result when the running data statement holds one for this IN.
+      let once = match frame.once {
+        Some(once) => Some(once)
+        None => once_frame(ctx.store, plan.expression)
+      }
+      let relation = match once {
         Some(once) => once_relation(once, plan.selection, ctx, false)
         None => select_relation_in(plan.selection, ctx.nested(), false)
       }

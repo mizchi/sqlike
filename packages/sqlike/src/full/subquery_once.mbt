@@ -9,22 +9,49 @@ priv struct OnceFrame {
   /// Registered in the statement's own scope, where IN lookup metadata is
   /// planned; one inside a correlated SELECT keeps the generic comparison.
   top : Bool
+  /// The view references, outermost first, that the expression is reached
+  /// through. SQLite expands a view at each reference, so each has its result.
+  views : Array[Source]
 }
 
 ///|
 priv struct StatementFrames {
   onces : Array[OnceFrame]
   in_selects : Array[InSelectFrame]
+  /// The view references being evaluated now, outermost first.
+  views : Array[Source]
 }
 
 ///|
 fn no_statement_frames() -> StatementFrames {
-  { onces: [], in_selects: [], }
+  { onces: [], in_selects: [], views: [], }
 }
 
 ///|
 fn unreadable_row(row : Environment) -> Environment {
   row.map(b => { ..b, readable: false, })
+}
+
+///|
+/// The scope with every row readable, to resolve names (never to read rows)
+/// of a source or CTE that may read the target row.
+fn readable_scope(scope : Evaluation) -> Evaluation {
+  fn readable(row : Environment) {
+    row.map(b => { ..b, readable: true, })
+  }
+
+  { ..scope, row: readable(scope.row), outer: scope.outer.map(readable), }
+}
+
+///|
+/// What reading a CTE name visible to a subquery means: `Follow` walks its
+/// body (recursive or not), `Stop` reads nothing more (a recursive working
+/// table, or a CTE independent of the target row), and `Poison` marks a CTE
+/// whose rows depend on the target row.
+priv enum CteRead {
+  Follow(Selection, Bool)
+  Stop
+  Poison
 }
 
 ///|
@@ -38,6 +65,18 @@ fn independent_subquery(select : Selection, scope : Evaluation) -> Bool {
     _ => None
   }
   template is Some(_)
+}
+
+///|
+/// Whether `select` reads a visible CTE computed from the target row.
+fn reads_dependent_cte(
+  store : Store,
+  select : Selection,
+  visible : Array[(String, CteRead)],
+) -> Bool {
+  CAP_QUERY_CTE &&
+  visible.any(c => c.1 is Poison) &&
+  selection_reads_table(store, select, None, visible, 0, [])
 }
 
 ///|
@@ -70,24 +109,40 @@ fn selection_expressions(select : Selection) -> Array[Expr] {
 ///|
 /// Register the statement's once-evaluated subqueries. A correlated subquery
 /// (or a per-row RETURNING one) still runs its own independent subqueries once.
+/// `visible` are the CTEs of enclosing correlated SELECTs, innermost last.
 fn register_once_subqueries(
   e : Expr,
   scope : Evaluation,
   output : Array[OnceFrame],
   returning_target~ : String? = None,
   top~ : Bool = true,
+  views~ : Array[Source] = [],
+  visible~ : Array[(String, CteRead)] = [],
 ) -> Unit {
   guard CAP_EXPRESSION_SUBQUERY else { return }
   fn visit(x : Expr) {
-    register_once_subqueries(x, scope, output, returning_target~, top~)
+    register_once_subqueries(
+      x,
+      scope,
+      output,
+      returning_target~,
+      top~,
+      views~,
+      visible~,
+    )
   }
+  fn selection(select : Selection) {
+    register_once_selection(
+      e, select, scope, output, returning_target, top, views, visible,
+    )
+  }
+
   match e {
     InSelect(left, select) => {
       visit(left)
-      register_once_selection(e, select, scope, output, returning_target, top)
+      selection(select)
     }
-    ScalarSelect(select) | Exists(select) =>
-      register_once_selection(e, select, scope, output, returning_target, top)
+    ScalarSelect(select) | Exists(select) => selection(select)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => {
       visit(a)
@@ -136,77 +191,149 @@ fn register_once_selection(
   output : Array[OnceFrame],
   returning_target : String?,
   top : Bool,
+  views : Array[Source],
+  visible : Array[(String, CteRead)],
 ) -> Unit {
   let per_row = returning_target is Some(target) &&
     final_arm_reads(select, target)
-  if !per_row && independent_subquery(select, scope) {
-    output.push({ expression: e, relation: None, top, })
+  if !per_row &&
+    independent_subquery(select, scope) &&
+    !reads_dependent_cte(scope.store, select, visible) {
+    output.push({ expression: e, relation: None, top, views, })
     return
   }
-  register_once_body(select, scope, output, returning_target)
+  register_once_body(select, scope, output, returning_target, views, visible)
 }
 
 ///|
 /// The independent subqueries inside a SELECT that itself runs per row: its
-/// clauses, its ORDER BY (where result aliases come first), and the bodies of
-/// its CTEs, FROM subqueries and views, each in the scope it is evaluated in.
-/// A view that a CTE shadows only adds frames that are never read.
+/// CTEs and FROM subqueries (each seeing the CTEs before it), its clauses, its
+/// ORDER BY (where result aliases come first), and the views it reads. A CTE
+/// computed from the target row is resolved but marks what reads it per row.
 fn register_once_body(
   select : Selection,
   scope : Evaluation,
   output : Array[OnceFrame],
   returning_target : String?,
+  views : Array[Source],
+  visible : Array[(String, CteRead)],
 ) -> Unit {
   guard scope.depth <= 16 else { return }
+  let ctes = Map(scope.ctes.to_array())
+  let visible = visible.copy()
   if CAP_QUERY_CTE {
     for cte in select.ctes {
-      register_once_body(cte.1, scope, output, returning_target)
+      let (name, body) = cte
+      let recursive = CAP_QUERY_RECURSIVE_CTE &&
+        recursive_cte(select, name, body)
+      // A recursive CTE's working table enters `ctes` here.
+      let relation = Some(
+        prepare_cte(select, name, body, {
+          ..readable_scope(scope).nested(),
+          ctes,
+        }),
+      ) catch {
+        _ => None
+      }
+      guard relation is Some(relation) else { return }
+      let body_scope = { ..scope, ctes: Map(ctes.to_array()), }
+      let working = if recursive { [(name, Poison)] } else { [] }
+      register_once_body(
+        body,
+        body_scope,
+        output,
+        returning_target,
+        views,
+        visible + working,
+      )
+      let independent = independent_subquery(body, body_scope) &&
+        !reads_dependent_cte(
+          scope.store,
+          body,
+          visible + (if recursive { [(name, Stop)] } else { [] }),
+        )
+      ctes[identifier(name)] = relation
+      visible.push((name, if independent { Stop } else { Poison }))
     }
   }
-  // Inner subqueries are checked against this SELECT's sources as well, so a
-  // name it would shadow cannot pass as a NEW/OLD reference.
-  let arms = [select] +
-    (if CAP_QUERY_COMPOUND {
-      select.compound.map(a => a.map(p => p.1)).unwrap_or([])
-    } else {
-      []
-    })
-  for arm in arms {
-    let inner = Some(selection_source_context(arm, scope.nested())) catch {
-      _ => None
+  // The arm prepares its own CTEs again over the enclosing ones, in order.
+  register_once_arm(select, scope, output, returning_target, views, visible)
+  let scope = { ..scope, ctes, }
+  if CAP_QUERY_COMPOUND {
+    for arm in select.compound.unwrap_or([]) {
+      register_once_body(arm.1, scope, output, returning_target, views, visible)
     }
-    guard inner is Some(inner) else { continue }
-    for source in arm.sources {
-      for object in scope.store.objects {
-        if object.kind == "view" &&
-          matches_identifier(object.name, identifier(source.name)) &&
-          object.selection is Some(view) {
-          let view_scope = {
+  }
+}
+
+///|
+fn register_once_arm(
+  arm : Selection,
+  scope : Evaluation,
+  output : Array[OnceFrame],
+  returning_target : String?,
+  views : Array[Source],
+  visible : Array[(String, CteRead)],
+) -> Unit {
+  // Sources resolve with the enclosing rows readable, then every row is masked
+  // so that inner subqueries are checked against the arm's sources as well: a
+  // name the arm would shadow cannot pass as a NEW/OLD reference.
+  let context = Some(
+    selection_source_context(arm, readable_scope(scope).nested()),
+  ) catch {
+    _ => None
+  }
+  guard context is Some(context) else { return }
+  let inner = {
+    ..scope.nested(),
+    ctes: context.ctes,
+    row: unreadable_row(context.row),
+  }
+  for source in arm.sources {
+    if inner.ctes.contains(identifier(source.name)) {
+      continue
+    }
+    for object in scope.store.objects {
+      if object.kind == "view" &&
+        matches_identifier(object.name, identifier(source.name)) &&
+        object.selection is Some(view) {
+        register_once_body(
+          view,
+          {
             ..evaluation(scope.store, scope.params, []),
             depth: scope.depth + 1,
-          }
-          register_once_body(view, view_scope, output, returning_target)
-        }
+          },
+          output,
+          returning_target,
+          views + [source],
+          [],
+        )
       }
     }
-    // A CTE of a correlated SELECT may read its row, so no inner scope sees it.
-    let inner = { ..inner, row: unreadable_row(inner.row), ctes: Map([]), }
-    let aliases = unreadable_row(
-      arm.projections.map(p => binding(p.label, Null)),
+  }
+  let aliases = unreadable_row(arm.projections.map(p => binding(p.label, Null)))
+  let ordering = { ..inner, row: aliases + inner.row, }
+  for x in selection_expressions(arm) {
+    register_once_subqueries(
+      x,
+      inner,
+      output,
+      returning_target~,
+      top=false,
+      views~,
+      visible~,
     )
-    let ordering = { ..inner, row: aliases + inner.row, }
-    for x in selection_expressions(arm) {
-      register_once_subqueries(x, inner, output, returning_target~, top=false)
-    }
-    for o in arm.orders {
-      register_once_subqueries(
-        o.expression,
-        ordering,
-        output,
-        returning_target~,
-        top=false,
-      )
-    }
+  }
+  for o in arm.orders {
+    register_once_subqueries(
+      o.expression,
+      ordering,
+      output,
+      returning_target~,
+      top=false,
+      views~,
+      visible~,
+    )
   }
 }
 
@@ -260,29 +387,35 @@ fn data_statement_frames(
     } else {
       []
     },
+    views: [],
   }
 }
 
 ///|
-/// Whether evaluating `e` may read `target` through a subquery, a view, a CTE
-/// or a FROM subquery. `ctes` are the CTEs in scope, innermost last; only the
-/// ones a FROM names are followed. Unsure cases answer true.
+/// Whether evaluating `e` may read `target` (a physical table, when given) or
+/// a `Poison` CTE through a subquery, a view, a CTE or a FROM subquery. `ctes`
+/// are the CTE names in scope, innermost last; a FROM follows the last one of
+/// its name, whose body sees only the entries before it (and its working table
+/// when recursive), as SQLike evaluates it. `memo` keeps each body's answer so
+/// that repeated references cost one walk. Unsure cases answer true.
 fn expression_reads_table(
   store : Store,
   e : Expr,
-  target : String,
-  ctes : Array[(String, Selection)],
+  target : String?,
+  ctes : Array[(String, CteRead)],
   depth : Int32,
+  memo : Array[(Selection, Bool)],
 ) -> Bool {
   fn visit(x : Expr) {
-    expression_reads_table(store, x, target, ctes, depth)
+    expression_reads_table(store, x, target, ctes, depth, memo)
   }
+
   match e {
     InSelect(left, select) =>
       visit(left) ||
-      selection_reads_table(store, select, target, ctes, depth + 1)
+      selection_reads_table(store, select, target, ctes, depth + 1, memo)
     ScalarSelect(select) | Exists(select) =>
-      selection_reads_table(store, select, target, ctes, depth + 1)
+      selection_reads_table(store, select, target, ctes, depth + 1, memo)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => visit(a) || visit(b)
     Call(_, args) => args.any(visit)
@@ -304,31 +437,56 @@ fn expression_reads_table(
 fn selection_reads_table(
   store : Store,
   select : Selection,
-  target : String,
-  ctes : Array[(String, Selection)],
+  target : String?,
+  ctes : Array[(String, CteRead)],
   depth : Int32,
+  memo : Array[(Selection, Bool)],
 ) -> Bool {
   guard depth <= 32 else { return true }
-  let ctes = ctes + select.ctes
+  let ctes = if CAP_QUERY_CTE {
+    ctes +
+    select.ctes.map(c => {
+      (
+        c.0,
+        Follow(c.1, CAP_QUERY_RECURSIVE_CTE && recursive_cte(select, c.0, c.1)),
+      )
+    })
+  } else {
+    ctes
+  }
   for source in select.sources {
     let name = identifier(source.name)
     if FEATURE_JSON_TABLE && json_table_source(source) {
       continue
     }
     let mut cte = -1
-    for i, c in ctes {
-      if identifier(c.0) == name {
-        cte = i
+    if CAP_QUERY_CTE {
+      for i, c in ctes {
+        if identifier(c.0) == name {
+          cte = i
+        }
       }
     }
     if cte >= 0 {
-      // The body does not see itself: a recursive reference ends the walk.
-      let scope = ctes.mapi((i, c) => (if i == cte { "" } else { c.0 }, c.1))
-      if selection_reads_table(store, ctes[cte].1, target, scope, depth + 1) {
-        return true
+      match ctes[cte].1 {
+        Poison => return true
+        Stop => ()
+        Follow(body, recursive) => {
+          let scope : Array[(String, CteRead)] = []
+          for i in 0..<cte {
+            scope.push(ctes[i])
+          }
+          if recursive {
+            scope.push((ctes[cte].0, Stop))
+          }
+          if body_reads_table(store, body, target, scope, depth + 1, memo) {
+            return true
+          }
+        }
       }
       continue
     }
+    guard target is Some(target) else { continue }
     if name == identifier(target) {
       return true
     }
@@ -336,18 +494,18 @@ fn selection_reads_table(
       if object.kind == "view" &&
         matches_identifier(object.name, name) &&
         object.selection is Some(view) &&
-        selection_reads_table(store, view, target, [], depth + 1) {
+        body_reads_table(store, view, Some(target), [], depth + 1, memo) {
         return true
       }
     }
   }
   for e in selection_expressions(select) + select.orders.map(o => o.expression) {
-    if expression_reads_table(store, e, target, ctes, depth) {
+    if expression_reads_table(store, e, target, ctes, depth, memo) {
       return true
     }
   }
   for arm in select.compound.unwrap_or([]) {
-    if selection_reads_table(store, arm.1, target, ctes, depth + 1) {
+    if selection_reads_table(store, arm.1, target, ctes, depth + 1, memo) {
       return true
     }
   }
@@ -355,13 +513,54 @@ fn selection_reads_table(
 }
 
 ///|
+/// A CTE or view body sees a fixed scope, so its answer is kept by identity.
+/// While it is walked the entry answers true, which only a cycle can read.
+fn body_reads_table(
+  store : Store,
+  body : Selection,
+  target : String?,
+  ctes : Array[(String, CteRead)],
+  depth : Int32,
+  memo : Array[(Selection, Bool)],
+) -> Bool {
+  // Only a CTE chain can repeat references without repeating evaluation; a
+  // view is expanded at each reference when it is evaluated as well.
+  guard CAP_QUERY_CTE else {
+    return selection_reads_table(store, body, target, ctes, depth, memo)
+  }
+  for entry in memo {
+    if physical_equal(entry.0, body) {
+      return entry.1
+    }
+  }
+  let at = memo.length()
+  memo.push((body, true))
+  let reads = selection_reads_table(store, body, target, ctes, depth, memo)
+  memo[at] = (body, reads)
+  reads
+}
+
+///|
 fn once_frame(store : Store, expression : Expr) -> OnceFrame? {
-  for frame in store.triggers.frames.onces {
-    if physical_equal(frame.expression, expression) {
+  let frames = store.triggers.frames
+  for frame in frames.onces {
+    if physical_equal(frame.expression, expression) &&
+      same_views(frame.views, frames.views) {
       return Some(frame)
     }
   }
   None
+}
+
+///|
+fn same_views(a : Array[Source], b : Array[Source]) -> Bool {
+  guard a.length() == b.length() else { return false }
+  for i, s in a {
+    if !physical_equal(s, b[i]) {
+      return false
+    }
+  }
+  true
 }
 
 ///|

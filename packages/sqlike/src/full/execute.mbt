@@ -508,8 +508,13 @@ fn insert_rows(
       ) ||
       (
         CAP_EXPRESSION_SUBQUERY &&
-        stmt.values.any(row => {
-          row.any(e => expression_reads_table(store, e, table.name, [], 0))
+        ({
+          let memo = []
+          stmt.values.any(row => {
+            row.any(e => {
+              expression_reads_table(store, e, Some(table.name), [], 0, memo)
+            })
+          })
         })
       )
     ) {

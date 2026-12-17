@@ -1,6 +1,6 @@
 {
   "format": "sqlike-in-select-bench@1",
-  "measuredAt": "2026-12-17T03:34:44.987Z",
+  "measuredAt": "2026-12-17T04:23:57.776Z",
   "node": "v24.22.2",
   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
   "moon": "moon 0.1.20261117 (eb64713 2026-11-17)",
@@ -246,41 +246,41 @@
       "count": 5000,
       "width": 64,
       "engine": "sqlite/prepared",
-      "medianMs": 0.29708800000003066,
+      "medianMs": 0.2793929999999136,
       "samplesMs": [
-        0.3986360000000104,
-        0.2956979999999021,
-        0.29708800000003066
+        0.2793929999999136,
+        0.27998999999999796,
+        0.25238500000000386
       ],
       "observedAfterCallHeapDelta": 6008,
-      "afterGcHeapDelta": -680
+      "afterGcHeapDelta": -568
     },
     {
       "kind": "scalar",
       "count": 5000,
       "width": 64,
       "engine": "js/repeat",
-      "medianMs": 550.699979,
+      "medianMs": 555.5122369999999,
       "samplesMs": [
-        597.8422999999993,
-        550.699979,
-        537.845198
+        578.1339710000002,
+        555.5122369999999,
+        532.0322239999996
       ],
-      "observedAfterCallHeapDelta": 64435160,
-      "afterGcHeapDelta": 160952
+      "observedAfterCallHeapDelta": 64835768,
+      "afterGcHeapDelta": 162600
     },
     {
       "kind": "scalar",
       "count": 5000,
       "width": 64,
       "engine": "wasm/repeat",
-      "medianMs": 528.6398260000005,
+      "medianMs": 501.2758870000016,
       "samplesMs": [
-        510.6348770000004,
-        528.6398260000005,
-        531.0583320000005
+        502.96047999999973,
+        497.1171830000003,
+        501.2758870000016
       ],
-      "observedAfterCallHeapDelta": 75508192,
+      "observedAfterCallHeapDelta": 75624184,
       "afterGcHeapDelta": 1064
     },
     {
@@ -288,25 +288,25 @@
       "count": 5000,
       "width": 64,
       "engine": "js/cache",
-      "medianMs": 3.0619520000000193,
+      "medianMs": 3.4696970000004512,
       "samplesMs": [
-        6.937126000000717,
-        3.0619520000000193,
-        2.4014940000015486
+        5.626014999999825,
+        3.4696970000004512,
+        2.4971260000002076
       ],
-      "observedAfterCallHeapDelta": 7829392,
-      "afterGcHeapDelta": 80912
+      "observedAfterCallHeapDelta": 7875552,
+      "afterGcHeapDelta": 134976
     },
     {
       "kind": "scalar",
       "count": 5000,
       "width": 64,
       "engine": "wasm/cache",
-      "medianMs": 1.1998809999986406,
+      "medianMs": 1.2725810000010824,
       "samplesMs": [
-        1.3767530000004626,
-        1.1998809999986406,
-        1.0991979999998875
+        1.291557999998986,
+        1.199066999999559,
+        1.2725810000010824
       ],
       "observedAfterCallHeapDelta": 4776480,
       "afterGcHeapDelta": 336
@@ -316,11 +316,11 @@
       "count": 100000,
       "width": 8,
       "engine": "sqlite/prepared",
-      "medianMs": 4.311911000000691,
+      "medianMs": 5.240082999998776,
       "samplesMs": [
-        4.208263000000443,
-        4.97606099999939,
-        4.311911000000691
+        4.594589999998789,
+        6.259242000000086,
+        5.240082999998776
       ],
       "observedAfterCallHeapDelta": 17680,
       "afterGcHeapDelta": 2496
@@ -330,27 +330,27 @@
       "count": 100000,
       "width": 8,
       "engine": "js/repeat",
-      "medianMs": 2292.197994000002,
+      "medianMs": 2320.274418000001,
       "samplesMs": [
-        2272.682023000001,
-        2305.3520070000013,
-        2292.197994000002
+        2320.274418000001,
+        2253.5081869999995,
+        2321.598493999998
       ],
-      "observedAfterCallHeapDelta": 494951768,
-      "afterGcHeapDelta": 133992
+      "observedAfterCallHeapDelta": 553229680,
+      "afterGcHeapDelta": 133208
     },
     {
       "kind": "scalar",
       "count": 100000,
       "width": 8,
       "engine": "wasm/repeat",
-      "medianMs": 2060.764213000002,
+      "medianMs": 1957.104720999996,
       "samplesMs": [
-        2071.7730730000003,
-        2060.764213000002,
-        2036.0165599999964
+        1996.8206539999992,
+        1950.8138519999993,
+        1957.104720999996
       ],
-      "observedAfterCallHeapDelta": 416216576,
+      "observedAfterCallHeapDelta": 412341520,
       "afterGcHeapDelta": 440
     },
     {
@@ -358,39 +358,39 @@
       "count": 100000,
       "width": 8,
       "engine": "js/cache",
-      "medianMs": 20.067182999999204,
+      "medianMs": 15.108459000002767,
       "samplesMs": [
-        31.113853000002564,
-        20.067182999999204,
-        15.940192999994906
+        23.528192999998282,
+        15.108459000002767,
+        13.550037000000884
       ],
-      "observedAfterCallHeapDelta": 64182072,
-      "afterGcHeapDelta": 88808
+      "observedAfterCallHeapDelta": 65181920,
+      "afterGcHeapDelta": 88424
     },
     {
       "kind": "scalar",
       "count": 100000,
       "width": 8,
       "engine": "wasm/cache",
-      "medianMs": 12.195851999997103,
+      "medianMs": 10.44948000000295,
       "samplesMs": [
-        12.195851999997103,
-        13.750827999996545,
-        11.08911999999691
+        10.44948000000295,
+        9.234415999999328,
+        10.630134000006365
       ],
       "observedAfterCallHeapDelta": 49722848,
-      "afterGcHeapDelta": -181816
+      "afterGcHeapDelta": -201648
     },
     {
       "kind": "row",
       "count": 5000,
       "width": 64,
       "engine": "sqlite/prepared",
-      "medianMs": 0.3588069999968866,
+      "medianMs": 0.3881720000063069,
       "samplesMs": [
-        0.45207700000173645,
-        0.3311690000045928,
-        0.3588069999968866
+        0.43045600000186823,
+        0.3881720000063069,
+        0.3343349999995553
       ],
       "observedAfterCallHeapDelta": 2096,
       "afterGcHeapDelta": 176
@@ -400,27 +400,27 @@
       "count": 5000,
       "width": 64,
       "engine": "js/repeat",
-      "medianMs": 696.290485999998,
+      "medianMs": 702.867084999998,
       "samplesMs": [
-        755.4748309999995,
-        695.3916499999978,
-        696.290485999998
+        719.7088460000014,
+        666.413244000003,
+        702.867084999998
       ],
-      "observedAfterCallHeapDelta": 74419904,
-      "afterGcHeapDelta": 135664
+      "observedAfterCallHeapDelta": 74452312,
+      "afterGcHeapDelta": 138328
     },
     {
       "kind": "row",
       "count": 5000,
       "width": 64,
       "engine": "wasm/repeat",
-      "medianMs": 585.2934200000018,
+      "medianMs": 607.1344580000004,
       "samplesMs": [
-        585.2934200000018,
-        581.2995899999951,
-        586.6793019999968
+        623.8565999999992,
+        607.1344580000004,
+        587.3010649999997
       ],
-      "observedAfterCallHeapDelta": 50408728,
+      "observedAfterCallHeapDelta": 50506488,
       "afterGcHeapDelta": -7336
     },
     {
@@ -428,39 +428,39 @@
       "count": 5000,
       "width": 64,
       "engine": "js/cache",
-      "medianMs": 28.434886999995797,
+      "medianMs": 28.99923800000397,
       "samplesMs": [
-        40.787514000003284,
-        26.610843999995268,
-        28.434886999995797
+        42.46999599999981,
+        26.347484999998414,
+        28.99923800000397
       ],
-      "observedAfterCallHeapDelta": 62912800,
-      "afterGcHeapDelta": 103632
+      "observedAfterCallHeapDelta": 62973768,
+      "afterGcHeapDelta": 134152
     },
     {
       "kind": "row",
       "count": 5000,
       "width": 64,
       "engine": "wasm/cache",
-      "medianMs": 10.262705000001006,
+      "medianMs": 11.05515700000251,
       "samplesMs": [
-        11.709319000001415,
-        10.262705000001006,
-        9.873843999994278
+        11.05515700000251,
+        11.126338999994914,
+        8.391488000001118
       ],
-      "observedAfterCallHeapDelta": 58277656,
-      "afterGcHeapDelta": 208
+      "observedAfterCallHeapDelta": 58285944,
+      "afterGcHeapDelta": -11736
     },
     {
       "kind": "row",
       "count": 100000,
       "width": 8,
       "engine": "sqlite/prepared",
-      "medianMs": 5.7480260000011185,
+      "medianMs": 4.6772149999960675,
       "samplesMs": [
-        5.844260999998369,
-        5.7480260000011185,
-        5.714097000003676
+        4.803823999995075,
+        4.5601129999995464,
+        4.6772149999960675
       ],
       "observedAfterCallHeapDelta": 1664,
       "afterGcHeapDelta": 176
@@ -470,67 +470,67 @@
       "count": 100000,
       "width": 8,
       "engine": "js/repeat",
-      "medianMs": 3126.071760000006,
+      "medianMs": 3653.9469440000103,
       "samplesMs": [
-        3126.071760000006,
-        3136.9024260000006,
-        3074.9238879999903
+        4839.443501000002,
+        3653.9469440000103,
+        3131.256122999999
       ],
-      "observedAfterCallHeapDelta": 440009376,
-      "afterGcHeapDelta": -941544
+      "observedAfterCallHeapDelta": 440764912,
+      "afterGcHeapDelta": -940768
     },
     {
       "kind": "row",
       "count": 100000,
       "width": 8,
       "engine": "wasm/repeat",
-      "medianMs": 2478.0228879999922,
+      "medianMs": 2653.963088999997,
       "samplesMs": [
-        2675.9955060000066,
-        2478.0228879999922,
-        2356.959066999989
+        2653.963088999997,
+        2645.5127280000015,
+        2673.006819999995
       ],
-      "observedAfterCallHeapDelta": 412861112,
-      "afterGcHeapDelta": -424824
+      "observedAfterCallHeapDelta": 358712928,
+      "afterGcHeapDelta": -659616
     },
     {
       "kind": "row",
       "count": 100000,
       "width": 8,
       "engine": "js/cache",
-      "medianMs": 473.9915000000037,
+      "medianMs": 443.09528700000374,
       "samplesMs": [
-        473.9915000000037,
-        528.3306440000015,
-        462.035904999997
+        443.09528700000374,
+        412.83213599999726,
+        512.0325650000013
       ],
-      "observedAfterCallHeapDelta": 36520808,
-      "afterGcHeapDelta": 92904
+      "observedAfterCallHeapDelta": 36524256,
+      "afterGcHeapDelta": 99360
     },
     {
       "kind": "row",
       "count": 100000,
       "width": 8,
       "engine": "wasm/cache",
-      "medianMs": 153.79519699999946,
+      "medianMs": 144.39559099999315,
       "samplesMs": [
-        153.52419200001168,
-        158.34040300000925,
-        153.79519699999946
+        144.39559099999315,
+        143.0958329999994,
+        145.6249220000027
       ],
       "observedAfterCallHeapDelta": 46618312,
-      "afterGcHeapDelta": -211064
+      "afterGcHeapDelta": -211552
     },
     {
       "kind": "compound",
       "count": 5000,
       "width": 64,
       "engine": "sqlite/prepared",
-      "medianMs": 0.28060199999890756,
+      "medianMs": 0.2775910000054864,
       "samplesMs": [
-        0.37175500000012107,
-        0.28060199999890756,
-        0.2645790000096895
+        0.40973299999313895,
+        0.22878700000001118,
+        0.2775910000054864
       ],
       "observedAfterCallHeapDelta": 2096,
       "afterGcHeapDelta": 176
@@ -540,67 +540,67 @@
       "count": 5000,
       "width": 64,
       "engine": "js/repeat",
-      "medianMs": 1364.7425669999939,
+      "medianMs": 1381.4333049999987,
       "samplesMs": [
-        1485.485646000001,
-        1364.7425669999939,
-        1319.1525479999982
+        1431.9339009999967,
+        1381.4333049999987,
+        1340.0427070000005
       ],
-      "observedAfterCallHeapDelta": 80586200,
-      "afterGcHeapDelta": 156896
+      "observedAfterCallHeapDelta": 82002760,
+      "afterGcHeapDelta": 146776
     },
     {
       "kind": "compound",
       "count": 5000,
       "width": 64,
       "engine": "wasm/repeat",
-      "medianMs": 1150.4373770000093,
+      "medianMs": 1125.260374999998,
       "samplesMs": [
-        1228.2003740000073,
-        1136.1708539999963,
-        1150.4373770000093
+        1125.2468139999983,
+        1125.260374999998,
+        1153.9335400000127
       ],
-      "observedAfterCallHeapDelta": 73906944,
+      "observedAfterCallHeapDelta": 73826320,
+      "afterGcHeapDelta": 176
+    },
+    {
+      "kind": "compound",
+      "count": 5000,
+      "width": 64,
+      "engine": "js/cache",
+      "medianMs": 5.539957000000868,
+      "samplesMs": [
+        7.819784000006621,
+        4.907348000007914,
+        5.539957000000868
+      ],
+      "observedAfterCallHeapDelta": 9500336,
+      "afterGcHeapDelta": 132256
+    },
+    {
+      "kind": "compound",
+      "count": 5000,
+      "width": 64,
+      "engine": "wasm/cache",
+      "medianMs": 1.8689909999957308,
+      "samplesMs": [
+        1.8689909999957308,
+        1.626765000008163,
+        2.0266650000121444
+      ],
+      "observedAfterCallHeapDelta": 5866408,
       "afterGcHeapDelta": 208
     },
     {
       "kind": "compound",
-      "count": 5000,
-      "width": 64,
-      "engine": "js/cache",
-      "medianMs": 6.210747999997693,
-      "samplesMs": [
-        7.512518000003183,
-        4.308191000003717,
-        6.210747999997693
-      ],
-      "observedAfterCallHeapDelta": 9500832,
-      "afterGcHeapDelta": 131840
-    },
-    {
-      "kind": "compound",
-      "count": 5000,
-      "width": 64,
-      "engine": "wasm/cache",
-      "medianMs": 1.663336999990861,
-      "samplesMs": [
-        1.663336999990861,
-        1.6926740000053542,
-        1.570714000001317
-      ],
-      "observedAfterCallHeapDelta": 5866592,
-      "afterGcHeapDelta": -2264
-    },
-    {
-      "kind": "compound",
       "count": 100000,
       "width": 8,
       "engine": "sqlite/prepared",
-      "medianMs": 4.929705000002286,
+      "medianMs": 4.645294000001741,
       "samplesMs": [
-        4.929705000002286,
-        5.8492629999964265,
-        4.593342000007397
+        4.435104999996838,
+        5.128489000009722,
+        4.645294000001741
       ],
       "observedAfterCallHeapDelta": 2096,
       "afterGcHeapDelta": 176
@@ -610,67 +610,67 @@
       "count": 100000,
       "width": 8,
       "engine": "js/repeat",
-      "medianMs": 3985.7363700000133,
+      "medianMs": 3935.2216520000075,
       "samplesMs": [
-        4159.392070000002,
-        3985.7363700000133,
-        3913.976947999996
+        4055.521034999998,
+        3892.947131000008,
+        3935.2216520000075
       ],
-      "observedAfterCallHeapDelta": 503545920,
-      "afterGcHeapDelta": -316536
+      "observedAfterCallHeapDelta": 461704248,
+      "afterGcHeapDelta": -76960
     },
     {
       "kind": "compound",
       "count": 100000,
       "width": 8,
       "engine": "wasm/repeat",
-      "medianMs": 3200.914056999987,
+      "medianMs": 3265.251244999992,
       "samplesMs": [
-        3192.8773440000077,
-        3273.9937849999988,
-        3200.914056999987
+        3325.164553999988,
+        3243.899980999995,
+        3265.251244999992
       ],
-      "observedAfterCallHeapDelta": 418802872,
-      "afterGcHeapDelta": -618016
+      "observedAfterCallHeapDelta": 415288744,
+      "afterGcHeapDelta": -638952
     },
     {
       "kind": "compound",
       "count": 100000,
       "width": 8,
       "engine": "js/cache",
-      "medianMs": 16.47252800001297,
+      "medianMs": 14.439100999996299,
       "samplesMs": [
-        28.63237099998514,
-        16.47252800001297,
-        14.962931999994908
+        25.498657999996794,
+        14.439100999996299,
+        13.321503999992274
       ],
-      "observedAfterCallHeapDelta": 66435928,
-      "afterGcHeapDelta": 91184
+      "observedAfterCallHeapDelta": 66625112,
+      "afterGcHeapDelta": 88480
     },
     {
       "kind": "compound",
       "count": 100000,
       "width": 8,
       "engine": "wasm/cache",
-      "medianMs": 10.566155999986222,
+      "medianMs": 9.21725400001742,
       "samplesMs": [
-        14.288395999989007,
-        10.173775000002934,
-        10.566155999986222
+        9.699603000015486,
+        8.809642000007443,
+        9.21725400001742
       ],
       "observedAfterCallHeapDelta": 49807192,
-      "afterGcHeapDelta": -183040
+      "afterGcHeapDelta": -196528
     },
     {
       "kind": "update",
       "count": 5000,
       "width": 64,
       "engine": "sqlite/prepared",
-      "medianMs": 0.574017000006279,
+      "medianMs": 0.511966999998549,
       "samplesMs": [
-        0.6109489999944344,
-        0.5009290000016335,
-        0.574017000006279
+        0.6430269999837037,
+        0.5041949999867938,
+        0.511966999998549
       ],
       "observedAfterCallHeapDelta": 1952,
       "afterGcHeapDelta": 176
@@ -680,55 +680,55 @@
       "count": 5000,
       "width": 64,
       "engine": "js/repeat",
-      "medianMs": 40.02061999999569,
+      "medianMs": 39.47482500001206,
       "samplesMs": [
-        61.659565999987535,
-        40.02061999999569,
-        36.0367499999993
+        60.70744100000593,
+        39.47482500001206,
+        35.033643000002485
       ],
-      "observedAfterCallHeapDelta": 52666184,
-      "afterGcHeapDelta": 47640
+      "observedAfterCallHeapDelta": 52928680,
+      "afterGcHeapDelta": 49888
     },
     {
       "kind": "update",
       "count": 5000,
       "width": 64,
       "engine": "wasm/repeat",
-      "medianMs": 29.851591999991797,
+      "medianMs": 28.03986999997869,
       "samplesMs": [
-        30.298641000001226,
-        29.851591999991797,
-        29.023658999998588
+        28.03986999997869,
+        28.061668000009377,
+        27.573168000002624
       ],
-      "observedAfterCallHeapDelta": 20278416,
-      "afterGcHeapDelta": 240
+      "observedAfterCallHeapDelta": 20284032,
+      "afterGcHeapDelta": 208
     },
     {
       "kind": "update",
       "count": 5000,
       "width": 64,
       "engine": "js/cache",
-      "medianMs": 13.004439000011189,
+      "medianMs": 12.213936999993166,
       "samplesMs": [
-        23.958454000006896,
-        13.004439000011189,
-        10.652312999998685
+        23.343537999986438,
+        12.213936999993166,
+        9.849119999998948
       ],
-      "observedAfterCallHeapDelta": 64265760,
-      "afterGcHeapDelta": 49656
+      "observedAfterCallHeapDelta": 64381544,
+      "afterGcHeapDelta": 48608
     },
     {
       "kind": "update",
       "count": 5000,
       "width": 64,
       "engine": "wasm/cache",
-      "medianMs": 5.63578700000653,
+      "medianMs": 5.560055999987526,
       "samplesMs": [
-        6.086645000003045,
-        5.63578700000653,
-        5.059673000010662
+        6.049322000006214,
+        5.560055999987526,
+        5.164646000019275
       ],
-      "observedAfterCallHeapDelta": 42357624,
+      "observedAfterCallHeapDelta": 42357976,
       "afterGcHeapDelta": 240
     },
     {
@@ -736,11 +736,11 @@
       "count": 100000,
       "width": 8,
       "engine": "sqlite/prepared",
-      "medianMs": 4.9172530000214465,
+      "medianMs": 5.09541700000409,
       "samplesMs": [
-        4.96712899999693,
-        4.9172530000214465,
-        4.635861999995541
+        5.344929999992019,
+        5.01475400000345,
+        5.09541700000409
       ],
       "observedAfterCallHeapDelta": 2112,
       "afterGcHeapDelta": 336
@@ -750,55 +750,55 @@
       "count": 100000,
       "width": 8,
       "engine": "js/repeat",
-      "medianMs": 538.7706490000128,
+      "medianMs": 526.6938139999984,
       "samplesMs": [
-        592.8007309999957,
-        538.7706490000128,
-        536.4172929999768
+        566.6931549999863,
+        526.6938139999984,
+        512.2525869999954
       ],
-      "observedAfterCallHeapDelta": 29586824,
-      "afterGcHeapDelta": 137160
+      "observedAfterCallHeapDelta": 51389904,
+      "afterGcHeapDelta": 132816
     },
     {
       "kind": "update",
       "count": 100000,
       "width": 8,
       "engine": "wasm/repeat",
-      "medianMs": 463.50059700000565,
+      "medianMs": 421.3824129999848,
       "samplesMs": [
-        436.6157490000187,
-        472.9675180000195,
-        463.50059700000565
+        417.1914370000013,
+        421.3824129999848,
+        431.37844299999415
       ],
-      "observedAfterCallHeapDelta": 64570448,
-      "afterGcHeapDelta": -312
+      "observedAfterCallHeapDelta": 64599464,
+      "afterGcHeapDelta": -2784
     },
     {
       "kind": "update",
       "count": 100000,
       "width": 8,
       "engine": "js/cache",
-      "medianMs": 117.50013400000171,
+      "medianMs": 123.883657999977,
       "samplesMs": [
-        149.76597099998617,
-        117.50013400000171,
-        115.23126299999421
+        129.1244590000133,
+        106.14876899999217,
+        123.883657999977
       ],
-      "observedAfterCallHeapDelta": 54398592,
-      "afterGcHeapDelta": 151568
+      "observedAfterCallHeapDelta": 70750920,
+      "afterGcHeapDelta": 98136
     },
     {
       "kind": "update",
       "count": 100000,
       "width": 8,
       "engine": "wasm/cache",
-      "medianMs": 90.82434400002239,
+      "medianMs": 82.03859000001103,
       "samplesMs": [
-        93.61109699998633,
-        90.82434400002239,
-        82.90545099999872
+        86.89080100000137,
+        80.0790219999908,
+        82.03859000001103
       ],
-      "observedAfterCallHeapDelta": 53520608,
+      "observedAfterCallHeapDelta": 53525480,
       "afterGcHeapDelta": -96
     }
   ],
@@ -808,291 +808,291 @@
       "count": 5000,
       "enabled": false,
       "target": "js",
-      "bytes": 398900,
-      "brotli": 77598
+      "bytes": 400236,
+      "brotli": 77740
     },
     {
       "kind": "scalar",
       "count": 5000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 360289,
-      "brotli": 114848
+      "bytes": 362802,
+      "brotli": 115397
     },
     {
       "kind": "scalar",
       "count": 5000,
       "enabled": true,
       "target": "js",
-      "bytes": 412767,
-      "brotli": 79527
+      "bytes": 414149,
+      "brotli": 79793
     },
     {
       "kind": "scalar",
       "count": 5000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 374343,
-      "brotli": 118317
+      "bytes": 376781,
+      "brotli": 119249
     },
     {
       "kind": "scalar",
       "count": 100000,
       "enabled": false,
       "target": "js",
-      "bytes": 398900,
-      "brotli": 77598
+      "bytes": 400236,
+      "brotli": 77740
     },
     {
       "kind": "scalar",
       "count": 100000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 360289,
-      "brotli": 114848
+      "bytes": 362802,
+      "brotli": 115397
     },
     {
       "kind": "scalar",
       "count": 100000,
       "enabled": true,
       "target": "js",
-      "bytes": 412767,
-      "brotli": 79527
+      "bytes": 414149,
+      "brotli": 79793
     },
     {
       "kind": "scalar",
       "count": 100000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 374343,
-      "brotli": 118317
+      "bytes": 376781,
+      "brotli": 119249
     },
     {
       "kind": "row",
       "count": 5000,
       "enabled": false,
       "target": "js",
-      "bytes": 407751,
-      "brotli": 79091
+      "bytes": 409087,
+      "brotli": 79347
     },
     {
       "kind": "row",
       "count": 5000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 369300,
-      "brotli": 117783
+      "bytes": 370307,
+      "brotli": 117771
     },
     {
       "kind": "row",
       "count": 5000,
       "enabled": true,
       "target": "js",
-      "bytes": 422864,
-      "brotli": 81279
+      "bytes": 424246,
+      "brotli": 81636
     },
     {
       "kind": "row",
       "count": 5000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 383419,
-      "brotli": 121360
+      "bytes": 385855,
+      "brotli": 122101
     },
     {
       "kind": "row",
       "count": 100000,
       "enabled": false,
       "target": "js",
-      "bytes": 407751,
-      "brotli": 79091
+      "bytes": 409087,
+      "brotli": 79347
     },
     {
       "kind": "row",
       "count": 100000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 369300,
-      "brotli": 117783
+      "bytes": 370307,
+      "brotli": 117771
     },
     {
       "kind": "row",
       "count": 100000,
       "enabled": true,
       "target": "js",
-      "bytes": 422864,
-      "brotli": 81279
+      "bytes": 424246,
+      "brotli": 81636
     },
     {
       "kind": "row",
       "count": 100000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 383419,
-      "brotli": 121360
+      "bytes": 385855,
+      "brotli": 122101
     },
     {
       "kind": "compound",
       "count": 5000,
       "enabled": false,
       "target": "js",
-      "bytes": 408485,
-      "brotli": 79320
+      "bytes": 409974,
+      "brotli": 79455
     },
     {
       "kind": "compound",
       "count": 5000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 372332,
-      "brotli": 117981
+      "bytes": 374385,
+      "brotli": 118791
     },
     {
       "kind": "compound",
       "count": 5000,
       "enabled": true,
       "target": "js",
-      "bytes": 422352,
-      "brotli": 81513
+      "bytes": 423886,
+      "brotli": 81662
     },
     {
       "kind": "compound",
       "count": 5000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 386042,
-      "brotli": 121609
+      "bytes": 388156,
+      "brotli": 122303
     },
     {
       "kind": "compound",
       "count": 100000,
       "enabled": false,
       "target": "js",
-      "bytes": 408485,
-      "brotli": 79320
+      "bytes": 409974,
+      "brotli": 79455
     },
     {
       "kind": "compound",
       "count": 100000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 372332,
-      "brotli": 117981
+      "bytes": 374385,
+      "brotli": 118791
     },
     {
       "kind": "compound",
       "count": 100000,
       "enabled": true,
       "target": "js",
-      "bytes": 422352,
-      "brotli": 81513
+      "bytes": 423886,
+      "brotli": 81662
     },
     {
       "kind": "compound",
       "count": 100000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 386042,
-      "brotli": 121609
+      "bytes": 388156,
+      "brotli": 122303
     },
     {
       "kind": "update",
       "count": 5000,
       "enabled": false,
       "target": "js",
-      "bytes": 393095,
-      "brotli": 77105
+      "bytes": 394430,
+      "brotli": 77326
     },
     {
       "kind": "update",
       "count": 5000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 357315,
-      "brotli": 114021
+      "bytes": 359685,
+      "brotli": 114756
     },
     {
       "kind": "update",
       "count": 5000,
       "enabled": true,
       "target": "js",
-      "bytes": 405144,
-      "brotli": 78853
+      "bytes": 406526,
+      "brotli": 79043
     },
     {
       "kind": "update",
       "count": 5000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 368269,
-      "brotli": 116922
+      "bytes": 370845,
+      "brotli": 117685
     },
     {
       "kind": "update",
       "count": 100000,
       "enabled": false,
       "target": "js",
-      "bytes": 393095,
-      "brotli": 77105
+      "bytes": 394430,
+      "brotli": 77326
     },
     {
       "kind": "update",
       "count": 100000,
       "enabled": false,
       "target": "wasm",
-      "bytes": 357315,
-      "brotli": 114021
+      "bytes": 359685,
+      "brotli": 114756
     },
     {
       "kind": "update",
       "count": 100000,
       "enabled": true,
       "target": "js",
-      "bytes": 405144,
-      "brotli": 78853
+      "bytes": 406526,
+      "brotli": 79043
     },
     {
       "kind": "update",
       "count": 100000,
       "enabled": true,
       "target": "wasm",
-      "bytes": 368269,
-      "brotli": 116922
+      "bytes": 370845,
+      "brotli": 117685
     }
   ],
   "artifacts": {
-    "/home/user/sqlike/generated/in-select-bench/scalar-5000-false/runtime.js": "eee28752652d6d2b91e7c1b7f6c95c8c0f0e307e73b0ff6be02ef8bb136e8cac",
-    "/home/user/sqlike/generated/in-select-bench/scalar-5000-false/runtime.wasm": "e2170f6d62396c312e610f22b60d54b67cd6eda767b5dd237777f65d966cb6e9",
-    "/home/user/sqlike/generated/in-select-bench/scalar-5000-true/runtime.js": "1d5d8d69fb621708bd6b7cdd76ebc29b02a178076000c2bedde1d80e0591f8b0",
-    "/home/user/sqlike/generated/in-select-bench/scalar-5000-true/runtime.wasm": "1046df4e8592d231617037b5aac254a50bb6d791d24b9d59cb4094abc8401e12",
-    "/home/user/sqlike/generated/in-select-bench/scalar-100000-false/runtime.js": "eee28752652d6d2b91e7c1b7f6c95c8c0f0e307e73b0ff6be02ef8bb136e8cac",
-    "/home/user/sqlike/generated/in-select-bench/scalar-100000-false/runtime.wasm": "e2170f6d62396c312e610f22b60d54b67cd6eda767b5dd237777f65d966cb6e9",
-    "/home/user/sqlike/generated/in-select-bench/scalar-100000-true/runtime.js": "1d5d8d69fb621708bd6b7cdd76ebc29b02a178076000c2bedde1d80e0591f8b0",
-    "/home/user/sqlike/generated/in-select-bench/scalar-100000-true/runtime.wasm": "1046df4e8592d231617037b5aac254a50bb6d791d24b9d59cb4094abc8401e12",
-    "/home/user/sqlike/generated/in-select-bench/row-5000-false/runtime.js": "a630abf0ef71946f3f353f3ad9752e8a8145baeeda8fef73abf5f97e4eb234c4",
-    "/home/user/sqlike/generated/in-select-bench/row-5000-false/runtime.wasm": "e727c6e69d082e939ad78ebe8133dab28952d27db55c73457000d1932836c7f3",
-    "/home/user/sqlike/generated/in-select-bench/row-5000-true/runtime.js": "b42da7c93870a5dd010135c1fb7967ef1dcfe463bfc1e45752820389121403b3",
-    "/home/user/sqlike/generated/in-select-bench/row-5000-true/runtime.wasm": "cbdbd15c7dcfd947e9d8dc76f15b63628131e29e574871d68602138d32bf1008",
-    "/home/user/sqlike/generated/in-select-bench/row-100000-false/runtime.js": "a630abf0ef71946f3f353f3ad9752e8a8145baeeda8fef73abf5f97e4eb234c4",
-    "/home/user/sqlike/generated/in-select-bench/row-100000-false/runtime.wasm": "e727c6e69d082e939ad78ebe8133dab28952d27db55c73457000d1932836c7f3",
-    "/home/user/sqlike/generated/in-select-bench/row-100000-true/runtime.js": "b42da7c93870a5dd010135c1fb7967ef1dcfe463bfc1e45752820389121403b3",
-    "/home/user/sqlike/generated/in-select-bench/row-100000-true/runtime.wasm": "cbdbd15c7dcfd947e9d8dc76f15b63628131e29e574871d68602138d32bf1008",
-    "/home/user/sqlike/generated/in-select-bench/compound-5000-false/runtime.js": "2987fb6fa9c3d192132dd0defb019992f103c90003b5ea3602347240b94c5c38",
-    "/home/user/sqlike/generated/in-select-bench/compound-5000-false/runtime.wasm": "9d254cc688a1eac59582659e335c1fbbe8ef261ccfd0c4cd9947568d6e1c1360",
-    "/home/user/sqlike/generated/in-select-bench/compound-5000-true/runtime.js": "7dfecd525de5d285d3d46ac64d29a3452b86ae07a6821592012ab786738d47c2",
-    "/home/user/sqlike/generated/in-select-bench/compound-5000-true/runtime.wasm": "d0a54c0bdf9d809ce9d5e9c7c1e1a00d0a2bc3f9ea2765502521a005d074af74",
-    "/home/user/sqlike/generated/in-select-bench/compound-100000-false/runtime.js": "2987fb6fa9c3d192132dd0defb019992f103c90003b5ea3602347240b94c5c38",
-    "/home/user/sqlike/generated/in-select-bench/compound-100000-false/runtime.wasm": "9d254cc688a1eac59582659e335c1fbbe8ef261ccfd0c4cd9947568d6e1c1360",
-    "/home/user/sqlike/generated/in-select-bench/compound-100000-true/runtime.js": "7dfecd525de5d285d3d46ac64d29a3452b86ae07a6821592012ab786738d47c2",
-    "/home/user/sqlike/generated/in-select-bench/compound-100000-true/runtime.wasm": "d0a54c0bdf9d809ce9d5e9c7c1e1a00d0a2bc3f9ea2765502521a005d074af74",
-    "/home/user/sqlike/generated/in-select-bench/update-5000-false/runtime.js": "b19b77afef54642cb99e30717d7068a731cfb535b19854de4bb1684b7a6e1c19",
-    "/home/user/sqlike/generated/in-select-bench/update-5000-false/runtime.wasm": "d9df6cd733e26803c9bfdf8a378a06da5b6edc2ff5816c1be57939446bc39c27",
-    "/home/user/sqlike/generated/in-select-bench/update-5000-true/runtime.js": "f0e2e2e5053eb19f4e21883f646eed83237da61d1b2d61de1cb24ccdf30acb5f",
-    "/home/user/sqlike/generated/in-select-bench/update-5000-true/runtime.wasm": "066547cd20e11e51622557a0c8a46c097d909bca7523f4802026bd5491ffed2d",
-    "/home/user/sqlike/generated/in-select-bench/update-100000-false/runtime.js": "b19b77afef54642cb99e30717d7068a731cfb535b19854de4bb1684b7a6e1c19",
-    "/home/user/sqlike/generated/in-select-bench/update-100000-false/runtime.wasm": "d9df6cd733e26803c9bfdf8a378a06da5b6edc2ff5816c1be57939446bc39c27",
-    "/home/user/sqlike/generated/in-select-bench/update-100000-true/runtime.js": "f0e2e2e5053eb19f4e21883f646eed83237da61d1b2d61de1cb24ccdf30acb5f",
-    "/home/user/sqlike/generated/in-select-bench/update-100000-true/runtime.wasm": "066547cd20e11e51622557a0c8a46c097d909bca7523f4802026bd5491ffed2d"
+    "/home/user/sqlike/generated/in-select-bench/scalar-5000-false/runtime.js": "d43056ca66148db8a6eed3dd450565e92e4f59371ea57e061b0929aed3aa3528",
+    "/home/user/sqlike/generated/in-select-bench/scalar-5000-false/runtime.wasm": "a996b00e60af6268d2ad7fc26473dfe504a85508eb2f8dba1e0895e762bbb4e4",
+    "/home/user/sqlike/generated/in-select-bench/scalar-5000-true/runtime.js": "56fc628d531a0e5b0b1da229cf0221bc59c89aaceb6939ca356df3a94b869c90",
+    "/home/user/sqlike/generated/in-select-bench/scalar-5000-true/runtime.wasm": "dd059e89a4ccb27608c539a3dd603f143e1c77349fed2ad1ea511d20b7c4f988",
+    "/home/user/sqlike/generated/in-select-bench/scalar-100000-false/runtime.js": "d43056ca66148db8a6eed3dd450565e92e4f59371ea57e061b0929aed3aa3528",
+    "/home/user/sqlike/generated/in-select-bench/scalar-100000-false/runtime.wasm": "a996b00e60af6268d2ad7fc26473dfe504a85508eb2f8dba1e0895e762bbb4e4",
+    "/home/user/sqlike/generated/in-select-bench/scalar-100000-true/runtime.js": "56fc628d531a0e5b0b1da229cf0221bc59c89aaceb6939ca356df3a94b869c90",
+    "/home/user/sqlike/generated/in-select-bench/scalar-100000-true/runtime.wasm": "dd059e89a4ccb27608c539a3dd603f143e1c77349fed2ad1ea511d20b7c4f988",
+    "/home/user/sqlike/generated/in-select-bench/row-5000-false/runtime.js": "2661382347309e04a95747d1bc813d9823e3d59a364477208fe8e1b5764fd800",
+    "/home/user/sqlike/generated/in-select-bench/row-5000-false/runtime.wasm": "a2ff327435d886c3ff10ba550dc56098c1af0787ba7eb38a6c6a21971480447b",
+    "/home/user/sqlike/generated/in-select-bench/row-5000-true/runtime.js": "6aec1531fc990a2afdfd2b8fb25d0dc11aa33558676f9dbffa749cb0274cc645",
+    "/home/user/sqlike/generated/in-select-bench/row-5000-true/runtime.wasm": "7272d799290a2b7cc53961f4c2152288d3c6db51e036f029d9ae5803324e931f",
+    "/home/user/sqlike/generated/in-select-bench/row-100000-false/runtime.js": "2661382347309e04a95747d1bc813d9823e3d59a364477208fe8e1b5764fd800",
+    "/home/user/sqlike/generated/in-select-bench/row-100000-false/runtime.wasm": "a2ff327435d886c3ff10ba550dc56098c1af0787ba7eb38a6c6a21971480447b",
+    "/home/user/sqlike/generated/in-select-bench/row-100000-true/runtime.js": "6aec1531fc990a2afdfd2b8fb25d0dc11aa33558676f9dbffa749cb0274cc645",
+    "/home/user/sqlike/generated/in-select-bench/row-100000-true/runtime.wasm": "7272d799290a2b7cc53961f4c2152288d3c6db51e036f029d9ae5803324e931f",
+    "/home/user/sqlike/generated/in-select-bench/compound-5000-false/runtime.js": "6dcce0a2f03a1040fcba0bd32f05c5ec0e28ada9a57e19f3cfd4cd1fea43eedb",
+    "/home/user/sqlike/generated/in-select-bench/compound-5000-false/runtime.wasm": "f24336ba9329ab3eb606e36cdb0c38bbb9d76c227be71c74342ee7cb2c0d034b",
+    "/home/user/sqlike/generated/in-select-bench/compound-5000-true/runtime.js": "e82549bfe5dcbf39036e3dcbe4e135b08e73f7a2c74bdd8ffc2d160987875910",
+    "/home/user/sqlike/generated/in-select-bench/compound-5000-true/runtime.wasm": "25d62f3e01bfdb36edb6fc35f90e8ae1730960192ad69ae9b03a13218ec3be40",
+    "/home/user/sqlike/generated/in-select-bench/compound-100000-false/runtime.js": "6dcce0a2f03a1040fcba0bd32f05c5ec0e28ada9a57e19f3cfd4cd1fea43eedb",
+    "/home/user/sqlike/generated/in-select-bench/compound-100000-false/runtime.wasm": "f24336ba9329ab3eb606e36cdb0c38bbb9d76c227be71c74342ee7cb2c0d034b",
+    "/home/user/sqlike/generated/in-select-bench/compound-100000-true/runtime.js": "e82549bfe5dcbf39036e3dcbe4e135b08e73f7a2c74bdd8ffc2d160987875910",
+    "/home/user/sqlike/generated/in-select-bench/compound-100000-true/runtime.wasm": "25d62f3e01bfdb36edb6fc35f90e8ae1730960192ad69ae9b03a13218ec3be40",
+    "/home/user/sqlike/generated/in-select-bench/update-5000-false/runtime.js": "dc3c787798c124e0d9b0140f99466952a5f79f5535a97573ac4fdb5fa31676d6",
+    "/home/user/sqlike/generated/in-select-bench/update-5000-false/runtime.wasm": "7e430ee6cb6e6fce11b7d96b0e6f7ba57ce44ac25cac87108ef23542d443c0c6",
+    "/home/user/sqlike/generated/in-select-bench/update-5000-true/runtime.js": "a66f05889ef42bf5c066a60cd09429b8213f9818ad8f552c0580281b0333e30b",
+    "/home/user/sqlike/generated/in-select-bench/update-5000-true/runtime.wasm": "0b48d2fedd0d3cc043289edb988e2f1a795f46f78eed43ba2ff15af1f7d3b63a",
+    "/home/user/sqlike/generated/in-select-bench/update-100000-false/runtime.js": "dc3c787798c124e0d9b0140f99466952a5f79f5535a97573ac4fdb5fa31676d6",
+    "/home/user/sqlike/generated/in-select-bench/update-100000-false/runtime.wasm": "7e430ee6cb6e6fce11b7d96b0e6f7ba57ce44ac25cac87108ef23542d443c0c6",
+    "/home/user/sqlike/generated/in-select-bench/update-100000-true/runtime.js": "a66f05889ef42bf5c066a60cd09429b8213f9818ad8f552c0580281b0333e30b",
+    "/home/user/sqlike/generated/in-select-bench/update-100000-true/runtime.wasm": "0b48d2fedd0d3cc043289edb988e2f1a795f46f78eed43ba2ff15af1f7d3b63a"
   },
   "sources": {
     "examples/aot/moon.mod": "65a064581e9b631b914868af3d5eb0f11a1af96180ebda387e22db2b4404693f",
@@ -1115,7 +1115,7 @@
     "packages/litestream/src/safety_test.mbt": "6f3f4eeba64ca1fb089c70d6f6a0f1c601197cc1bfd188700c42dba07967f97f",
     "packages/litestream/src/sql.mbt": "af1388fbf3ffa5629d87ccdfff2b452a270dbfd882fb489444bd1ee9a7896680",
     "packages/sqlike/moon.mod": "8a3bf7910534d9a8cb5a34ad63bfeb9e57c67154000450a32d84e7f17d6eb36d",
-    "packages/sqlike/src/aot/engine.mbt": "db89cb430ac65f9ecbdfb6b56aec878846d9d4cc1772f061040272dbb91118d5",
+    "packages/sqlike/src/aot/engine.mbt": "dfdab4b1f3d0ca4a98b2ae054b814669d4fa9df289011a8df14a81e3bf82bf91",
     "packages/sqlike/src/aot/moon.pkg": "9af885a9dd8506937ac348abebc25bc6e7e4c1f5ee9ac9bcda805c570c9c43f2",
     "packages/sqlike/src/compiler/compiler.mbt": "48d22ce34a131af4f2f03bfd1f423fc29a0bcde5e33f4ad0a8f243c20c4b53f3",
     "packages/sqlike/src/compiler/moon.pkg": "ecedfe51fbedec902749805da4eaf27b3f84caf34d12601a7c4873f688449b21",
@@ -1123,7 +1123,7 @@
     "packages/sqlike/src/defined-sqlite/moon.pkg": "5ff9c6d296335f429aed02079b56f04c032eca6267d0a227195f2dd6fb998548",
     "packages/sqlike/src/defined/defined.mbt": "dc2ae767873840a6082553406039ba74a50caed4bb1c5aa135b98436a919eb2f",
     "packages/sqlike/src/defined/moon.pkg": "bf0f2f6bd9928e74ca0f437c8769c84a81269b0acab95d36d258cd7319dabd23",
-    "packages/sqlike/src/engine.mbt": "902c6e3a9a119735e3e789c9a81bd0d23bbc3b105246f3180ea677eefaa63a9b",
+    "packages/sqlike/src/engine.mbt": "2b011c5c53e4e3f643e048611b90a8bd4ea16b1bbf844c4af080b6944f17f8b5",
     "packages/sqlike/src/experimental-aot-typed/aot.mbt": "18d571f56a100645400a3613fe8d4629f5eb271e13533d9d05736a6e4021be5b",
     "packages/sqlike/src/experimental-aot-typed/moon.pkg": "fdc9495f1f4f01316fcdf2b044bedd8f8f3a7f3b047d5114f2d4e3a5be9bf8a9",
     "packages/sqlike/src/experimental-typed/moon.pkg": "bd81be00351ab4af79a9ac8ce7565104d87e54aada87dcba02583492238ae936",
@@ -1167,7 +1167,7 @@
     "packages/sqlike/src/full/datetime.mbt": "bf7c6b6983cfc2fe0e17dc74c26de270c5414203d982a5bec53f2ebf33459d59",
     "packages/sqlike/src/full/delete_cache_wbtest.mbt": "e83f1556868e9eef124d00cfa528f60c5a4fd58a74c2fe2f582ec17b2efe304a",
     "packages/sqlike/src/full/evaluate.mbt": "686d00867f85bb1d46788a025d116179aea866472aa0db37d689dc7f75d642b6",
-    "packages/sqlike/src/full/execute.mbt": "88e0cfeed21b10bd5e2af54b030e3cc3dac0e855fa01bd88615ca81f24856d36",
+    "packages/sqlike/src/full/execute.mbt": "3f3cdc96254d572c3731b27c1d1ec065d47610af8d86dda753a9f8532e581b78",
     "packages/sqlike/src/full/experimental_rows.mbt": "248afbc52749bbfde91ad8a59e06e5fb0f2019cb8449ac8070a11aafcc0167fc",
     "packages/sqlike/src/full/feature_config.mbt": "f9c27f8130dbe8ad2508fcb40f002952410c0d56b9640a579d072796c453b680",
     "packages/sqlike/src/full/feature_validation.mbt": "19557512a4229fe2396d5d4570beb667d96a5dd2d3288c414b580e3ce984f2c0",
@@ -1182,7 +1182,7 @@
     "packages/sqlike/src/full/image.mbt": "8111b88c906dab137fa4123c71ac0d619801a38d0e8ad51b3824aa857fa3f7e4",
     "packages/sqlike/src/full/in_list_lookup.mbt": "0da359ec2415c553f8910bdee991b9f8ba5296c61ebed7e1c7ef47ac3d2340cd",
     "packages/sqlike/src/full/in_lookup_wbtest.mbt": "553837b084b27ae6266f9ad7045f8b7c7e1749281329f281c0b16724b802632c",
-    "packages/sqlike/src/full/in_select_lookup.mbt": "c0e0ebbf7f26d3db6648221978aa788a8cb4a16ecdfcf853dc5809fd5d5e5150",
+    "packages/sqlike/src/full/in_select_lookup.mbt": "6c8873e497b08e4b78739febbc3ddfae43240b8a4734dd746da4dfe1d0aebac5",
     "packages/sqlike/src/full/in_select_wbtest.mbt": "69da2d0a66e4afd1be5d4a1d05a1d55a12b836924278a0a9b8be66676193b2c9",
     "packages/sqlike/src/full/index_cache.mbt": "ff86d8dfee7278b2c8c97306cb7c6924883830e8f560512739b67ddef11ed369",
     "packages/sqlike/src/full/index_definition.mbt": "52801862d0eb516e9ac7c5bbd14bfbec86093753bdd92b011564a03d09d7a274",
@@ -1222,7 +1222,7 @@
     "packages/sqlike/src/full/prepared_update_wbtest.mbt": "04f0818b13d3ce4a1b291e8431082cad72efcbc85af516f77b4fdd26d730a191",
     "packages/sqlike/src/full/primary_index.mbt": "cfd15923254f35d60d3e8011327c4f3b00f57d61a0c6db79bacacca3c6fc6ae6",
     "packages/sqlike/src/full/program_compiler.mbt": "00b1ea7f72f365f89f478e680dce58ddc2902c40685f89006544746fe17c74ad",
-    "packages/sqlike/src/full/query.mbt": "93785135141b2cac24918568e58726e6f2d3b59740c7d25ae9d9d31c92888b33",
+    "packages/sqlike/src/full/query.mbt": "15960e3a6b8340e04d0aff4809dedca3e9b87adf9a7db5357b988e84e9b933e1",
     "packages/sqlike/src/full/query_plan.mbt": "b6b0d90ba1cca3301ca8fe48842b42095036aaca0fb839dcec648503756c6b08",
     "packages/sqlike/src/full/result_writer.mbt": "0367d7ceea2d3a7e27a3ea8ef00178583f2b17ebcabaebd43e4f3e4580afcfd6",
     "packages/sqlike/src/full/result_writer_wbtest.mbt": "f9d65c105c685607431c959f27e89fc88bf69136bdfc3ab2f2c8274769ccfcbc",
@@ -1247,7 +1247,7 @@
     "packages/sqlike/src/full/storage_plan.mbt": "ffe2a5096929f9b7248876debde84c1e219b27f439473e818362dc9c7c2deb78",
     "packages/sqlike/src/full/store_image.mbt": "bfba81ef03a4d80906c392be4b60bb29733ef009160eeaeebfc49de3eef61936",
     "packages/sqlike/src/full/strict.mbt": "111d64a49feb89caa5d96a0e4276fe16dd0f51165e70f40d398907c4cf4affdb",
-    "packages/sqlike/src/full/subquery_once.mbt": "fa482ca4afa53204a990015b569674f87a9ebc8510fe5960ae4a32c1fcde5d96",
+    "packages/sqlike/src/full/subquery_once.mbt": "6163c8cfc65e60ae245890c73afeeef4b9e25ad040f2bd8aaf7ce89ace705892",
     "packages/sqlike/src/full/transaction.mbt": "3311a5a7bc15e3f2a14db357d43ae76b18abe11c883fa0c5c12cfc9094283e39",
     "packages/sqlike/src/full/trigger.mbt": "6b5ce693a53a09f93e1540c6a58a9548cfa9b6a6657b5d7c14581f829b716e89",
     "packages/sqlike/src/full/trigger_wbtest.mbt": "54bd11584824c53d3d94ce5bb5baf36555bbb262850fbd026aea225c9812c49b",

@@ -56,12 +56,13 @@ fn schema_rows(store : Store) -> Array[Environment] {
 ///|
 fn source_rows(
   store : Store,
-  name : String,
+  source : Source,
   params : Array[Value],
   ctes : Map[String, Relation],
   depth : Int32,
 ) -> Array[Environment] raise SqlError {
   guard depth <= 16 else { fail("SQL view/CTE recursion limit") }
+  let name = source.name
   if ctes.get(identifier(name)) is Some(relation) {
     return source_column_rows(relation.rows)
   }
@@ -73,6 +74,14 @@ fn source_rows(
       guard object.selection is Some(selection) else {
         fail("view has no compiled query")
       }
+      // A data statement's once frames are found per view reference.
+      let views = store.triggers.frames.views
+      let tracked = CAP_EXPRESSION_SUBQUERY &&
+        !store.triggers.frames.onces.is_empty()
+      if tracked {
+        views.push(source)
+      }
+      defer (if tracked { ignore(views.pop()) })
       return source_column_rows(
         select_rows(store, selection, params, depth + 1),
       )
@@ -355,7 +364,7 @@ fn select_relation_in(
           input = joined.rows
           template = joined.template
         } else {
-          input = source_rows(store, source.name, params, ctes, depth).map(row => {
+          input = source_rows(store, source, params, ctes, depth).map(row => {
             row.map(b => { ..b, qualifier: source.qualifier, })
           })
           guard input.length() <= 100000 else {
@@ -382,7 +391,7 @@ fn select_relation_in(
         if source.right == Some(true) && !FEATURE_OUTER_JOIN {
           fail("feature disabled: rightFullJoin")
         }
-        let right = source_rows(store, source.name, params, ctes, depth).map(row => {
+        let right = source_rows(store, source, params, ctes, depth).map(row => {
           row.map(b => { ..b, qualifier: source.qualifier, })
         })
         let empty = empty_source(store, source, ctes, params, depth)
