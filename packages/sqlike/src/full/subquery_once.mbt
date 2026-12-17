@@ -6,6 +6,9 @@
 priv struct OnceFrame {
   expression : Expr
   mut relation : Relation?
+  /// Registered in the statement's own scope, where IN lookup metadata is
+  /// planned; one inside a correlated SELECT keeps the generic comparison.
+  top : Bool
 }
 
 ///|
@@ -28,16 +31,9 @@ fn unreadable_row(row : Environment) -> Environment {
 /// The subquery is validated with every enclosing row present but unreadable:
 /// a name that would resolve outside the subquery fails, so success proves it
 /// is not correlated. NEW/OLD stay readable; they are fixed for one trigger run.
+/// A TRUE/FALSE literal that resolves to such a column fails the same way.
 fn independent_subquery(select : Selection, scope : Evaluation) -> Bool {
   guard CAP_EXPRESSION_SUBQUERY else { return false }
-  // TRUE/FALSE literals read a same-named column without the readable check.
-  for row in [scope.row] + scope.outer {
-    if row.any(b => {
-        !b.readable && ["true", "false"].contains(identifier(b.name))
-      }) {
-      return false
-    }
-  }
   let template = Some(selection_template(select, scope.nested())) catch {
     _ => None
   }
@@ -68,9 +64,7 @@ fn selection_expressions(select : Selection) -> Array[Expr] {
   select.sources.map(s => s.on) +
   [select.predicate] +
   select.groups +
-  [select.having] +
-  select.orders.map(o => o.expression) +
-  [select.limit, select.offset]
+  [select.having, select.limit, select.offset]
 }
 
 ///|
@@ -81,18 +75,19 @@ fn register_once_subqueries(
   scope : Evaluation,
   output : Array[OnceFrame],
   returning_target~ : String? = None,
+  top~ : Bool = true,
 ) -> Unit {
-  guard CAP_EXPRESSION_SUBQUERY && output.length() < 64 else { return }
+  guard CAP_EXPRESSION_SUBQUERY else { return }
   fn visit(x : Expr) {
-    register_once_subqueries(x, scope, output, returning_target~)
+    register_once_subqueries(x, scope, output, returning_target~, top~)
   }
   match e {
     InSelect(left, select) => {
       visit(left)
-      register_once_selection(e, select, scope, output, returning_target)
+      register_once_selection(e, select, scope, output, returning_target, top)
     }
     ScalarSelect(select) | Exists(select) =>
-      register_once_selection(e, select, scope, output, returning_target)
+      register_once_selection(e, select, scope, output, returning_target, top)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => {
       visit(a)
@@ -140,12 +135,33 @@ fn register_once_selection(
   scope : Evaluation,
   output : Array[OnceFrame],
   returning_target : String?,
+  top : Bool,
 ) -> Unit {
   let per_row = returning_target is Some(target) &&
     final_arm_reads(select, target)
   if !per_row && independent_subquery(select, scope) {
-    output.push({ expression: e, relation: None, })
+    output.push({ expression: e, relation: None, top, })
     return
+  }
+  register_once_body(select, scope, output, returning_target)
+}
+
+///|
+/// The independent subqueries inside a SELECT that itself runs per row: its
+/// clauses, its ORDER BY (where result aliases come first), and the bodies of
+/// its CTEs, FROM subqueries and views, each in the scope it is evaluated in.
+/// A view that a CTE shadows only adds frames that are never read.
+fn register_once_body(
+  select : Selection,
+  scope : Evaluation,
+  output : Array[OnceFrame],
+  returning_target : String?,
+) -> Unit {
+  guard scope.depth <= 16 else { return }
+  if CAP_QUERY_CTE {
+    for cte in select.ctes {
+      register_once_body(cte.1, scope, output, returning_target)
+    }
   }
   // Inner subqueries are checked against this SELECT's sources as well, so a
   // name it would shadow cannot pass as a NEW/OLD reference.
@@ -160,10 +176,36 @@ fn register_once_selection(
       _ => None
     }
     guard inner is Some(inner) else { continue }
-    // A CTE of a correlated SELECT may read its row, so it is not visible here.
+    for source in arm.sources {
+      for object in scope.store.objects {
+        if object.kind == "view" &&
+          matches_identifier(object.name, identifier(source.name)) &&
+          object.selection is Some(view) {
+          let view_scope = {
+            ..evaluation(scope.store, scope.params, []),
+            depth: scope.depth + 1,
+          }
+          register_once_body(view, view_scope, output, returning_target)
+        }
+      }
+    }
+    // A CTE of a correlated SELECT may read its row, so no inner scope sees it.
     let inner = { ..inner, row: unreadable_row(inner.row), ctes: Map([]), }
+    let aliases = unreadable_row(
+      arm.projections.map(p => binding(p.label, Null)),
+    )
+    let ordering = { ..inner, row: aliases + inner.row, }
     for x in selection_expressions(arm) {
-      register_once_subqueries(x, inner, output, returning_target~)
+      register_once_subqueries(x, inner, output, returning_target~, top=false)
+    }
+    for o in arm.orders {
+      register_once_subqueries(
+        o.expression,
+        ordering,
+        output,
+        returning_target~,
+        top=false,
+      )
     }
   }
 }
@@ -223,23 +265,24 @@ fn data_statement_frames(
 
 ///|
 /// Whether evaluating `e` may read `target` through a subquery, a view, a CTE
-/// or a FROM subquery. Unsure cases answer true.
+/// or a FROM subquery. `ctes` are the CTEs in scope, innermost last; only the
+/// ones a FROM names are followed. Unsure cases answer true.
 fn expression_reads_table(
   store : Store,
   e : Expr,
   target : String,
-  shadowed : Array[String],
+  ctes : Array[(String, Selection)],
   depth : Int32,
 ) -> Bool {
   fn visit(x : Expr) {
-    expression_reads_table(store, x, target, shadowed, depth)
+    expression_reads_table(store, x, target, ctes, depth)
   }
   match e {
     InSelect(left, select) =>
       visit(left) ||
-      selection_reads_table(store, select, target, shadowed, depth + 1)
+      selection_reads_table(store, select, target, ctes, depth + 1)
     ScalarSelect(select) | Exists(select) =>
-      selection_reads_table(store, select, target, shadowed, depth + 1)
+      selection_reads_table(store, select, target, ctes, depth + 1)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => visit(a) || visit(b)
     Call(_, args) => args.any(visit)
@@ -262,20 +305,28 @@ fn selection_reads_table(
   store : Store,
   select : Selection,
   target : String,
-  shadowed : Array[String],
+  ctes : Array[(String, Selection)],
   depth : Int32,
 ) -> Bool {
   guard depth <= 32 else { return true }
-  let shadowed = shadowed + select.ctes.map(c => identifier(c.0))
-  for cte in select.ctes {
-    if selection_reads_table(store, cte.1, target, shadowed, depth + 1) {
-      return true
-    }
-  }
+  let ctes = ctes + select.ctes
   for source in select.sources {
     let name = identifier(source.name)
-    if shadowed.contains(name) ||
-      (FEATURE_JSON_TABLE && json_table_source(source)) {
+    if FEATURE_JSON_TABLE && json_table_source(source) {
+      continue
+    }
+    let mut cte = -1
+    for i, c in ctes {
+      if identifier(c.0) == name {
+        cte = i
+      }
+    }
+    if cte >= 0 {
+      // The body does not see itself: a recursive reference ends the walk.
+      let scope = ctes.mapi((i, c) => (if i == cte { "" } else { c.0 }, c.1))
+      if selection_reads_table(store, ctes[cte].1, target, scope, depth + 1) {
+        return true
+      }
       continue
     }
     if name == identifier(target) {
@@ -290,13 +341,13 @@ fn selection_reads_table(
       }
     }
   }
-  for e in selection_expressions(select) {
-    if expression_reads_table(store, e, target, shadowed, depth) {
+  for e in selection_expressions(select) + select.orders.map(o => o.expression) {
+    if expression_reads_table(store, e, target, ctes, depth) {
       return true
     }
   }
   for arm in select.compound.unwrap_or([]) {
-    if selection_reads_table(store, arm.1, target, shadowed, depth + 1) {
+    if selection_reads_table(store, arm.1, target, ctes, depth + 1) {
       return true
     }
   }
@@ -324,6 +375,13 @@ fn once_relation(
     Some(relation) => relation
     None => {
       let relation = select_relation_in(select, ctx.nested(), existence)
+      // A scalar subquery reads its first row and EXISTS only its emptiness.
+      let relation = if !(frame.expression is InSelect(_, _)) &&
+        relation.rows.length() > 1 {
+        { ..relation, rows: [relation.rows[0]], }
+      } else {
+        relation
+      }
       frame.relation = Some(relation)
       relation
     }

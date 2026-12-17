@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- INSERT/UPDATE/DELETE subqueries now see the same writes as SQLite 3.53/3.54. UPDATE and DELETE test WHERE for every row before the first write and do not test it again. A subquery that does not depend on the row runs once per statement, at first use; RETURNING runs it per row only when its SELECT names the target table in its own FROM. DELETE RETURNING is computed before AFTER triggers. Multi-row INSERT VALUES are evaluated first when INSERT triggers or RETURNING exist or a value reads the target table. Rows a trigger or foreign key action changed or deleted are read again before their own update or delete, so a self-referencing cascade no longer fails or returns removed rows.
+- INSERT/UPDATE/DELETE subqueries now see the same writes as SQLite 3.53/3.54. UPDATE and DELETE test WHERE for every row before the first write and do not test it again. A subquery that does not depend on the row runs once per statement, at first use; RETURNING runs it per row only when its SELECT names the target table in its own FROM. DELETE RETURNING is computed before AFTER triggers. Multi-row INSERT VALUES are evaluated first when INSERT triggers or RETURNING exist or a value reads the target table. Rows a trigger or foreign key action changed or deleted are read again before their own update or delete, so a self-referencing cascade no longer fails or returns removed rows. WITHOUT ROWID rows are read again by their original primary key, so a row whose key a cascade or trigger moved, or that a trigger replaced, is no longer updated or deleted.
 
 ## [0.2.0] - 2026-11-20
 

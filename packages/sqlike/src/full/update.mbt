@@ -109,7 +109,7 @@ fn execute_update(
   // trigger deleted is skipped. WHERE is not tested again.
   for candidate in matched {
     let row = if rereads {
-      guard table_row_by_id(store, table, candidate.id) is Some(current) else {
+      guard reread_target_row(store, table, candidate) is Some(current) else {
         continue
       }
       current

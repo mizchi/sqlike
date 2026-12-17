@@ -338,11 +338,7 @@ fn execute_update_from(
           if truth(evaluate_bound(slots.predicate, input)) == 1 {
             pending.push({
               target_id: previous.id,
-              original_key: if table.without_rowid {
-                primary_value_key(table, previous.values)
-              } else {
-                None
-              },
+              original_key: target_row_key(table, previous),
               assignments: slots.setters.map(e => evaluate_bound(e, input)),
             })
           }
@@ -373,11 +369,7 @@ fn execute_update_from(
     if matched is Some(row) {
       pending.push({
         target_id: previous.id,
-        original_key: if table.without_rowid {
-          primary_value_key(table, previous.values)
-        } else {
-          None
-        },
+        original_key: target_row_key(table, previous),
         assignments: from.setters.map(s => {
           evaluate(s.expression, { ..context, row, })
         }),
@@ -401,17 +393,12 @@ fn execute_update_from(
   for update in pending {
     // SQLite's temporary update table is keyed by the original physical key.
     // WITHOUT ROWID keys may move or be deleted/reinserted by an earlier trigger.
-    let current = match update.original_key {
-      Some(key) =>
-        if FEATURE_PRIMARY_INDEX {
-          primary_key_row(primary_index(store, table), table, key)
-        } else {
-          table.rows
-          .iter()
-          .find_first(row => primary_value_key(table, row.values) == Some(key))
-        }
-      None => table_row_by_id(store, table, update.target_id)
-    }
+    let current = current_target_row(
+      store,
+      table,
+      update.original_key,
+      update.target_id,
+    )
     guard current is Some(previous) else { continue }
     let values = previous.values.copy()
     for i, setter in from.setters {

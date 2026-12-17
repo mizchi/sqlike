@@ -35,8 +35,10 @@ fn in_select_frames(
 }
 
 ///|
-/// Lookup frames over a data statement's once-evaluated IN subqueries. A left
-/// side that this scope cannot resolve keeps the generic comparison.
+/// Lookup frames over a data statement's once-evaluated IN subqueries. Only
+/// the statement's own scope plans comparison metadata; an IN inside a
+/// correlated SELECT, or a left side this scope cannot resolve, keeps the
+/// generic comparison over the same once result.
 fn statement_in_select_frames(
   onces : Array[OnceFrame],
   ctx : Evaluation,
@@ -45,7 +47,9 @@ fn statement_in_select_frames(
   let frames : Array[InSelectFrame] = []
   guard OPT_IN_SELECT_LOOKUP && CAP_QUERY_IN_SELECT else { return frames }
   for once in onces {
-    if once.expression is InSelect(left, select) {
+    if frames.length() < 64 &&
+      once.top &&
+      once.expression is InSelect(left, select) {
       let plan = Some(in_select_metadata(once.expression, left, select, ctx)) catch {
         _ => None
       }

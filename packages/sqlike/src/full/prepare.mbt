@@ -8,7 +8,15 @@ fn prepare_expression(
   windows : Bool,
 ) -> Unit raise SqlError {
   match e {
-    Literal(_) | Parameter(_) | TruthLiteral(_) => ()
+    Literal(_) | Parameter(_) => ()
+    // TRUE/FALSE read a same-named column; an unreadable one fails like a
+    // column reference (the correlation probe for statement-once subqueries).
+    TruthLiteral(value) =>
+      if CAP_EXPRESSION_SUBQUERY &&
+        find_context(ctx, "", if value { "true" } else { "false" }) is Some(b) &&
+        !b.readable {
+        fail("unsupported physical schema column: " + b.name)
+      }
     CurrentTime(name) => {
       guard FEATURE_DATETIME else { fail("feature disabled: dateTime") }
       guard ["date", "time", "datetime"].contains(name) else {

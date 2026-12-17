@@ -19,6 +19,8 @@ test("IN SELECT cache is optional across AOT/binary JS/Wasm and never survives r
     schema: [
       "CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER,s TEXT COLLATE NOCASE)",
       "CREATE TABLE r(n INTEGER,s TEXT COLLATE NOCASE)",
+      // Each updated row changes r; later rows still read r as it was first.
+      "CREATE TRIGGER tr AFTER UPDATE ON t BEGIN UPDATE r SET n=n+1 WHERE n IS NOT NULL; END",
     ],
     queries: [
       {
@@ -37,9 +39,10 @@ test("IN SELECT cache is optional across AOT/binary JS/Wasm and never survives r
       { name: "change", sql: "UPDATE r SET n=9 WHERE n=1" },
       {
         name: "dml",
-        sql: "UPDATE t SET n=n+10 WHERE n+1 IN(SELECT n FROM t WHERE n IS NOT NULL) RETURNING id,n,id IN(SELECT n FROM r),n IN(SELECT n FROM t),(s,n-10) IN(SELECT s,n FROM r)",
+        sql: "UPDATE t SET n=n+10 WHERE n IN(SELECT n FROM t WHERE n IS NOT NULL) RETURNING id,n,id IN(SELECT n FROM r),n IN(SELECT n FROM t),(s,n-10) IN(SELECT s,n FROM r)",
       },
       { name: "all", sql: "SELECT * FROM t ORDER BY id" },
+      { name: "allr", sql: "SELECT * FROM r ORDER BY rowid" },
     ],
   };
   const dir = await mkdtemp(join(tmpdir(), "sqlike-in-select-"));
@@ -102,7 +105,7 @@ test("IN SELECT cache is optional across AOT/binary JS/Wasm and never survives r
                 await db.execute("change");
               }
             }
-            for (const name of ["dml", "all"]) {
+            for (const name of ["dml", "all", "allr"]) {
               const sql = source.queries.find((q) => q.name === name)!.sql;
               assert.deepEqual(
                 (await db.execute(name)).rows,

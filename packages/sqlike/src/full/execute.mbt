@@ -493,7 +493,7 @@ fn insert_rows(
   // SQLite fills a temporary table from VALUES before the first row is written
   // when INSERT triggers or RETURNING exist or a value reads the target table;
   // otherwise each row's values see the rows written before it.
-  let mut value_rows = stmt.values
+  let mut staged : Array[Array[Value]]? = None
   if stmt.values.length() > 1 &&
     (
       !stmt.returning.is_empty() ||
@@ -513,14 +513,15 @@ fn insert_rows(
         })
       )
     ) {
-    value_rows = []
+    let rows : Array[Array[Value]] = []
     for row in stmt.values {
-      let values : Array[Expr] = []
+      let values : Array[Value] = []
       for e in row {
-        values.push(Literal(evaluate(e, evaluation(store, params, []))))
+        values.push(evaluate(e, evaluation(store, params, [])))
       }
-      value_rows.push(values)
+      rows.push(values)
     }
+    staged = Some(rows)
   }
   if CAP_EXPRESSION_SUBQUERY {
     store.triggers.frames = data_statement_frames(
@@ -554,22 +555,26 @@ fn insert_rows(
   }
   let defaults = table.columns.mapi((i, _) => i).filter(i => !supplied[i])
   store.changes = 0
-  for expressions in value_rows {
+  for r, expressions in stmt.values {
     let mut values : Array[Value] = Array::make(table.columns.length(), Null)
     for i in defaults {
       values[i] = column_default(store, table, table.columns[i], params)
     }
     let mut explicit_id : Value = Null
     for i, e in expressions {
+      let value = match staged {
+        Some(rows) => rows[r][i]
+        None => evaluate(e, evaluation(store, params, []))
+      }
       if columns[i] < 0 {
-        explicit_id = evaluate(e, evaluation(store, params, []))
+        explicit_id = value
         if ipk >= 0 {
           values[ipk] = explicit_id
         }
         continue
       }
       values[columns[i]] = apply_affinity(
-        evaluate(e, evaluation(store, params, [])),
+        value,
         column_affinity(table, table.columns[columns[i]]),
       )
     }

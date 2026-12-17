@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { sixPaths } from "./compatibility/six-paths.ts";
 import { NodeDatabase } from "../adapters/node-database.ts";
 import { nativeValues } from "./compatibility/native-values.ts";
+import { MoonDatabase } from "../adapters/moon-database.ts";
 
 // SQLite 3.53/3.54 statement visibility for INSERT / UPDATE / DELETE:
 // WHERE is tested for every row before the first write; a subquery that does
@@ -388,6 +389,121 @@ const cases: Case[] = [
     seed: [t3],
     sql: "INSERT INTO t VALUES(1,5,0),(2,6,0),(3,7,0) ON CONFLICT(id) DO UPDATE SET v=(SELECT count(*) FROM t WHERE v=0), w=(SELECT count(*) FROM t WHERE v<excluded.v AND v=0) RETURNING id,v,w",
   },
+  // Computed VALUES keep their storage class and are not evaluated again.
+  {
+    name: "INSERT staged VALUES keep values, affinity and explicit rowids",
+    schema: ["CREATE TABLE s(a INTEGER,b TEXT)"],
+    seed: [],
+    sql: "INSERT INTO s(rowid,a,b) VALUES((SELECT 5),'1',2),('6',(SELECT '3'),(SELECT 4.0)) RETURNING rowid,a,typeof(a),b,typeof(b)",
+  },
+  // Only CTEs that a FROM names decide whether VALUES read the target.
+  {
+    name: "INSERT VALUES ignore an unused CTE over the target",
+    schema: [t],
+    seed: [],
+    sql: "INSERT INTO t VALUES(1,last_insert_rowid(),0),(2,(WITH unused AS (SELECT * FROM t) SELECT last_insert_rowid()),(WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<3) SELECT count(*) FROM c))",
+  },
+  {
+    name: "INSERT VALUES through a CTE chain read the target",
+    schema: [t],
+    seed: [],
+    sql: "INSERT INTO t VALUES(1,last_insert_rowid(),0),(2,(WITH a AS (SELECT * FROM t), b AS (SELECT * FROM a) SELECT last_insert_rowid()+count(*) FROM b),0)",
+  },
+  // Correlation is decided where each subquery is evaluated.
+  {
+    name: "a TRUE column outside the subquery keeps it once",
+    schema: ['CREATE TABLE t(id INTEGER PRIMARY KEY,v,"true")'],
+    seed: ["INSERT INTO t VALUES(1,1,0),(2,2,0)"],
+    sql: "UPDATE t SET v=(SELECT sum(v) FROM t)+(SELECT count(*) FROM t AS q WHERE true) RETURNING id,v",
+  },
+  {
+    name: "a TRUE literal that reads the row runs per row",
+    schema: [
+      'CREATE TABLE t(id INTEGER PRIMARY KEY,v,"true")',
+      "CREATE TABLE u(x)",
+      "CREATE TRIGGER tr AFTER UPDATE ON t BEGIN INSERT INTO u VALUES(new.id); END",
+    ],
+    seed: ["INSERT INTO t VALUES(1,0,1),(2,0,2)"],
+    sql: "UPDATE t SET v=(SELECT count(*) FROM u WHERE true=2) RETURNING id,v",
+  },
+  {
+    name: "many dead subqueries do not end once semantics",
+    schema: ["CREATE TABLE t(id INTEGER PRIMARY KEY,v)"],
+    seed: ["INSERT INTO t VALUES(1,1),(2,2)"],
+    sql: `UPDATE t SET v=CASE ${Array.from({ length: 70 }, (_, i) => `WHEN 0 THEN (SELECT ${i})`).join(" ")} ELSE (SELECT sum(v) FROM t) END RETURNING id,v`,
+  },
+  {
+    name: "an ORDER BY subquery reads the result alias",
+    schema: [
+      "CREATE TABLE driver(x)",
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,v)",
+      "CREATE TABLE u(y)",
+      "CREATE TRIGGER tr AFTER INSERT ON driver BEGIN UPDATE t SET v=(SELECT y AS x FROM u WHERE t.id>0 ORDER BY (SELECT x) DESC LIMIT 1); END",
+    ],
+    seed: ["INSERT INTO t VALUES(1,0),(2,0)", "INSERT INTO u VALUES(1),(2)"],
+    sql: "INSERT INTO driver VALUES(7)",
+  },
+  {
+    name: "subqueries in CTE, FROM subquery and view bodies run once",
+    schema: [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,v,w,z)",
+      "CREATE VIEW vs AS SELECT (SELECT sum(v) FROM t) AS s",
+    ],
+    seed: ["INSERT INTO t VALUES(1,1,0,0),(2,2,0,0)"],
+    sql: "UPDATE t SET v=(WITH c AS (SELECT (SELECT sum(v) FROM t) AS s) SELECT s FROM c WHERE t.id>0), w=(SELECT s FROM (SELECT (SELECT sum(v) FROM t) AS s) WHERE t.id>0), z=(SELECT s FROM vs WHERE t.id>0) RETURNING id,v,w,z",
+  },
+  {
+    name: "an IN inside a correlated subquery compares in its own scope",
+    schema: [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,x INTEGER,v)",
+      "CREATE TABLE u(x)",
+    ],
+    seed: ["INSERT INTO t VALUES(1,1,0),(2,2,0)", "INSERT INTO u VALUES('1')"],
+    sql: "UPDATE t SET v=(SELECT x IN (SELECT '01') FROM u WHERE t.id>0)+2*(x IN (SELECT '01')) RETURNING id,v",
+  },
+  {
+    name: "once scalar and EXISTS results read the first row",
+    schema: ["CREATE TABLE t(id INTEGER PRIMARY KEY,v)"],
+    seed: ["INSERT INTO t VALUES(1,1),(2,2),(3,3)"],
+    sql: "UPDATE t SET v=(SELECT v FROM t ORDER BY v DESC)+10*EXISTS(SELECT 1 FROM t WHERE v=3) RETURNING id,v",
+  },
+  // WITHOUT ROWID rows are read again by their original primary key.
+  {
+    name: "a WITHOUT ROWID cascade that moves a later key skips it",
+    schema: [
+      "CREATE TABLE n(a TEXT,b TEXT,PRIMARY KEY(a,b),UNIQUE(b),FOREIGN KEY(a) REFERENCES n(b) ON UPDATE CASCADE) WITHOUT ROWID",
+    ],
+    seed: ["INSERT INTO n VALUES('x','x'),('x','y')"],
+    sql: "UPDATE n SET b=b||'z' RETURNING a,b",
+    foreignKeys: true,
+  },
+  {
+    name: "a WITHOUT ROWID row a trigger replaced is not a target",
+    schema: [
+      "CREATE TABLE w(k TEXT PRIMARY KEY,v) WITHOUT ROWID",
+      "CREATE TRIGGER tr AFTER UPDATE ON w WHEN new.k='a' BEGIN DELETE FROM w WHERE k='b'; INSERT INTO w VALUES('c',0); END",
+    ],
+    seed: ["INSERT INTO w VALUES('a',0),('b',0)"],
+    sql: "UPDATE w SET v=1 WHERE v=0 RETURNING k,v",
+  },
+  {
+    name: "a WITHOUT ROWID key a trigger moved or reinserted",
+    schema: [
+      "CREATE TABLE w(k TEXT PRIMARY KEY,v) WITHOUT ROWID",
+      "CREATE TRIGGER tr AFTER UPDATE ON w WHEN new.k='a' BEGIN UPDATE w SET k='bb' WHERE k='b'; DELETE FROM w WHERE k='c'; INSERT INTO w VALUES('c',7); END",
+    ],
+    seed: ["INSERT INTO w VALUES('a',0),('b',0),('c',0)"],
+    sql: "UPDATE w SET v=v+1 RETURNING k,v",
+  },
+  {
+    name: "a WITHOUT ROWID delete cascade removes later matched rows",
+    schema: [
+      "CREATE TABLE n(a TEXT,b TEXT,PRIMARY KEY(a,b),UNIQUE(b),FOREIGN KEY(a) REFERENCES n(b) ON DELETE CASCADE) WITHOUT ROWID",
+    ],
+    seed: ["INSERT INTO n VALUES('x','x'),('x','y'),('y','z')"],
+    sql: "DELETE FROM n WHERE b<>'q' RETURNING a,b",
+    foreignKeys: true,
+  },
 ];
 
 for (const c of cases)
@@ -399,9 +515,14 @@ for (const c of cases)
         ),
       ),
     ].sort();
+    // WITHOUT ROWID tables have no rowid; both engines scan them in key order.
     const reads = tables.map((name) => ({
       name: `read_${name}`,
-      sql: `SELECT * FROM ${name} ORDER BY rowid`,
+      sql: c.schema.some((s) =>
+        new RegExp(`^CREATE TABLE ${name}\\b.*WITHOUT ROWID$`).test(s),
+      )
+        ? `SELECT * FROM ${name}`
+        : `SELECT * FROM ${name} ORDER BY rowid`,
     }));
     const queries = [
       ...c.seed.map((sql, i) => ({ name: `seed${i}`, sql, write: true })),
@@ -431,3 +552,31 @@ for (const c of cases)
       await Promise.all(paths.map((p) => p.close()));
     }
   });
+
+// A computed BLOB is stored as is; evaluating it again as an expression would
+// hit the UTF-16 BLOB coercion rejection.
+test("DML visibility: computed VALUES are stored as is in UTF-16 databases", () => {
+  for (const encoding of ["UTF-16le", "UTF-16be"]) {
+    const native = new NodeDatabase(":memory:"),
+      db = new MoonDatabase();
+    try {
+      for (const sql of [
+        `PRAGMA encoding='${encoding}'`,
+        "CREATE TABLE src(i)",
+        "INSERT INTO src VALUES(1)",
+        "CREATE TABLE t(b BLOB)",
+      ]) {
+        native.raw.exec(sql);
+        db.run(sql);
+      }
+      for (const sql of [
+        "INSERT INTO t VALUES((SELECT x'01' FROM src)),(NULL) RETURNING 1",
+        "SELECT b FROM t ORDER BY rowid",
+      ])
+        assert.deepEqual(db.values(sql), nativeValues(native, sql), sql);
+    } finally {
+      native.close();
+      db.close();
+    }
+  }
+});
