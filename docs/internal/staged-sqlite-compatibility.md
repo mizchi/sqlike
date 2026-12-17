@@ -183,7 +183,7 @@ window関数への引数内ORDER BY、`count(* ORDER BY …)`、scalar関数のO
 | --- | --- | --- |
 | [x] S02 基本式 | GLOB、char、16進・桁区切り数値literal | 上記の範囲でcore / compilerへ導入。サロゲート値は明示拒否し、数値parserを事前定義runtimeへ含めない |
 | [ ] S03 scalar拡張 | format / printfの`%j / %J`（3.54.1のみ）、random / randomblob、残る数学関数 | 書式処理・乱数源・数学関数群を別の任意実装にする。丸め・型・overflow、乱数源の注入と同期時の扱いを固定する |
-| [ ] S04 問い合わせの残り | trigger本体のUPDATE FROM、row valueのsubquery operand等の残り、CTE MATERIALIZED指定 | 行値の通常比較・BETWEEN・CASE・INは上記で追加。[先頭WITHのUPDATEと行値SET](update-with.md)も追加し、文で一度だけ計算されうるCTEをSET / RETURNINGから読む形は明示拒否。必要なIRだけcompilerから記録。名前解決、複数一致、順序、実体化と非決定関数の評価回数を検証する |
+| [ ] S04 問い合わせの残り | trigger本体のUPDATE FROM、row valueのsubquery operand等の残り、CTE MATERIALIZED指定 | 行値の通常比較・BETWEEN・CASE・INは上記で追加。[先頭WITHのUPDATEと行値SET](update-with.md)も追加し、[文で一度だけ計算するCTE](cte-materialization.md)は計算時点を揃えられる形だけ受理する。必要なIRだけcompilerから記録。名前解決、複数一致、順序、実体化と非決定関数の評価回数を検証する |
 | [ ] S05 集約・windowの残り | 代表行規則の残り | 引数内ORDER BYは上記で追加。[named WINDOWとEXCLUDE](named-window.md)は既存windowFunctions内に追加。window拡張は既存windowFunctions内。集約拡張は容量に応じて分離し、既存の小さい集約を維持する。tie・NULL・frame・代表行の規則を本家と比較する |
 | [ ] S06 schema | VIRTUALのREAL affinity / ALTER・STORED生成列、引用付きDEFAULT式、CTAS compound affinity等の後続、TEMP、ATTACH / DETACH | schema compilerとruntime評価を分離。生成列は保存形式・再開時の再計算・table_xinfo・制約を含めて設計する。複数DB名前空間は独立した拡張にする |
 | [ ] S07 trigger・競合 | BEFOREの書込、INSTEAD OF、RAISE(FAIL / ROLLBACK)、INSERT OR FAIL / ROLLBACK | 既存triggersに必要な追加能力を明示する。部分成功・文rollback・transaction rollbackを区別し、host transactionと同期journalの契約も検証する |

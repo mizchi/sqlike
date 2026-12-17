@@ -53,13 +53,17 @@ fn execute_update(
         ignore(writable_column(table, n))
         prepare_expression(e, context, false, false)
       }
-      if with_clause is Some(w) {
-        validate_update_with(
+      if with_clause is Some(_) {
+        validate_statement_once(
           store,
-          table,
-          w,
-          [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
-          setters.map(p => p.1) + returning.map(p => p.expression),
+          table.name,
+          params,
+          template,
+          [predicate] + setters.map(p => p.1),
+          returning.map(p => p.expression),
+          before_writes=1,
+          returning_row=Some(returning_layout),
+          statement_with=with_clause,
         )
       }
       (template, returning_layout)
@@ -102,6 +106,8 @@ fn execute_update(
       table.name,
       budget,
       returning_row=Some(returning_layout),
+      before_writes=1,
+      statement_with=with_clause,
     )
   }
   let bound_input = (row : StoredRow) => {

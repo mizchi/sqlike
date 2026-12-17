@@ -52,7 +52,7 @@ fn compound_relation(
   let ctes : Map[String, Relation] = Map(context.ctes.to_array())
   if CAP_QUERY_CTE {
     for (name, selection) in select.ctes {
-      ctes[identifier(name)] = execute_cte(select, name, selection, {
+      ctes[identifier(name)] = statement_cte(select, name, selection, {
         ..context,
         ctes,
       })

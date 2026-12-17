@@ -746,6 +746,10 @@ fn Parser::sources(
   let mut left = false
   let mut right = false
   let mut natural = false
+  // CROSS JOIN joins as JOIN does. It is kept as `right: Some(false)`, which
+  // every reader takes as not RIGHT, because SQLite runs a FROM subquery after
+  // it differently (`possibly_not_coroutine`).
+  let mut cross = false
   while true {
     let mut function_name : String? = None
     let arguments : Array[Expr] = []
@@ -832,6 +836,8 @@ fn Parser::sources(
       left,
       right: if right {
         Some(true)
+      } else if cross {
+        Some(false)
       } else {
         None
       },
@@ -858,6 +864,7 @@ fn Parser::sources(
     })
     left = false
     right = false
+    cross = false
     natural = p.take("natural")
     if p.take(",") {
       guard !natural else { fail("NATURAL requires JOIN") }
@@ -879,7 +886,12 @@ fn Parser::sources(
       p.expect("join")
       continue
     }
-    if p.take("inner") || p.take("cross") {
+    if p.take("inner") {
+      p.expect("join")
+      continue
+    }
+    if p.take("cross") {
+      cross = true
       p.expect("join")
       continue
     }

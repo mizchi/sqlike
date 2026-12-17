@@ -526,179 +526,92 @@ fn update_with_parts(predicate : Expr) -> (Selection?, Expr) {
 }
 
 ///|
-/// The statement CTEs a SELECT inside `e` received, and the statement CTE
-/// references counted where they are written: in the statement and once in
-/// the body of each CTE that is evaluated at all.
-fn statement_cte_uses(
-  e : Expr,
-  names : Map[String, Int32],
-  given : Array[Bool],
-  references : Array[Int32]?,
-) -> Unit {
-  fn selection(select : Selection) {
-    for c in select.ctes {
-      match names.get(identifier(c.0)) {
-        Some(i) => given[i] = true
-        None => selection_cte_uses(c.1, names, given, references)
-      }
-    }
-    for source in select.sources {
-      if names.get(identifier(source.name)) is Some(i) &&
-        references is Some(counts) {
-        counts[i] += 1
-      }
-      statement_cte_uses(source.on, names, given, references)
-    }
-    for
-      x in selection_expressions(select) + select.orders.map(o => o.expression) {
-      statement_cte_uses(x, names, given, references)
-    }
-    for arm in select.compound.unwrap_or([]) {
-      selection_cte_uses(arm.1, names, given, references)
-    }
-  }
-
-  fn visit(x : Expr) {
-    statement_cte_uses(x, names, given, references)
-  }
-
-  match e {
-    InSelect(left, select) => {
-      visit(left)
-      selection(select)
-    }
-    ScalarSelect(select) | Exists(select) => selection(select)
-    Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
-    Binary(_, a, b) => {
-      visit(a)
-      visit(b)
-    }
-    Call(_, args) =>
-      for x in args {
-        visit(x)
-      }
-    Between(a, b, c) => {
-      visit(a)
-      visit(b)
-      visit(c)
-    }
-    Case(base, arms, other) => {
-      if base is Some(x) {
-        visit(x)
-      }
-      for arm in arms {
-        visit(arm.0)
-        visit(arm.1)
-      }
-      visit(other)
-    }
-    Window(_, args, partitions, orders, _) => {
-      for x in args + partitions {
-        visit(x)
-      }
-      for o in orders {
-        visit(o.expression)
-      }
-    }
-    RowNumber(orders) =>
-      for o in orders {
-        visit(o.expression)
-      }
-    _ => ()
-  }
-}
-
-///|
-fn selection_cte_uses(
-  select : Selection,
-  names : Map[String, Int32],
-  given : Array[Bool],
-  references : Array[Int32]?,
-) -> Unit {
-  statement_cte_uses(ScalarSelect(select), names, given, references)
-}
-
-///|
-/// SQLite evaluates a CTE again each time the SELECT that names it runs, but a
-/// CTE named more than once, or a recursive one, may instead be computed once
-/// for the statement, at its first use. SET of an ordinary UPDATE and
-/// RETURNING run between writes, so a CTE they reach that may read a table the
-/// statement changes is accepted only when it is named once and is not
-/// recursive; SQLike then evaluates it at each use, as SQLite does. WHERE,
-/// FROM and the SET of UPDATE FROM finish before the first write.
-fn validate_update_with(
+/// SQLite computes a CTE, FROM subquery or view once for the statement in
+/// some places (`statement_once_plan`). One computed once at a time SQLike
+/// cannot follow, that may read a table the statement changes between rows,
+/// is refused here, before the statement runs, so that a catalog build stops
+/// on it too. Executing the statement checks again against the schema then.
+/// `statement_with` is an UPDATE's leading WITH.
+fn validate_statement_once(
   store : Store,
-  table : Table,
-  with_clause : Selection,
-  statement : Array[Expr],
-  per_row : Array[Expr],
+  target : String,
+  params : Array[Value],
+  row : Environment,
+  body : Array[Expr],
+  returning : Array[Expr],
+  before_writes~ : Int32,
+  returning_row~ : Environment? = None,
+  statement_with~ : Selection? = None,
 ) -> Unit raise SqlError {
-  guard CAP_QUERY_CTE else { fail("catalog capability disabled: query cte") }
-  let count = with_clause.ctes.length()
-  let names : Map[String, Int32] = Map([])
-  for i, c in with_clause.ctes {
-    names[identifier(c.0)] = i
+  if statement_with is Some(_) {
+    guard CAP_QUERY_CTE else { fail("catalog capability disabled: query cte") }
   }
-  let row_given = Array::make(count, false)
-  for e in per_row {
-    statement_cte_uses(e, names, row_given, None)
+  guard CAP_EXPRESSION_SUBQUERY &&
+    (body.any(has_subquery) || returning.any(has_subquery)) else {
+    return
   }
-  guard row_given.any(x => x) else { return }
-  let given = Array::make(count, false)
-  let references = Array::make(count, 0)
-  for e in statement {
-    statement_cte_uses(e, names, given, Some(references))
+  let plan = statement_once_plan(
+    store,
+    params,
+    row,
+    body,
+    returning,
+    target,
+    returning_row~,
+    before_writes~,
+    statement_with~,
+  )
+  if plan.rejection is Some(message) {
+    fail(message)
   }
-  for i, c in with_clause.ctes {
-    if given[i] {
-      selection_cte_uses(
-        c.1,
-        names,
-        Array::make(count, false),
-        Some(references),
-      )
+}
+
+///|
+/// A compiled program decodes a statement CTE once for each SELECT that names
+/// it, where the parser gave them one body. Give each that body again, so that
+/// a CTE computed once for the statement is found from every SELECT. A nested
+/// WITH may not reuse a statement CTE name, so the name finds the copy; the
+/// statement CTE bodies themselves are not rewritten and are not entered.
+fn relink_statement_ctes(with_clause : Selection, items : Array[Expr]) -> Unit {
+  let shared : Map[String, (String, Selection)] = Map([])
+  for c in with_clause.ctes {
+    shared[identifier(c.0)] = c
+  }
+  guard !shared.is_empty() else { return }
+  for e in items {
+    expression_each_selection(e, select => relink_selection(shared, select))
+  }
+}
+
+///|
+fn relink_selection(
+  shared : Map[String, (String, Selection)],
+  select : Selection,
+) -> Unit {
+  for i, c in select.ctes {
+    match shared.get(identifier(c.0)) {
+      Some(entry) => if !physical_equal(entry.1, c.1) { select.ctes[i] = entry }
+      None => relink_selection(shared, c.1)
     }
   }
-  let every_table = store.objects.any(o => {
-      o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
-    }) ||
-    foreign_actions_possible(store, table, true)
-  let stops = with_clause.ctes.map(c => (c.0, Stop))
-  let unstable = with_clause.ctes.map(c => {
-    if every_table {
-      store.tables.any(t => {
-        selection_reads_table(store, c.1, Some(t.name), stops, 0, [])
-      })
-    } else {
-      selection_reads_table(store, c.1, Some(table.name), stops, 0, [])
-    }
-  })
-  // A CTE that names a changing CTE changes as well.
-  let mut grown = true
-  while grown {
-    grown = false
-    for i, c in with_clause.ctes {
-      if !unstable[i] {
-        let read : Map[String, Bool] = Map([])
-        selection_source_names(c.1, read)
-        for name, _ in read {
-          if names.get(name) is Some(j) && unstable[j] {
-            unstable[i] = true
-            grown = true
-            break
-          }
-        }
-      }
-    }
+  let visit = (e : Expr) => {
+    expression_each_selection(e, inner => relink_selection(shared, inner))
   }
-  for i, c in with_clause.ctes {
-    let recursive = recursive_cte({ ..c.1, recursive: Some(true), }, c.0, c.1)
-    if row_given[i] && unstable[i] && (references[i] >= 2 || recursive) {
-      fail(
-        "unsupported WITH UPDATE: SET or RETURNING reads CTE " +
-        c.0 +
-        ", which may read a changed table and be computed once",
-      )
-    }
+  for p in select.projections {
+    visit(p.expression)
+  }
+  for source in select.sources {
+    visit(source.on)
+  }
+  for
+    e in [select.predicate, select.having, select.limit, select.offset] +
+    select.groups {
+    visit(e)
+  }
+  for o in select.orders {
+    visit(o.expression)
+  }
+  for arm in select.compound.unwrap_or([]) {
+    relink_selection(shared, arm.1)
   }
 }

@@ -333,7 +333,7 @@ fn select_relation_in(
   }
   if CAP_QUERY_CTE {
     for (name, selection) in select.ctes {
-      ctes[identifier(name)] = execute_cte(select, name, selection, {
+      ctes[identifier(name)] = statement_cte(select, name, selection, {
         ..context,
         ctes,
       })

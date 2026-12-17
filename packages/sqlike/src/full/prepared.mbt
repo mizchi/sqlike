@@ -112,12 +112,16 @@ fn prepare_update(
       store, table, layout, setters, inner, returning, parameters,
     )
     if with_clause is Some(w) {
-      validate_update_with(
+      // SET and WHERE are computed before the first write.
+      validate_statement_once(
         store,
-        table,
-        w,
-        [inner] + setters.map(p => p.1) + returning.map(p => p.expression),
+        table.name,
+        Array::make(parameters, Null),
+        layout,
+        [],
         returning.map(p => p.expression),
+        before_writes=0,
+        statement_with=Some(w),
       )
     }
     return prepared
@@ -146,15 +150,17 @@ fn prepare_update(
       expression: bind_expression(expression, context),
     }
   })
-  if with_clause is Some(w) {
-    validate_update_with(
-      store,
-      table,
-      w,
-      [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
-      setters.map(p => p.1) + returning.map(p => p.expression),
-    )
-  }
+  validate_statement_once(
+    store,
+    table.name,
+    params,
+    alias_layout,
+    [predicate] + setters.map(p => p.1),
+    returning.map(p => p.expression),
+    before_writes=1,
+    returning_row=Some(layout),
+    statement_with=with_clause,
+  )
   let in_lists = update_in_lists(
     [predicate] + setters.map(p => p.1),
     context,
@@ -398,6 +404,15 @@ fn prepared_names(
         false,
       )
       prepare_returning(insertion.returning, evaluation(store, params, row))
+      validate_statement_once(
+        store,
+        table.name,
+        params,
+        row + excluded,
+        insertion.updates.map(p => p.1) + [insertion.predicate],
+        insertion.returning.map(p => p.expression),
+        before_writes=0,
+      )
       project_template(insertion.returning, evaluation(store, params, row)).map(b => {
           b.name
         },
@@ -442,17 +457,17 @@ fn prepared_names(
             returning_context=Some(returning_context),
           ),
         )
-        if with_clause is Some(w) {
-          validate_update_with(
-            store,
-            table,
-            w,
-            [predicate] +
-            setters.map(p => p.1) +
-            returning.map(p => p.expression),
-            setters.map(p => p.1) + returning.map(p => p.expression),
-          )
-        }
+        validate_statement_once(
+          store,
+          table.name,
+          params,
+          context.row,
+          [predicate] + setters.map(p => p.1),
+          returning.map(p => p.expression),
+          before_writes=1,
+          returning_row=Some(layout),
+          statement_with=with_clause,
+        )
         project_template(returning, returning_context).map(b => b.name)
       }
     }
@@ -473,6 +488,15 @@ fn prepared_names(
       )
       prepare_expression(predicate, context, false, false)
       prepare_returning(returning, context)
+      validate_statement_once(
+        store,
+        table.name,
+        params,
+        context.row,
+        [predicate],
+        returning.map(p => p.expression),
+        before_writes=1,
+      )
       project_template(returning, context).map(b => b.name)
     }
   }

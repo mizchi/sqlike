@@ -122,6 +122,7 @@ fn execute_data_statement(
           returning.map(p => p.expression),
           table.name,
           budget,
+          before_writes=1,
         )
       }
       let row_context = (row : StoredRow) => {

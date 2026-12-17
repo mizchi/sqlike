@@ -24,7 +24,12 @@ const t = "CREATE TABLE t(id INTEGER PRIMARY KEY,a,b,c)",
   s = "CREATE TABLE s(id INTEGER PRIMARY KEY,x,y)",
   t3 = "INSERT INTO t VALUES(1,10,20,30),(2,11,21,31),(3,12,22,32)",
   s2 = "INSERT INTO s VALUES(1,100,200),(2,101,201)",
-  base = { schema: [t, s], seed: [t3, s2] };
+  base = { schema: [t, s], seed: [t3, s2] },
+  // The trigger changes s, so a CTE over s changes between rows as well.
+  triggered = {
+    schema: [t, s, "CREATE TRIGGER tr AFTER UPDATE ON t BEGIN UPDATE s SET x=x+1; END"],
+    seed: [t3, s2],
+  };
 
 const cases: Case[] = [
   // Row-value SET: a list of the same width, or one subquery's first row.
@@ -241,6 +246,27 @@ const cases: Case[] = [
     ...base,
     sql: "WITH c AS (SELECT 7 AS v) UPDATE t AS d SET a=(SELECT v FROM c)+d.id WHERE d.id=2 RETURNING *",
   },
+  // SQLite flattens a CTE it does not keep whole into each reference, so the
+  // CTE sees each earlier write wherever it is named.
+  ...[base, triggered].flatMap((b) =>
+    [
+      "WITH c AS (SELECT id,a FROM t) UPDATE t SET a=(SELECT a FROM c WHERE c.id=t.id)+(SELECT count(*) FROM c) RETURNING *",
+      "WITH c AS (SELECT id,a FROM t) UPDATE t SET a=(SELECT a FROM c WHERE c.id=t.id-1)+1 WHERE id IN (SELECT id FROM c) RETURNING *",
+      "WITH c AS (SELECT id,a FROM t) UPDATE t SET a=a+100 RETURNING (SELECT group_concat(a) FROM c),(SELECT a FROM c WHERE c.id=t.id)",
+      "WITH c AS (SELECT id,a FROM t),d AS (SELECT * FROM c) UPDATE t SET a=(SELECT a FROM d WHERE d.id=t.id)+(SELECT count(*) FROM c) RETURNING *",
+      "WITH c AS (SELECT x FROM s) UPDATE t SET a=(SELECT x FROM c WHERE c.x=t.a),b=(SELECT count(*) FROM c) RETURNING *",
+      "WITH c AS (SELECT id,x FROM s) UPDATE t SET a=c.x FROM c WHERE c.id=t.id RETURNING (SELECT x FROM c WHERE c.id=t.id)",
+      // A recursive CTE named once is a co-routine: evaluated at each use.
+      "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r WHERE n<(SELECT max(a) FROM t)-9) UPDATE t SET a=(SELECT max(n) FROM r)+10 RETURNING *",
+      // A kept CTE named twice in one FROM is computed once, as that SELECT
+      // first starts, before any write here.
+      "WITH c AS (SELECT id,sum(a) AS a FROM t GROUP BY id) UPDATE t SET a=(SELECT x.a FROM c x JOIN c y USING(id) WHERE x.id=t.id-1)+1 RETURNING *",
+    ].map((sql, i) => ({
+      name: `a statement CTE as SQLite evaluates it (${b === base ? "plain" : "trigger"} ${i + 1})`,
+      ...b,
+      sql,
+    })),
+  ),
 ];
 
 for (const c of cases)
@@ -323,15 +349,16 @@ const sameErrors: [string, RegExp][] = [
 ];
 
 // SQLite accepts these; SQLike rejects them explicitly, before any write.
-// SQLite may compute a CTE named more than once (or a recursive one) once for
-// the statement, so SET and RETURNING may not reach one over a changing table.
+// SQLite computes a kept CTE once for the statement when it is expanded twice
+// or reached from RETURNING, at a time SQLike follows only when the SELECT
+// that names it fills it as it starts; a lone reference behind a WHERE term
+// that reads none of its FROM, or a CTE expanded only through another, is not
+// followed. A nested WITH may not redefine a statement CTE name.
 const explicit: string[] = [
-  "WITH c AS (SELECT id,a FROM t) UPDATE t SET a=(SELECT a FROM c WHERE c.id=t.id)+(SELECT count(*) FROM c)",
-  "WITH c AS (SELECT id,a FROM t) UPDATE t SET a=(SELECT a FROM c WHERE c.id=t.id-1)+1 WHERE id IN (SELECT id FROM c)",
-  "WITH c AS (SELECT id,sum(a) AS a FROM t GROUP BY id) UPDATE t SET a=(SELECT x.a FROM c x JOIN c y USING(id) WHERE x.id=t.id-1)+1",
-  "WITH c AS (SELECT id,a FROM t) UPDATE t SET a=a+100 RETURNING (SELECT group_concat(a) FROM c),(SELECT a FROM c WHERE c.id=t.id)",
-  "WITH c AS (SELECT id,a FROM t),d AS (SELECT * FROM c) UPDATE t SET a=(SELECT a FROM d WHERE d.id=t.id)+(SELECT count(*) FROM c)",
-  "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r WHERE n<(SELECT max(a) FROM t)-9) UPDATE t SET a=(SELECT max(n) FROM r)+10",
+  "WITH c AS (SELECT sum(a) AS v FROM t) UPDATE t SET a=(SELECT v FROM c WHERE t.id>1)+(SELECT count(*) FROM c,c AS d)",
+  "WITH c AS (SELECT sum(a) AS v FROM t) UPDATE t SET a=a+1 RETURNING (SELECT v FROM c WHERE t.id>1)",
+  "WITH c AS (SELECT sum(a) AS v FROM t),d AS (SELECT v FROM c) UPDATE t SET a=(SELECT x.v FROM d x,d y)",
+  "WITH c AS (SELECT sum(a) AS v FROM t) UPDATE t SET a=(SELECT c.v FROM s LEFT JOIN c ON 1 WHERE s.id=t.id)",
   "WITH c AS (SELECT 1 AS v) UPDATE t SET a=(WITH c AS (SELECT 2 AS v) SELECT v FROM c)",
 ];
 
@@ -349,8 +376,8 @@ test("WITH UPDATE and row-value SET errors match SQLite or are explicit", () => 
     // The trigger changes s, so a CTE over s is unstable only here.
     if (triggered)
       statements.push(
-        ["WITH c AS (SELECT x FROM s) UPDATE t SET a=(SELECT x FROM c WHERE c.x=t.a),b=(SELECT count(*) FROM c)", null],
-        ["WITH c AS (SELECT id,x FROM s) UPDATE t SET a=c.x FROM c WHERE c.id=t.id RETURNING (SELECT x FROM c WHERE c.id=t.id)", null],
+        ["WITH c AS (SELECT count(x) AS v FROM s) UPDATE t SET a=(SELECT x.v FROM s LEFT JOIN c AS x ON 1 WHERE s.id=t.id)", null],
+        ["WITH c AS (SELECT id,max(x) AS x FROM s GROUP BY id) UPDATE t SET a=c.x FROM c WHERE c.id=t.id RETURNING (SELECT x FROM c WHERE c.id=t.id AND t.id>1)", null],
       );
     for (const [sql, expected] of statements) {
       const native = new NodeDatabase(":memory:"),
@@ -366,7 +393,7 @@ test("WITH UPDATE and row-value SET errors match SQLite or are explicit", () => 
           assert.throws(() => moon.run(sql), message(expected), sql);
         } else {
           assert.doesNotThrow(() => native.run(sql), sql);
-          assert.throws(() => moon.run(sql), message(/^unsupported WITH UPDATE: /), sql);
+          assert.throws(() => moon.run(sql), message(/^unsupported (WITH UPDATE|subquery): /), sql);
         }
         assert.deepEqual(moon.values("SELECT * FROM t ORDER BY id"), before, sql);
         // Prepare-time rejections stop the catalog build; the overflow is
