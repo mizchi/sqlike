@@ -279,6 +279,15 @@ fn prepare_expression(
           guard valid else {
             fail("unsupported SQL function or arity: " + name)
           }
+          // SQLite accepts only a floating-point literal token here. Without
+          // the group, scalar_call rejects the call, so the check is dropped.
+          if CAP_FUNCTION_LIKELIHOOD && name == "likelihood" {
+            guard args[1] is Literal(Real(p)) && p >= 0.0 && p <= 1.0 else {
+              fail(
+                "second argument to likelihood() must be a constant between 0.0 and 1.0",
+              )
+            }
+          }
         }
         for i, arg in args {
           if i == 0 && arg is Call("$filter", _) {

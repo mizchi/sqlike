@@ -550,6 +550,15 @@ export const sqlikeBuildGraph = {
       ]
     },
     {
+      "id": "function/unistr",
+      "kind": "function",
+      "constant": "CAP_FUNCTION_UNISTR",
+      "requires": [
+        "unit/scalar",
+        "unit/textEscape"
+      ]
+    },
+    {
       "id": "function/unicode",
       "kind": "function",
       "constant": "CAP_FUNCTION_UNICODE",
@@ -606,6 +615,14 @@ export const sqlikeBuildGraph = {
       ]
     },
     {
+      "id": "function/likelihood",
+      "kind": "function",
+      "constant": "CAP_FUNCTION_LIKELIHOOD",
+      "requires": [
+        "unit/scalar"
+      ]
+    },
+    {
       "id": "function/connectionCounters",
       "kind": "function",
       "constant": "CAP_FUNCTION_CONNECTION_COUNTERS",
@@ -627,6 +644,15 @@ export const sqlikeBuildGraph = {
       "constant": "CAP_FUNCTION_HEX",
       "requires": [
         "unit/scalar"
+      ]
+    },
+    {
+      "id": "function/unhex",
+      "kind": "function",
+      "constant": "CAP_FUNCTION_UNHEX",
+      "requires": [
+        "unit/scalar",
+        "unit/textEscape"
       ]
     },
     {
@@ -1149,10 +1175,21 @@ export const sqlikeBuildGraph = {
       ]
     },
     {
-      "id": "unit/format",
+      "id": "unit/textEscape",
       "kind": "implementation",
       "requires": [
         "unit/value"
+      ],
+      "files": [
+        "text_escape.mbt"
+      ]
+    },
+    {
+      "id": "unit/format",
+      "kind": "implementation",
+      "requires": [
+        "unit/value",
+        "unit/textEscape"
       ],
       "files": [
         "float_decode.mbt",
@@ -1238,6 +1275,7 @@ export const sqlikeBuildGraph = {
       "concat",
       "octetLength",
       "quote",
+      "unistr",
       "unicode",
       "sign",
       "round",
@@ -1245,9 +1283,11 @@ export const sqlikeBuildGraph = {
       "nullif",
       "coalesce",
       "conditional",
+      "likelihood",
       "connectionCounters",
       "typeof",
       "hex",
+      "unhex",
       "length",
       "caseConversion",
       "abs",

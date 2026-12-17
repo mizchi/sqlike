@@ -82,7 +82,8 @@ fn generated_dependencies(
             "iif", "if", "lower", "upper", "substr", "substring", "trim", "ltrim",
             "rtrim", "replace", "instr", "hex", "unhex", "unicode", "char", "quote",
             "zeroblob", "round", "sign", "min", "max", "like", "glob", "in", "ceil",
-            "ceiling", "floor", "trunc", "->", "->>", "json",
+            "ceiling", "floor", "trunc", "->", "->>", "json", "unistr", "unistr_quote",
+            "likely", "unlikely", "likelihood",
           ].contains(name) ||
           name.has_prefix("json_")
         ) else {

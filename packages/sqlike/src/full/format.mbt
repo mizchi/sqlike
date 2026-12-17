@@ -186,41 +186,6 @@ fn format_integer(
 }
 
 ///|
-/// SQLite's %#q / %#Q: unistr()-style escapes for control characters and
-/// backslashes. %#Q falls back to plain quoting when no control character
-/// is present.
-fn format_unistr_escape(text : String, quoted : Bool) -> String raise SqlError {
-  if quoted && !text.iter().any(c => c.to_int() <= 0x1f) {
-    return "'" + text.replace_all(old="'", new="''") + "'"
-  }
-  guard @utf8.encode(text).length() <= (FORMAT_OUTPUT_LIMIT - 10) / 6 else {
-    fail("format output limit exceeded")
-  }
-  let out = StringBuilder()
-  if quoted {
-    out.write_string("unistr('")
-  }
-  for c in text.iter() {
-    let code = c.to_int()
-    if c == '\'' {
-      out.write_string("''")
-    } else if c == '\\' {
-      out.write_string("\\\\")
-    } else if code <= 0x1f {
-      out.write_string("\\u00")
-      out.write_char(if code >= 0x10 { '1' } else { '0' })
-      out.write_char(b"0123456789abcdef"[code & 0xf].to_int().unsafe_to_char())
-    } else {
-      out.write_char(c)
-    }
-  }
-  if quoted {
-    out.write_string("')")
-  }
-  out.to_string()
-}
-
-///|
 fn format_value(values : Array[Value]) -> Value raise SqlError {
   if values.is_empty() || values[0] is Null {
     return Null
@@ -378,7 +343,8 @@ fn format_value(values : Array[Value]) -> Value raise SqlError {
             fail("format output limit exceeded")
           }
           if alternate && kind != 'w' {
-            format_unistr_escape(text, kind == 'Q')
+            // The final size check below bounds the up to sixfold expansion.
+            unistr_escape(text, kind == 'Q')
           } else {
             let text = if kind == 'w' {
               text.replace_all(old="\"", new="\"\"")

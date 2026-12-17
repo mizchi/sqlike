@@ -93,7 +93,8 @@ fn deterministic_index_expression(table : Table, e : Expr) -> Bool {
         "abs", "typeof", "hex", "length", "lower", "upper", "ifnull", "coalesce",
         "json_extract", "substr", "substring", "instr", "replace", "trim", "ltrim",
         "rtrim", "concat", "concat_ws", "octet_length", "nullif", "iif", "if", "unicode",
-        "char", "unhex", "sign", "round", "quote", "zeroblob", "in",
+        "char", "unhex", "sign", "round", "quote", "zeroblob", "in", "unistr", "unistr_quote",
+        "likely", "unlikely", "likelihood",
       ].contains(name) &&
       args.all(e => deterministic_index_expression(table, e))
     _ => false

@@ -1,6 +1,6 @@
 // Generated from src/binary-wire.json by generate-binary-codecs.ts.
 // Contract SHA256: f3e811d415bf6e48620b30d666547b023504647406200f3b8e0f9abbe367dd96
-// Capability SHA256: 29619c2e072435a6815a66a53f186049bab9599699b36935570352fe81d0b0be
+// Capability SHA256: 1c3a05d2a3a36cbb27331bd3415c8772539945248f0b5900b2496e003be2dbaf
 // Numeric variant tags and ordered fields are the versioned wire contract.
 
 ///|

@@ -549,6 +549,15 @@
       ]
     },
     {
+      "id": "function/unistr",
+      "kind": "function",
+      "constant": "CAP_FUNCTION_UNISTR",
+      "requires": [
+        "unit/scalar",
+        "unit/textEscape"
+      ]
+    },
+    {
       "id": "function/unicode",
       "kind": "function",
       "constant": "CAP_FUNCTION_UNICODE",
@@ -605,6 +614,14 @@
       ]
     },
     {
+      "id": "function/likelihood",
+      "kind": "function",
+      "constant": "CAP_FUNCTION_LIKELIHOOD",
+      "requires": [
+        "unit/scalar"
+      ]
+    },
+    {
       "id": "function/connectionCounters",
       "kind": "function",
       "constant": "CAP_FUNCTION_CONNECTION_COUNTERS",
@@ -626,6 +643,15 @@
       "constant": "CAP_FUNCTION_HEX",
       "requires": [
         "unit/scalar"
+      ]
+    },
+    {
+      "id": "function/unhex",
+      "kind": "function",
+      "constant": "CAP_FUNCTION_UNHEX",
+      "requires": [
+        "unit/scalar",
+        "unit/textEscape"
       ]
     },
     {
@@ -1140,10 +1166,21 @@
       "requires": ["unit/engine"]
     },
     {
-      "id": "unit/format",
+      "id": "unit/textEscape",
       "kind": "implementation",
       "requires": [
         "unit/value"
+      ],
+      "files": [
+        "text_escape.mbt"
+      ]
+    },
+    {
+      "id": "unit/format",
+      "kind": "implementation",
+      "requires": [
+        "unit/value",
+        "unit/textEscape"
       ],
       "files": [
         "float_decode.mbt",
@@ -1229,6 +1266,7 @@
       "concat",
       "octetLength",
       "quote",
+      "unistr",
       "unicode",
       "sign",
       "round",
@@ -1236,9 +1274,11 @@
       "nullif",
       "coalesce",
       "conditional",
+      "likelihood",
       "connectionCounters",
       "typeof",
       "hex",
+      "unhex",
       "length",
       "caseConversion",
       "abs",

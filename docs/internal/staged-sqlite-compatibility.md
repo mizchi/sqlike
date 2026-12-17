@@ -150,7 +150,7 @@ SQLite側も約6〜11%変動しており、絶対時間の増分を機能追加�
 - [x] `mathRounding`を独立したcore関数群としてcatalogから自動収集し、不使用のAOT / definedから実装を除去する。未実行CASE・空tableでも必要な群を除外したcatalogをロード時に拒否する。
 - [x] 通常SQL / AOT / binaryのJS・Wasm計6経路でbind型切替を比較し、誤arityは空結果・書込の前に拒否する。
 
-小さい3演算・4関数名の追加であり、数学関数群全体の実装ではない。[format / printf](format-functions.md)を独立した関数群で追加し、浮動小数点の書式も本家の変換を移植して揃えた。random / randomblob、三角・対数等の残りはS03として維持する。大きな書式処理や乱数源をこのcore群へ含めない。[回帰テスト](../../tests/sqlike-math-rounding.test.ts)、[catalog別の除去検査](../../tests/sqlike-catalog-profile.test.ts)。仕様は[SQLite math functions](https://www.sqlite.org/lang_mathfunc.html)と[ceilingFunc](https://github.com/sqlite/sqlite/blob/master/src/func.c)を参照する。
+小さい3演算・4関数名の追加であり、数学関数群全体の実装ではない。[format / printf](format-functions.md)を独立した関数群で追加し、浮動小数点の書式も本家の変換を移植して揃えた。[`unistr / unistr_quote`・`unhex`・`likely / unlikely / likelihood`](text-escape-functions.md)も関数群ごとに追加した。random / randomblob、三角・対数等の残りはS03として維持する。大きな書式処理や乱数源をこのcore群へ含めない。[回帰テスト](../../tests/sqlike-math-rounding.test.ts)、[catalog別の除去検査](../../tests/sqlike-catalog-profile.test.ts)。仕様は[SQLite math functions](https://www.sqlite.org/lang_mathfunc.html)と[ceilingFunc](https://github.com/sqlite/sqlite/blob/master/src/func.c)を参照する。
 
 ### アプリで使う機能を優先する順序
 
