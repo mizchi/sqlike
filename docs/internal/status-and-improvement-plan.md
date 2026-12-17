@@ -80,7 +80,7 @@ JSONの重複キーは、初期実装での拒否から**保持する実装へ�
 | 同期Cell | 非有限REAL・負のゼロは拒否。クエリのResultCellは専用トークンで表す。`pack()`の入力用整数推論と、出力用`packStored()` / `packResult()`は別契約 |
 | Turso | SDKが型を変える整数値のNumber・非有限Numberのbindを実行前に拒否。INTEGERはbigint、整数値REALはliteral / 明示CASTで指定する |
 | DO | `typeof()`とINTEGERの十進TEXT / TEXTのhexで型を復元。Number bindの型を事前確認。CTE・決定的なRETURNING式・index / table metadataに対応。非決定的なRETURNING式・subquery・名前付きbind・通常の複数文・許可外PRAGMAを拒否。trigger導入はownerのmigration scopeに限定。[Drizzle](drizzle.md) |
-| Drizzle | 任意の同期driver。位置付き結果、標準列decoder、safe number、Uint8Array / int64 custom型、nested rollback、Kit履歴・hash検査。別entryの[事前コンパイル](../drizzle-prepared.md)は固定クエリを実行し、生の列位置順の結果を返す。relational custom mapper、Tursoのasync SDKは未対応。既定bundleへ含めない。[検証範囲](drizzle.md) |
+| Drizzle | 任意の同期driver。位置付き結果、標準列decoder、safe number、Uint8Array / int64 custom型、nested rollback、Kit履歴・hash検査。`db.query.*`のrelational queryは列ごとの型で入れ子のJSONを復元し、int64・safe numberの規則を入れ子にも適用する（全機能版engineが必要）。relationの中のrelationは参照SQLiteの版で生SQLの結果が割れるため、SQLike engineでは明示拒否する。別entryの[事前コンパイル](../drizzle-prepared.md)は固定クエリを実行し、生の列位置順の結果を返す。Tursoのasync SDKは未対応。既定bundleへ含めない。[検証範囲](drizzle.md) |
 | 旧保存画像 / AOT | 旧論理画像は派生cacheからDEFAULT宣言を復元し、保存bytesを変えない。宣言情報がない旧AOTのmetadata queryは再コンパイルを要求する |
 
 ## 3. 永続化・物理形式・同期

@@ -107,10 +107,17 @@ test("JSON subtype propagation through collations, unary plus and TEXT casts mat
 });
 
 test("ambiguous JSON subtype propagation is explicitly rejected", () => {
+  // SQLite 3.53.4 keeps the subtype through these scalar subqueries and 3.54.1
+  // drops it, so either answer would contradict one reference version.
   for (const expr of [
     "(SELECT json('{}'))",
     "coalesce((SELECT json('{}')),'[]')",
     "max(json('{}'),'')",
+    // Drizzle's nested relation shape.
+    "(SELECT coalesce(json_group_array(json_array(1)),json_array()))",
+    "(SELECT json('{}') UNION ALL SELECT 2)",
+    "(SELECT (SELECT json('{}')))",
+    "(SELECT value FROM json_each('[[1]]'))",
   ]) {
     const sql = `SELECT json_array(${expr})`;
     const result = JSON.parse(

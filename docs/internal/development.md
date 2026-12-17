@@ -14,7 +14,7 @@ MoonBit製SQLiteサブセット `mizchi/sqlike` と、DBエンジンに依存し
 
 [JSON境界の評価](json-abi.md): `mizchi/x/json`を隔離試験し、bind parseの速度・ランタイム容量・精度と文字の拒否条件を比較した。`just probe-json-facade ../x`で再実行できる。一括置換は採用せず、Jsonを作り直さない型付きABIを改善対象にする。
 
-[Drizzle adapterとmigration](drizzle.md): INSERT / UPDATE / DELETEのRETURNING、UPSERT、JOIN、型変換、nested transactionに対応。Kit生成6本＋custom 2本を本家SQLite・SQLike JS / Wasm・SQLite WASM・実DOで検証し、IndexedDB保存からのオフライン再開も確認する。Drizzleは任意entryで、既定のデモ・liteには含めない。`just drizzle-check`で再検証する。Kit自体の式index生成の不具合と、未対応のrelational query / AOT専用driverは文書に分けて記録した。
+[Drizzle adapterとmigration](drizzle.md): INSERT / UPDATE / DELETEのRETURNING、UPSERT、JOIN、型変換、nested transactionに対応。Kit生成6本＋custom 2本を本家SQLite・SQLike JS / Wasm・SQLite WASM・実DOで検証し、IndexedDB保存からのオフライン再開も確認する。Drizzleは任意entryで、既定のデモ・liteには含めない。`just drizzle-check`で再検証する。`db.query.*`のrelational queryはDrizzle公式mapperの結果と4経路で照合する。Kit自体の式index生成の不具合と、未対応のAOT専用driverは文書に分けて記録した。
 
 [P0の実施結果](p0-results.md): 再計測・324生成差分・U01〜U09の[受入プロファイル](release-acceptance.md)を追加し、列名変更の不具合も修正した。`just p0-measure`で逐次計測し、`LITESTREAM_BIN=/path/to/litestream just p0-check`で全回帰・差分・成果物の鮮度を検査する。v0.1.0の受入範囲として採用する。
 

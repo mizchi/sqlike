@@ -52,6 +52,27 @@ await migrate(drizzle(client), migrations);
 | transaction | 同期callback、明示rollback、nested savepoint。RETURNINGのdecoder失敗もsavepointへ戻すため、外側でcatchしても失敗した行は残らない |
 | `.run()` | `{ changes: number, lastInsertRowid: bigint }`。counterを型付きで取得 |
 
+## Relational query
+
+2026-12-16。`drizzle(client, { schema })`の`db.query.*`（`findMany` / `findFirst`）に対応した。関連行をJSON関数で組み立てるため全機能版engine（`/full`）が必要で、既定のbaseline entryは`catalog capability disabled: function json_group_array`で拒否する。`columns`・`extras`・`where`・`orderBy`・`limit` / `offset`（関連行を含む）、1段の`with`（One / Many）、`.sync()`・`await`・`prepare()`とplaceholder、transaction / nested savepoint内の読取を扱う。relationの中のrelationはSQLike engineでは明示拒否する（下記）。
+
+DrizzleのSQLite用mapperは`mapColumnValue(value)`で値だけを受け取り、列を知らない。SQLikeはINTEGERを`bigint`で返すため、そのままではトップレベルのnumber列が`bigint`のまま返り、Date列は変換に失敗する。一方で入れ子のJSONは`JSON.parse`でnumberになり、`sqliteInt64()`は型が合わず、2^53を超える値は黙って丸まる。そこで`db.query`の各builderをSQLike用のsubclassへ置き換え、Drizzleが組み立てたselectionから値ごとに列を引いて変換する。
+
+| 位置 | 値の扱い |
+| --- | --- |
+| トップレベル | `select` / JOINと同じ。number / Date列は安全な整数だけをnumberへ変換し、それ以外のINTEGERは`bigint` |
+| 入れ子のJSON | 整数リテラルをINTEGERとして`bigint`のまま読み、小数点・指数付きはREAL。トップレベルと同じ規則で列ごとに変換するため、`sqliteInt64()`は全桁を保持し、number列の2^53超は`safe integer`で拒否する |
+| BLOB | トップレベルは`sqliteBytes()`で取得できる。入れ子では本家SQLiteと同じく`JSON cannot hold BLOB values`で失敗する |
+| `extras`のJSON値 | 同じSELECT内でsubtypeを保つJSON値は入れ子で構造として返り、整数は`bigint`。`__proto__`キーはdataとして保持する |
+
+Drizzle公式の`sqlite-proxy` driverにnode:sqliteを接続し、Drizzle自身のmapperの結果を期待値として、本家Node SQLite・SQLike JS / Wasm GC・本家SQLite WASMの4経路を照合する。BOM・引用符・バックスラッシュ・改行・タブ・絵文字を含むTEXT、Date・boolean・JSON text・REAL（2.0、1e300、1e-7）、One / Manyを同時に含む関連、`mapWith()`付き`extras`、関連行の`limit` / `offset`を含む。公式mapperはJSON内の整数をnumberで受けるため、int64・unsafe number・入れ子のBLOB・`extras`のJSON objectは明示した期待値で4経路を検査する。[テスト](../../tests/drizzle.test.ts)
+
+relationの中のrelation（`with`の中の`with`）は、内側の関連をscalar subqueryとして`json_array`へ渡す。この境界のJSON subtypeは参照版の間で逆になる。CIのNode 24.22.2が同梱するSQLite 3.53.4は大半の形でsubtypeを残して入れ子の配列を埋め込み、SQLite WASM 3.54.1は落としてJSON文字列を埋め込む。生のSQL結果がどちらかの参照と食い違うため、SQLike engineは`unsupported JSON subtype propagation`の明示拒否を維持する。adapterはどちらの形も同じ結果へ復元するので、本家SQLite（Node・SQLite WASM）の接続では2段以上も公式mapperと一致することを検査している。SQLikeで2段以上へ広げるには、参照版をどちらかに揃えるか、版を選ぶ契約が必要になる。[版差のある形](../../tests/sqlike-json-profile.test.ts)
+
+追加の配信量は、同じengine・同じ`scripts/measure-drizzle.ts`で変更前のadapterと対照して、Drizzle選択時の差分がBrotli 16,758 → 17,454 B（+696 B）、minified raw 79,660 → 82,959 B（+3,299 B）。DrizzleのrelationalビルダーはBaseSQLiteDatabaseから既に参照されているため、増分はadapterのmapperとJSON readerだけ。2026-12-16のローカル計測で、`measurements/drizzle-size-current.json`のsnapshotは更新していない。
+
+Drizzle 0.45.4の`SQLiteRelationalQuery`の非公開field（`schema` / `tableConfig` / `mode` / `_toSQL` / `_prepare`）に依存する。版を上げる際は`mapResultRow`と同様に再検証する。SQLikeで組み立てたmapper以外の`customResultMapper`は、SQL実行前に拒否する。
+
 基盤のコントラクトは[DrizzleClient](../../src/drizzle-contract.ts)。MoonBitには動的SQLの位置付き結果を返す`database_exec_values`を追加した。既存のread-only `queryValues`と区別し、RETURNINGの書込と保存はtransaction内に置く。
 
 DOのRETURNINGは列・star・bind・演算・CASE / CASTと、許可した決定的scalar関数（`upper` / `lower` / `coalesce` / `typeof` / `hex`等）を扱う。型と値の取得で式を繰り返すため、random・時計・接続counter・subquery・未知の関数は0行対象でも実行前に拒否する。匿名bindを`?N`へ一度だけ採番し、繰り返しで別の引数を消費しない。書込本体は一度だけ実行する。[許可一覧](../../adapters/do-returning.ts)が実装上の境界で、任意のSQLite式対応という宣言ではない。
@@ -84,7 +105,9 @@ Node / SQLike JS / Wasm GC / 本家SQLite WASMでは、各段階の行・子デ�
 ## 残る制限
 
 - Kit 0.31.11は、式や降順指定を含むindexを再構築すると式全体を列名としてquoteするSQLを生成する場合がある。[実際の生成SQL](../../tests/fixtures/drizzle/kit-0.31.11-invalid-index.sql)は本家SQLiteも拒否する。このケースは失敗する回帰テストとして残し、成功した8本へ合算しない。検証chainでは式 / 降順indexを最後のcustom migrationで追加した。
-- `db.query.*`のrelational custom mapperは明示拒否する。検証対象は`select` / JOIN API。実装は固定版のDrizzle内部row mapperの公開runtime exportに依存するため、版を上げる際に再検証する。
+- `select` / JOINの結果変換は固定版のDrizzle内部row mapperの公開runtime exportに、`db.query.*`は上記の非公開fieldに依存するため、版を上げる際に再検証する。
+- `db.query.*`のrelationの中のrelationは、SQLike engineでは明示拒否する（参照SQLite 3.53.4 / 3.54.1でsubtypeの扱いが異なる）。
+- `db.query.*`はNodeでの4経路だけを検証した。ブラウザIDB・実DOのe2eには含めていない。事前コンパイルentry（`drizzle/compiler` / `drizzle/prepared`）はrelational queryの結果変換を行わない。
 - transaction callbackは同期専用。明示的な`behavior`（deferred / immediate / exclusive）の指定はportable driverでは拒否する。
 - Tursoの非同期SDKはこの同期driverの対象外。AOTだけのDBにはSQL文字列を渡せないため、このdriverを直接使えない。Drizzle queryをビルド時にcatalog化して照合するadapterは未実装で、動的Drizzle entryにはSQL parserが必要。
 - 全SQLite文法・全Drizzle機能・全migration組み合わせの保証ではない。検証対象外は[既存の対応範囲](status-and-improvement-plan.md)に従う。0.1.0の対応範囲に含める。

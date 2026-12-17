@@ -1,5 +1,6 @@
 import {
   Column,
+  One,
   SQL,
   entityKind,
   fillPlaceholders,
@@ -8,16 +9,19 @@ import {
   NoopLogger,
 } from "drizzle-orm";
 import type {
+  DriverValueDecoder,
   Logger,
   Query,
   ExtractTablesWithRelations,
   RelationalSchemaConfig,
+  TableRelationalConfig,
   TablesRelationalConfig,
 } from "drizzle-orm";
 import {
   createTableRelationsHelpers,
   extractTablesRelationalConfig,
 } from "drizzle-orm/relations";
+import type { BuildRelationalQueryResult } from "drizzle-orm/relations";
 import {
   BaseSQLiteDatabase,
   SQLiteSyncDialect,
@@ -33,6 +37,10 @@ import type {
   SQLiteExecuteMethod,
   SQLiteTransactionConfig,
 } from "drizzle-orm/sqlite-core/session";
+import {
+  RelationalQueryBuilder,
+  SQLiteSyncRelationalQuery,
+} from "drizzle-orm/sqlite-core/query-builders/query";
 import type { SelectedFieldsOrdered } from "drizzle-orm/sqlite-core/query-builders/select.types";
 import type { DrizzleConfig } from "drizzle-orm/utils";
 import * as utils from "drizzle-orm/utils";
@@ -60,6 +68,247 @@ function checkedNumber(value: bigint): number {
       "Drizzle number column exceeds safe integer range; use sqliteInt64",
     );
   return number;
+}
+/** INTEGER stays bigint except for number/date columns, which require a safe integer. */
+function driverValue(field: unknown, value: unknown): unknown {
+  if (
+    typeof value === "bigint" &&
+    is(field, Column) &&
+    (field.dataType === "number" || field.dataType === "date")
+  )
+    return checkedNumber(value);
+  return value;
+}
+
+type RelationalSelection = BuildRelationalQueryResult["selection"];
+const jsonNumber = /-?(?:0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/y;
+const jsonWord = /true|false|null/y;
+/** Strict JSON with SQLite's storage classes: an integer literal is an INTEGER and
+ * stays exact as bigint; a literal with a fraction or exponent is a REAL. */
+function parseRelationalJson(text: string): unknown {
+  let at = 0;
+  const fail = (): never => {
+    throw SyntaxError(`invalid Drizzle relational JSON at offset ${at}`);
+  };
+  const space = () => {
+    while (
+      text[at] === " " ||
+      text[at] === "\n" ||
+      text[at] === "\r" ||
+      text[at] === "\t"
+    )
+      at++;
+  };
+  const token = (pattern: RegExp) => {
+    pattern.lastIndex = at;
+    const match = pattern.exec(text);
+    if (match) at = pattern.lastIndex;
+    return match;
+  };
+  const string = (): string => {
+    const start = at++;
+    while (at < text.length && text[at] !== '"')
+      at += text[at] === "\\" ? 2 : 1;
+    if (at >= text.length) fail();
+    return JSON.parse(text.slice(start, ++at)) as string;
+  };
+  const items = <T>(close: string, item: () => T): T[] => {
+    const out: T[] = [];
+    at++;
+    space();
+    if (text[at] === close) {
+      at++;
+      return out;
+    }
+    for (;;) {
+      out.push(item());
+      space();
+      if (text[at] === close) {
+        at++;
+        return out;
+      }
+      if (text[at++] !== ",") fail();
+    }
+  };
+  const value = (): unknown => {
+    space();
+    const next = text[at];
+    if (next === "[") return items("]", value);
+    if (next === "{")
+      // fromEntries defines own properties, so "__proto__" stays data.
+      return Object.fromEntries(
+        items("}", () => {
+          space();
+          if (text[at] !== '"') fail();
+          const key = string();
+          space();
+          if (text[at++] !== ":") fail();
+          return [key, value()] as const;
+        }),
+      );
+    if (next === '"') return string();
+    const number = token(jsonNumber);
+    if (number)
+      return number[1] || number[2] ? Number(number[0]) : BigInt(number[0]);
+    const word = token(jsonWord) ?? fail();
+    return word[0] === "null" ? null : word[0] === "true";
+  };
+  const result = value();
+  space();
+  if (at !== text.length) fail();
+  return result;
+}
+/** A relation arrives as JSON text; inside another relation SQLite 3.53.4 embeds it as
+ * an array while 3.54.1 embeds JSON text again, so both forms are accepted. */
+function relationalRows(value: unknown, path: string): unknown[] {
+  const rows = typeof value === "string" ? parseRelationalJson(value) : value;
+  if (!Array.isArray(rows))
+    throw TypeError(`invalid Drizzle relational result for ${path}`);
+  return rows;
+}
+/** SQL.decoder is @internal in the declarations; mapWith() sets it. */
+type DecodedSql = { decoder: DriverValueDecoder<unknown, unknown> };
+function decoderOf(
+  field: RelationalSelection[number]["field"],
+): DriverValueDecoder<unknown, unknown> {
+  if (is(field, Column)) return field;
+  return ((is(field, SQL) ? field : field.sql) as unknown as DecodedSql).decoder;
+}
+/** Same result shape as Drizzle's mapRelationalRow, but each value is decoded with
+ * its own column, so nested JSON values follow the same rules as top-level ones. */
+function relationalRow(
+  tables: TablesRelationalConfig,
+  table: TableRelationalConfig,
+  row: unknown[],
+  selection: RelationalSelection,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  // An extras key may be "__proto__"; defining it keeps it a data field.
+  const put = (key: string, value: unknown) =>
+    Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
+  for (const [i, item] of selection.entries()) {
+    const value = row[i];
+    if (!item.isJson) {
+      put(
+        item.tsKey,
+        value === null
+          ? null
+          : decoderOf(item.field).mapFromDriverValue(driverValue(item.field, value)),
+      );
+      continue;
+    }
+    const target = tables[item.relationTableTsKey!]!;
+    const nested = (sub: unknown) =>
+      relationalRow(
+        tables,
+        target,
+        relationalRows(sub, `${table.tsName}.${item.tsKey}`),
+        item.selection,
+      );
+    if (is(table.relations[item.tsKey], One)) put(item.tsKey, value === null ? null : nested(value));
+    else put(item.tsKey, relationalRows(value, `${table.tsName}.${item.tsKey}`).map(nested));
+  }
+  return result;
+}
+type RelationalMapper = (rows: unknown[][]) => unknown;
+/** Only mappers built here may reach the driver: Drizzle's own mapper decodes
+ * values without their column and cannot keep int64 or safe-number checks. */
+const relationalMappers = new WeakSet<Function>();
+function relationalMapper(
+  tables: TablesRelationalConfig,
+  table: TableRelationalConfig,
+  selection: RelationalSelection,
+  first: boolean,
+): RelationalMapper {
+  const map: RelationalMapper = (rows) => {
+    const mapped = rows.map((row) => relationalRow(tables, table, row, selection));
+    return first ? mapped[0] : mapped;
+  };
+  relationalMappers.add(map);
+  return map;
+}
+/** Drizzle 0.45.4 runtime fields of SQLiteRelationalQuery, private in its declarations. */
+type RelationalQueryState = {
+  schema: TablesRelationalConfig;
+  tableConfig: TableRelationalConfig;
+  session: SQLiteSession<"sync", DrizzleRunResult, Record<string, unknown>, Schema>;
+  mode: "many" | "first";
+  _toSQL(): {
+    query: BuildRelationalQueryResult;
+    builtQuery: Query;
+  };
+};
+class SqlikeRelationalQuery<TResult> extends SQLiteSyncRelationalQuery<TResult> {
+  static override readonly [entityKind]: string = "SqlikeSyncRelationalQuery";
+  /** @internal Drizzle's prepare(), sync() and execute() all call this. */
+  _prepare(isOneTimeQuery = false) {
+    const state = this as unknown as RelationalQueryState;
+    const { query, builtQuery } = state._toSQL();
+    const first = state.mode === "first";
+    return state.session[isOneTimeQuery ? "prepareOneTimeQuery" : "prepareQuery"](
+      builtQuery,
+      undefined,
+      first ? "get" : "all",
+      true,
+      relationalMapper(state.schema, state.tableConfig, query.selection, first),
+    );
+  }
+}
+class SqlikeRelationalQueryBuilder extends RelationalQueryBuilder<
+  "sync",
+  Record<string, unknown>,
+  Schema,
+  TableRelationalConfig
+> {
+  static override readonly [entityKind]: string =
+    "SqlikeRelationalQueryBuilder";
+  private query(config: object, mode: "many" | "first") {
+    return new SqlikeRelationalQuery(
+      this.fullSchema,
+      this.schema,
+      this.tableNamesMap,
+      this.table,
+      this.tableConfig,
+      this.dialect,
+      this.session as never,
+      config as never,
+      mode,
+    );
+  }
+  override findMany(config?: object) {
+    return this.query(config ?? {}, "many") as never;
+  }
+  override findFirst(config?: object) {
+    return this.query(config ? { ...config, limit: 1 } : { limit: 1 }, "first") as never;
+  }
+}
+/** Replace the builders BaseSQLiteDatabase created for `db.query`, also in transactions. */
+function installRelationalQueries(
+  db: {
+    _: {
+      fullSchema: Record<string, unknown>;
+      schema: Schema | undefined;
+      tableNamesMap: Record<string, string>;
+    };
+    query: unknown;
+  },
+  dialect: SQLiteSyncDialect,
+  session: SQLiteSession<"sync", DrizzleRunResult, Record<string, unknown>, Schema>,
+) {
+  const { fullSchema, schema, tableNamesMap } = db._;
+  if (!schema) return;
+  const query = db.query as Record<string, unknown>;
+  for (const [name, table] of Object.entries(schema))
+    query[name] = new SqlikeRelationalQueryBuilder(
+      "sync",
+      fullSchema,
+      schema,
+      tableNamesMap,
+      fullSchema[name] as never,
+      table,
+      dialect,
+      session as never,
+    );
 }
 function params(values: unknown[]): Value[] {
   return values.map((value) => {
@@ -151,6 +400,10 @@ export class DrizzleSession<
     arrayMode: boolean,
     customResultMapper?: (rows: unknown[][]) => unknown,
   ): DrizzlePrepared<T> {
+    if (customResultMapper && !relationalMappers.has(customResultMapper))
+      throw Error(
+        "Drizzle custom result mappers are supported only for SQLike db.query relational queries",
+      );
     return new DrizzlePrepared<T>(
       this,
       query,
@@ -205,6 +458,16 @@ class DrizzleTransaction<
   TSchema extends Schema,
 > extends SQLiteTransaction<"sync", DrizzleRunResult, TFull, TSchema> {
   static override readonly [entityKind]: string = "SqlikeDrizzleTransaction";
+  constructor(
+    resultType: "sync",
+    dialect: SQLiteSyncDialect,
+    session: DrizzleSession<TFull, TSchema>,
+    schema: RelationalSchemaConfig<TSchema> | undefined,
+    nestedIndex?: number,
+  ) {
+    super(resultType, dialect, session, schema, nestedIndex);
+    installRelationalQueries(this, dialect, session as never);
+  }
   override transaction<T>(
     callback: (tx: DrizzleTransaction<TFull, TSchema>) => T,
   ): T {
@@ -234,23 +497,11 @@ class DrizzlePrepared<
     return bound;
   }
   private mapped(rows: Value[][]): unknown {
-    if (this.customMapper)
-      throw Error(
-        "Drizzle relational custom result mappers are not supported; use select/JOIN",
-      );
+    if (this.customMapper) return this.customMapper(rows);
     return rows.map((row) =>
       mapper(
         this.fields!,
-        row.map((value, i) => {
-          const field = this.fields![i]!.field;
-          if (
-            typeof value === "bigint" &&
-            is(field, Column) &&
-            (field.dataType === "number" || field.dataType === "date")
-          )
-            return checkedNumber(value);
-          return value;
-        }),
+        row.map((value, i) => driverValue(this.fields![i]!.field, value)),
         this.joinsNotNullableMap,
       ),
     );
@@ -278,8 +529,14 @@ class DrizzlePrepared<
     });
   }
   get(values?: Record<string, unknown>): T["get"] {
-    const result = this.all(values) as unknown[];
-    return result[0] as T["get"];
+    if (!this.customMapper)
+      return (this.all(values) as unknown[])[0] as T["get"];
+    // A relational mapper receives the single row, as with Drizzle's own drivers.
+    const bound = this.bound(values);
+    return this.owner.atomic(() => {
+      const rows = this.owner.client.values(this.query.sql, bound);
+      return rows.length ? this.mapped(rows.slice(0, 1)) : undefined;
+    }) as T["get"];
   }
   values(values?: Record<string, unknown>): T["values"] {
     const bound = this.bound(values);
@@ -330,6 +587,7 @@ export function drizzle<
     logger,
   );
   const db = new SqlikeDrizzleDatabase<T>("sync", dialect, session, schema);
+  installRelationalQueries(db, dialect, session as never);
   Object.defineProperty(db, "$client", { value: client });
   sessions.set(
     db,
