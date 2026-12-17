@@ -228,17 +228,12 @@ const queries = (c: Case) => [
   { name: "statement", sql: c.sql, write: true },
   ...reads(c).map((sql, i) => ({ name: `read${i}`, sql })),
 ];
-// SQLike names the table, SQLite the columns, in a UNIQUE failure; the
-// official Wasm build prefixes the result code.
+// The official Wasm build prefixes the result code.
 const outcome = async (run: () => Value[][] | Promise<Value[][]>) => {
   try {
     return { rows: await run() };
   } catch (error) {
-    return {
-      error: (error as Error).message
-        .replace(/^SQLITE_\w+: sqlite3 result code \d+: /, "")
-        .replace(/^(UNIQUE constraint failed): .*$/, "$1"),
-    };
+    return { error: (error as Error).message.replace(/^SQLITE_\w+: sqlite3 result code \d+: /, "") };
   }
 };
 const message = (pattern: RegExp) => (error: unknown) =>

@@ -348,6 +348,7 @@ impl Binary for Store with fn read(r) {
     last_rowid: 0L,
     deferred: false,
     indexes: Map([]),
+    index_probes: Map([]),
     primary_indexes: Map([]),
     declaration_sources: Map([]),
     generated_plans: Map([]),

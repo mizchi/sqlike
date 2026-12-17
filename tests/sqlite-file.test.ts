@@ -137,6 +137,88 @@ test("pure MoonBit traverses table/index interiors and WITHOUT ROWID records in 
   }
 });
 
+// Largest gap between cells/freeblocks on table leaf pages (cells without
+// overflow), plus the offset of that page's fragment-count byte.
+function largestLeafGap(image: Uint8Array) {
+  const view = new DataView(image.buffer, image.byteOffset, image.byteLength);
+  const size = view.getUint16(16) === 1 ? 65536 : view.getUint16(16);
+  const usable = size - image[20]!;
+  const varint = (at: number) => {
+    let value = 0;
+    for (let k = 0; k < 9; k++) {
+      const byte = image[at + k]!;
+      if (k === 8) return [value * 256 + byte, at + 9] as const;
+      value = value * 128 + (byte & 0x7f);
+      if (byte < 0x80) return [value, at + k + 1] as const;
+    }
+    throw new Error("varint");
+  };
+  let best = { gap: 0, fragments: -1 };
+  for (let page = 0; page * size < image.length; page++) {
+    const base = page * size;
+    const header = base + (page === 0 ? 100 : 0);
+    if (image[header] !== 13) continue;
+    const count = view.getUint16(header + 3);
+    const content = view.getUint16(header + 5) || 65536;
+    const spans: [number, number][] = [];
+    for (let c = 0; c < count; c++) {
+      const pointer = view.getUint16(header + 8 + 2 * c);
+      const [payload, afterSize] = varint(base + pointer);
+      const [, afterRowid] = varint(afterSize);
+      assert.ok(payload <= usable - 35, "fixture rows must not overflow");
+      spans.push([pointer, Math.max(afterRowid - base + payload, pointer + 4)]);
+    }
+    for (let free = view.getUint16(header + 1); free !== 0; ) {
+      spans.push([free, free + view.getUint16(base + free + 2)]);
+      free = view.getUint16(base + free);
+    }
+    spans.sort((a, b) => a[0] - b[0]);
+    let end = content;
+    for (const [start, stop] of spans) {
+      if (start - end > best.gap) best = { gap: start - end, fragments: header + 7 };
+      end = stop;
+    }
+  }
+  return best;
+}
+
+test("pure MoonBit accepts adjacent fragments counted by the page header, as SQLite does", () => {
+  const f = fixture();
+  try {
+    f.db.raw.exec("CREATE TABLE t(id INTEGER PRIMARY KEY,a TEXT UNIQUE)");
+    let x = 7;
+    f.db.transaction(() => {
+      for (let i = 0; i < 500; i++) {
+        x = (x * 1103515245 + 12345) % 2147483648;
+        f.db.run("INSERT OR REPLACE INTO t(id,a) VALUES(?,?)", [
+          BigInt(1 + (x % 400)),
+          "v".repeat(x % 9) + String(x % 1000),
+        ]);
+      }
+    });
+    assert.equal(
+      f.db.all("PRAGMA integrity_check")[0]!.integrity_check,
+      "ok",
+    );
+    const image = f.image();
+    // A freed cell reused with a <4-byte remainder can sit next to an older
+    // fragment; SQLite only checks the page total (btree.c checkTreePage).
+    const { gap, fragments } = largestLeafGap(image);
+    assert.ok(gap > 3, `fixture needs adjacent fragments, largest gap ${gap}`);
+    const moon = MoonDatabase.fromSQLite(image);
+    equalQuery(f.db, moon, "SELECT * FROM t ORDER BY id");
+    equalQuery(f.db, moon, "SELECT * FROM t ORDER BY a");
+    const miscounted = image.slice();
+    miscounted[fragments] = (miscounted[fragments]! + 1) & 0xff;
+    assert.throws(
+      () => MoonDatabase.fromSQLite(miscounted),
+      /fragmented space count/,
+    );
+  } finally {
+    f.close();
+  }
+});
+
 test("pure MoonBit reads native AUTOINCREMENT high-water marks and the complete synchronization snapshot", () => {
   const f = fixture();
   try {

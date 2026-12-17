@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 9abdb3da1280e6b3de5b262d5d190fa858000d9e219aca5b86ef5b5256e3b651
+// Source SHA256: decc3d49d61f20400f01ad130002155a7ab273c1cb3d1242a466546c4510b971
 
 // Source: aggregate_filter.mbt
 
@@ -2447,6 +2447,7 @@ impl Binary for Store with fn read(r) {
     last_rowid: 0L,
     deferred: false,
     indexes: Map([]),
+    index_probes: Map([]),
     primary_indexes: Map([]),
     declaration_sources: Map([]),
     generated_plans: Map([]),
@@ -7836,61 +7837,171 @@ fn unique_keys(
 }
 
 ///|
+fn table_unique_index(table : Table, key : Array[Int32]) -> UniqueIndex {
+  {
+    name: "\u{0}unique:" +
+    table.name +
+    ":" +
+    key.map(column => column.to_string()).join(","),
+    parts: key.map(column => {
+      column,
+      expression: Column("", table.columns[column].name),
+      collation: table.columns[column].collation,
+      descending: false,
+    }),
+    predicate: None,
+  }
+}
+
+///|
+/// A WITHOUT ROWID table's INTEGER PRIMARY KEY index is created after its
+/// UNIQUE constraints, wherever the PRIMARY KEY appears.
+fn primary_index_last(table : Table) -> Bool {
+  let primary = primary_key(table)
+  table.without_rowid &&
+  primary.length() == 1 &&
+  table.columns[primary[0]].declared == "INTEGER" &&
+  table.columns[primary[0]].primary_desc != Some(true)
+}
+
+///|
+/// Whether the PRIMARY KEY's place among the UNIQUE constraints is known
+/// without reading the table SQL again.
+fn unique_order_known(table : Table) -> Bool {
+  let primary = primary_key(table)
+  primary.is_empty() ||
+  integer_primary(table) >= 0 ||
+  primary_index_last(table) ||
+  table.unique_keys.all(key => key == primary)
+}
+
+///|
+/// -1 when the stored SQL cannot be read back; the guess is kept then.
+fn table_primary_slot(table : Table) -> Int32 {
+  let p = lex(table.sql) catch { _ => return -1 }
+  ignore(parse_statement(p)) catch {
+    _ => return -1
+  }
+  p.primary_slot
+}
+
+///|
+/// UNIQUE and PRIMARY KEY indexes in SQLite's check order: the INTEGER PRIMARY
+/// KEY first, then each index newest first. A CREATE TABLE creates its
+/// constraints in order of appearance, before any CREATE UNIQUE INDEX, and a
+/// repeated key keeps its first place. The parser stores the PRIMARY KEY after
+/// the UNIQUE constraints; `exact` reads its place back from the table SQL.
 fn unique_indexes(
   store : Store,
   table : Table,
+  exact~ : Bool = false,
 ) -> Array[UniqueIndex] raise SqlError {
-  let keys = table.unique_keys.map(key => {
-    (
-      {
-        parts: key.map(column => {
-          column,
-          expression: Column("", table.columns[column].name),
-          collation: table.columns[column].collation,
-          descending: false,
-        }),
-        predicate: None,
-      } : UniqueIndex)
-  })
+  let keys = table.unique_keys.copy()
+  let primary = primary_key(table)
+  let mut rowid : Array[Int32]? = None
+  if !primary.is_empty() && keys.last() == Some(primary) {
+    ignore(keys.pop())
+    if integer_primary(table) >= 0 {
+      rowid = Some(primary)
+    } else {
+      let slot = if exact && !primary_index_last(table) {
+        table_primary_slot(table)
+      } else {
+        keys.length()
+      }
+      keys.insert(
+        if slot < 0 || slot > keys.length() {
+          keys.length()
+        } else {
+          slot
+        },
+        primary,
+      )
+    }
+  }
+  let declared : Array[Array[Int32]] = []
+  for key in keys {
+    if !declared.contains(key) && Some(key) != rowid {
+      declared.push(key)
+    }
+  }
+  let indexes = declared.map(key => table_unique_index(table, key))
   for obj in store.objects {
     if obj.kind == "index" &&
       obj.unique &&
       identifier(obj.table) == identifier(table.name) {
-      keys.push(object_index(obj, table))
+      indexes.push(object_index(obj, table))
     }
   }
-  keys
+  indexes.rev_in_place()
+  if rowid is Some(key) {
+    indexes.insert(0, table_unique_index(table, key))
+  }
+  indexes
 }
 
 ///|
+fn unique_conflict_in(
+  store : Store,
+  table : Table,
+  indexes : Array[UniqueIndex],
+  values : Array[Value],
+  excluded : Int64?,
+  skip : String?,
+) -> (StoredRow, UniqueIndex)? raise SqlError {
+  for index in indexes {
+    if Some(index.name) != skip &&
+      find_index_conflict(store, table, index, values, excluded) is Some(row) {
+      return Some((row, index))
+    }
+  }
+  None
+}
+
+///|
+/// The first index, in SQLite's check order, whose key another row holds.
+fn first_unique_conflict(
+  store : Store,
+  table : Table,
+  values : Array[Value],
+  excluded : Int64?,
+  skip~ : String? = None,
+) -> (StoredRow, UniqueIndex)? raise SqlError {
+  let indexes = unique_indexes(store, table)
+  guard unique_conflict_in(store, table, indexes, values, excluded, skip)
+    is Some(found) else {
+    return None
+  }
+  if unique_order_known(table) {
+    Some(found)
+  } else {
+    unique_conflict_in(
+      store,
+      table,
+      unique_indexes(store, table, exact=true),
+      values,
+      excluded,
+      skip,
+    )
+  }
+}
+
+///|
+/// Any row repeating a unique key, when which one does not matter.
 fn conflict_row(
   store : Store,
   table : Table,
   values : Array[Value],
   excluded : Int64?,
-  target : Array[Int32]?,
-  target_predicate~ : Expr? = None,
 ) -> StoredRow? raise SqlError {
-  let keys = unique_indexes(store, table).filter(index => {
-    target is None ||
-    (
-      target == Some(index.parts.map(f => f.column)) &&
-      (
-        index.predicate is None ||
-        (
-          index.predicate is Some(required) &&
-          target_predicate is Some(predicate) &&
-          index_predicate_implied(required, predicate)
-        )
-      )
-    )
-  })
-  for key in keys {
-    if find_index_conflict(store, table, key, values, excluded) is Some(row) {
-      return Some(row)
-    }
-  }
-  None
+  unique_conflict_in(
+    store,
+    table,
+    unique_indexes(store, table),
+    values,
+    excluded,
+    None,
+  ).map(found => found.0)
 }
 
 ///|
@@ -8072,22 +8183,36 @@ fn check_updated_row(
       }
     error => raise error
   }
-  for fields in unique_indexes(store, table) {
-    let key = fields.parts.map(f => f.column)
-    if fields.predicate is Some(_) ||
-      key.any(i => i < 0) ||
-      key_changed(key, previous.values, values) {
-      while find_index_conflict(store, table, fields, values, Some(previous.id))
-            is Some(duplicate) {
-        if policy == Some("ignore") {
-          return false
-        }
-        guard policy == Some("replace") &&
-          delete_row(store, table, duplicate, 0, store.triggers.recursive) else {
-          fail("UNIQUE constraint failed: " + table.name)
-        }
+  // SQLite checks the changed indexes in its order; REPLACE deletes in it too.
+  let mut indexes = unique_indexes(store, table)
+  let mut exact = unique_order_known(table)
+  let mut i = 0
+  while i < indexes.length() {
+    let index = indexes[i]
+    let key = index.parts.map(f => f.column)
+    if (
+        index.predicate is Some(_) ||
+        key.any(i => i < 0) ||
+        key_changed(key, previous.values, values)
+      ) &&
+      find_index_conflict(store, table, index, values, Some(previous.id))
+      is Some(duplicate) {
+      if !exact {
+        indexes = unique_indexes(store, table, exact=true)
+        exact = true
+        i = 0
+        continue
       }
+      if policy == Some("ignore") {
+        return false
+      }
+      guard policy == Some("replace") &&
+        delete_row(store, table, duplicate, 0, store.triggers.recursive) else {
+        fail(unique_failure(table, index))
+      }
+      continue
     }
+    i += 1
   }
   true
 }
@@ -8208,25 +8333,29 @@ fn insert_rows(
     columns.filter(i => columns.filter(j => i == j).length() == 1).length() else {
     fail("duplicate INSERT column")
   }
-  let mut target : Array[Int32]? = None
+  // SQLite takes the first matching index in its check order.
+  let mut target : UniqueIndex? = None
   if !stmt.target.is_empty() {
     let key = stmt.target.map(n => column_index(table, n))
-    guard unique_indexes(store, table).any(index => {
-      index.parts.map(f => f.column) == key &&
-      (
-        index.predicate is None ||
+    for index in unique_indexes(store, table) {
+      if index.parts.map(f => f.column) == key &&
         (
-          index.predicate is Some(required) &&
-          stmt.target_predicate is Some(predicate) &&
-          index_predicate_implied(required, predicate)
-        )
-      )
-    }) else {
+          index.predicate is None ||
+          (
+            index.predicate is Some(required) &&
+            stmt.target_predicate is Some(predicate) &&
+            index_predicate_implied(required, predicate)
+          )
+        ) {
+        target = Some(index)
+        break
+      }
+    }
+    guard target is Some(_) else {
       fail(
         "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint",
       )
     }
-    target = Some(key)
   }
   let result : Array[Environment] = []
   let empty_row = { id: 0L, values: Array::make(table.columns.length(), Null), }
@@ -8448,34 +8577,41 @@ fn insert_rows(
         }
       error => raise error
     }
-    let rowid_duplicate = if !table.without_rowid && !(explicit_id is Null) {
+    // SQLite checks an ON CONFLICT target first, then the rowid, then the
+    // other UNIQUE indexes in its order (an INTEGER PRIMARY KEY is the rowid).
+    let upsert = stmt.conflict == "nothing" || stmt.conflict == "update"
+    let target_duplicate = if upsert && target is Some(index) {
+      find_index_conflict(store, table, index, values, None)
+    } else {
+      None
+    }
+    let rowid_duplicate = if !table.without_rowid &&
+      ipk < 0 &&
+      !(explicit_id is Null) {
       candidate_rows(store, table, Some(id)).iter().next()
     } else {
       None
     }
-    let duplicate = match rowid_duplicate {
-      Some(row) => Some(row)
-      None => conflict_row(store, table, values, None, None)
+    let duplicate : (StoredRow, String)? = if target_duplicate is Some(row) {
+      Some((row, ""))
+    } else if rowid_duplicate is Some(row) {
+      Some((row, "UNIQUE constraint failed: " + table.name + ".rowid"))
+    } else {
+      first_unique_conflict(
+        store,
+        table,
+        values,
+        None,
+        skip=if upsert { target.map(index => index.name) } else { None },
+      ).map(found => (found.0, unique_failure(table, found.1)))
     }
-    if duplicate is Some(previous) {
+    if duplicate is Some((previous, failure)) {
       if stmt.conflict == "ignore" {
         return
       }
-      if stmt.conflict == "nothing" || stmt.conflict == "update" {
-        let matched = if target is None && rowid_duplicate is Some(row) {
-          Some(row)
-        } else {
-          conflict_row(
-            store,
-            table,
-            values,
-            None,
-            target,
-            target_predicate=stmt.target_predicate,
-          )
-        }
-        guard matched is Some(conflicting) && conflicting.id == previous.id else {
-          fail("UNIQUE constraint failed: " + table.name)
+      if upsert {
+        guard target is None || target_duplicate is Some(_) else {
+          fail(failure)
         }
         if stmt.conflict == "nothing" {
           return
@@ -8538,7 +8674,8 @@ fn insert_rows(
         if rowid_duplicate is Some(row) {
           ignore(delete_row(store, table, row, 0, store.triggers.recursive))
         }
-        while conflict_row(store, table, values, None, None) is Some(row) {
+        while first_unique_conflict(store, table, values, None)
+              is Some((row, _)) {
           ignore(delete_row(store, table, row, 0, store.triggers.recursive))
         }
         append_table_row(store, table, { id, values, })
@@ -8556,7 +8693,7 @@ fn insert_rows(
           )
         }
       } else {
-        fail("UNIQUE constraint failed: " + table.name)
+        fail(failure)
       }
     } else {
       append_table_row(store, table, { id, values, })
@@ -8959,10 +9096,18 @@ fn execute_statement(
           }
           store.objects.push(object)
           if object.unique {
+            // Only the new index can be violated; SQLite names it.
+            let index = object_index(object, table)
             for row in table.rows {
-              guard conflict_row(store, table, row.values, Some(row.id), None)
+              guard find_index_conflict(
+                  store,
+                  table,
+                  index,
+                  row.values,
+                  Some(row.id),
+                )
                 is None else {
-                fail("UNIQUE constraint failed: " + table.name)
+                fail(unique_failure(table, index))
               }
             }
           }
@@ -11688,7 +11833,7 @@ fn validate_store_rows(
         }
       }
       check_row(store, table, row.values, [])
-      guard conflict_row(store, table, row.values, Some(row.id), None) is None else {
+      guard conflict_row(store, table, row.values, Some(row.id)) is None else {
         fail("invalid Moon SQL image UNIQUE constraint")
       }
     }
@@ -13048,6 +13193,7 @@ fn schema_changed(store : Store) -> Unit {
     store.generated_plans.clear()
   }
   store.indexes.clear()
+  store.index_probes.clear()
   store.primary_indexes.clear()
   dirty_snapshot(store)
   store.cookie += 1
@@ -13073,9 +13219,23 @@ fn index_rows_for_fields(
   }
   rows.sort_by((a, b) => compare_index_rows(store, fields, a, b))
   let rows = index_pages(rows)
-  // Bound retained row references. Additional indexes can always be rebuilt.
-  if store.indexes.length() >= 4 {
-    store.indexes.clear()
+  // Bound retained row references, dropping other tables' oldest indexes
+  // first: one table's UNIQUE checks must not evict each other on every row.
+  if store.indexes.length() >= 8 {
+    let entries = store.indexes.to_array()
+    for (key, index) in entries {
+      if index.cookie != store.cookie {
+        ignore(store.indexes.remove(key))
+      }
+    }
+    for (key, index) in entries {
+      if store.indexes.length() < 8 {
+        break
+      }
+      if index.table != table.name {
+        ignore(store.indexes.remove(key))
+      }
+    }
   }
   store.indexes[name] = {
     table: table.name,
@@ -13134,6 +13294,43 @@ fn index_prefix_bound(
     }
     order < 0 || (after_equal && order == 0)
   })
+}
+
+///|
+/// A uniqueness probe uses a built index of the table. Building sorts the
+/// table, so a large table is scanned by its first probes instead: once about
+/// log2(rows) scans have run, the index is built and later writes keep it.
+fn unique_index_rows(
+  store : Store,
+  table : Table,
+  index : UniqueIndex,
+  fields : Array[IndexField],
+) -> IndexRows? {
+  if store.indexes.get(index.name) is Some(cached) &&
+    cached.cookie == store.cookie &&
+    cached.fields == fields {
+    return Some(cached.rows)
+  }
+  let rows = table.rows.length()
+  let mut limit = 0
+  let mut n = rows
+  while n > 1 {
+    n = n / 2
+    limit += 1
+  }
+  let probes = store.index_probes.get(index.name).unwrap_or(0) + 1
+  if rows < 64 || probes < limit {
+    if store.index_probes.length() >= 64 {
+      store.index_probes.clear()
+    }
+    store.index_probes[index.name] = probes
+    return None
+  }
+  ignore(store.index_probes.remove(index.name))
+  // An index whose predicate cannot be evaluated for every row is scanned.
+  Some(index_rows_for_fields(store, table, index.name, fields, index.predicate)) catch {
+    _ => None
+  }
 }
 
 // Source: index_definition.mbt
@@ -13200,8 +13397,23 @@ priv struct IndexKey {
 
 ///|
 priv struct UniqueIndex {
+  /// The index object's name, or a NUL-prefixed key for a table constraint.
+  name : String
   parts : Array[IndexKey]
   predicate : Expr?
+}
+
+///|
+/// SQLite names the key columns, or the index when a key part is an expression.
+fn unique_failure(table : Table, index : UniqueIndex) -> String {
+  let detail = if index.parts.any(p => p.column < 0) {
+    "index '" + index.name.replace_all(old="'", new="''") + "'"
+  } else {
+    index.parts
+    .map(p => table.name + "." + table.columns[p.column].name)
+    .join(", ")
+  }
+  "UNIQUE constraint failed: " + detail
 }
 
 ///|
@@ -13357,7 +13569,11 @@ fn object_index(
   object : SchemaObject,
   table : Table,
 ) -> UniqueIndex raise SqlError {
-  { parts: index_keys(table, object), predicate: object.index_predicate, }
+  {
+    name: object.name,
+    parts: index_keys(table, object),
+    predicate: object.index_predicate,
+  }
 }
 
 ///|
@@ -13396,6 +13612,46 @@ fn find_index_conflict(
         excluded != Some(row.id)
       })
     }
+  }
+  if index.parts.all(p => p.column >= 0) {
+    let fields = index.parts.map(p => {
+      column: p.column,
+      collation: p.collation,
+      descending: p.descending,
+    })
+    if unique_index_rows(store, table, index, fields) is Some(rows) {
+      // Equal keys are adjacent in the index order; skip only the excluded row.
+      let end = index_prefix_bound(store, rows, fields, key, true)
+      for i in index_prefix_bound(store, rows, fields, key, false)..<end {
+        if excluded != Some(rows[i].id) {
+          return Some(rows[i])
+        }
+      }
+      return None
+    }
+    // A first lookup scans without building per-row key arrays.
+    for row in table.rows {
+      if excluded == Some(row.id) {
+        continue
+      }
+      let mut equal = true
+      for i, part in index.parts {
+        if compare_stored(
+            store,
+            key[i],
+            row.values[part.column],
+            part.collation,
+          ) !=
+          0 {
+          equal = false
+          break
+        }
+      }
+      if equal && cached_index_member(store, table, index.predicate, row) {
+        return Some(row)
+      }
+    }
+    return None
   }
   for row in table.rows {
     if excluded == Some(row.id) {
@@ -18612,6 +18868,8 @@ priv struct Store {
   // Derived, bounded execution state; excluded from images and compiled artifacts.
   primary_indexes : Map[String, PrimaryIndex]
   indexes : Map[String, CachedIndex]
+  // Uniqueness probes answered by a scan, per index not yet built.
+  index_probes : Map[String, Int32]
   declaration_sources : Map[String, Array[String]]
   generated_plans : Map[String, GeneratedPlan]
   mut dirty : DirtyState
@@ -18805,6 +19063,7 @@ pub fn database_open() -> Database {
       foreign_keys: true,
       deferred: false,
       indexes: Map([]),
+      index_probes: Map([]),
       primary_indexes: Map([]),
       declaration_sources: Map([]),
       generated_plans: Map([]),
@@ -18863,6 +19122,7 @@ fn copy_store(store : Store) -> Store {
     }),
     objects: store.objects.copy(),
     indexes: Map([]),
+    index_probes: Map([]),
     primary_indexes: Map(
       store.primary_indexes.to_array().map(pair => (pair.0, { ..pair.1, })),
     ),
@@ -19305,6 +19565,8 @@ priv struct Parser {
   mut derived : Int32
   parameter_names : Map[String, Int32]
   mut depth : Int32
+  // How many UNIQUE constraints of a CREATE TABLE precede its PRIMARY KEY.
+  mut primary_slot : Int32
 }
 
 ///|
@@ -19578,6 +19840,7 @@ fn lex(sql : String) -> Parser raise SqlError {
     derived: 0,
     parameter_names: Map([]),
     depth: 0,
+    primary_slot: -1,
   }
 }
 
@@ -20763,6 +21026,9 @@ fn parse_statement(
             references.push((names, p.foreign_reference()))
           } else if p.take("primary") {
             p.expect("key")
+            if p.primary_slot < 0 {
+              p.primary_slot = uniques.length()
+            }
             for n in p.names(ordered=true) {
               primary.push(n)
             }
@@ -20781,6 +21047,9 @@ fn parse_statement(
             columns.push(col)
             if col.primary > 0 {
               primary.push(col.name)
+              if p.primary_slot < 0 {
+                p.primary_slot = uniques.length()
+              }
             }
             if unique {
               uniques.push([col.name])
@@ -21367,7 +21636,7 @@ fn flush_row(
     fail("duplicate flush rowid")
   }
   check_row(store, table, row.values, [])
-  guard conflict_row(store, table, row.values, except, None) is None else {
+  guard conflict_row(store, table, row.values, except) is None else {
     fail("flush UNIQUE constraint failed")
   }
 }
@@ -26945,13 +27214,12 @@ fn SQLiteFile::walk(
     guard span.0 >= end && span.1 > span.0 && span.1 <= file.usable else {
       fail("corrupt SQLite: overlapping cells/freeblocks")
     }
-    let gap = span.0 - end
-    guard gap <= 3 else { fail("corrupt SQLite: unlisted free space") }
-    actual_fragments += gap
+    // SQLite counts every gap as fragmentation; adjacent fragments may
+    // exceed three bytes, so only the total must match the page header.
+    actual_fragments += span.0 - end
     end = span.1
   }
-  let gap = file.usable - end
-  guard gap <= 3 && actual_fragments + gap == fragments else {
+  guard actual_fragments + file.usable - end == fragments else {
     fail("corrupt SQLite: fragmented space count")
   }
   if interior {
@@ -27315,18 +27583,7 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       }
       [object_index(object, table)]
     } else {
-      table.unique_keys.map(key => {
-        (
-          {
-            parts: key.map(column => {
-              column,
-              expression: Column("", table.columns[column].name),
-              collation: table.columns[column].collation,
-              descending: false,
-            }),
-            predicate: None,
-          } : UniqueIndex)
-      })
+      table.unique_keys.map(key => table_unique_index(table, key))
     }
     guard alternatives.any(index => {
       sqlite_index_matches(candidate, table, index, records)
@@ -28807,6 +29064,7 @@ impl @json.FromJson for Store with fn from_json(json, path) {
     foreign_keys: image.foreign_keys,
     deferred: image.deferred,
     indexes: Map([]),
+    index_probes: Map([]),
     primary_indexes: Map([]),
     declaration_sources: Map([]),
     generated_plans: Map([]),
@@ -30667,6 +30925,7 @@ fn restore_transaction(store : Store, state : Store) -> Unit {
   store.encoding = copy.encoding
   store.dirty = copy.dirty
   store.indexes.clear()
+  store.index_probes.clear()
   store.primary_indexes.clear()
 }
 

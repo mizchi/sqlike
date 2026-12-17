@@ -470,6 +470,11 @@ update-from-join-bench *args:
     pnpm build:moon-wasm
     pnpm exec node --expose-gc --import tsx scripts/bench-update-from-join.ts {{args}}
 
+unique-conflict-bench *args:
+    pnpm build:core
+    pnpm build:moon-wasm
+    pnpm exec node --expose-gc --import tsx scripts/bench-unique-conflict.ts {{args}}
+
 # Short prepared cursor samples at 5k/100k rows, including optional frozen baseline.
 row-values-bench *args:
     pnpm build:core

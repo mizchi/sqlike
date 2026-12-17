@@ -38,12 +38,11 @@ INSERT INTO t(b) SELECT last_insert_rowid() FROM u;
 - FROMの結合、ON、FROM subqueryは行を挿入する前に作る。そこで起こるエラーは本家では前の行の挿入の後に出るため、失敗後の`last_insert_rowid()`が異なる（本家は前の行の値、SQLikeは文の前の値）。メッセージと表の内容は同じ。
 - GROUP BYとwindowのSELECT、UNION ALLの鎖のその種のarmは全行を先に計算する。後のgroupのエラーが前のgroupの制約違反より先に出る。
 - `INSERT OR FAIL`は未対応のまま（`unsupported conflict algorithm`）。
-- `INSERT OR REPLACE … ON CONFLICT … DO UPDATE`は、ON CONFLICTの対象以外の制約の衝突をREPLACEで解決せず、制約違反で失敗する（本家は置き換える）。
-- UNIQUEの失敗の文言は本家の`UNIQUE constraint failed: t.a`ではなく`UNIQUE constraint failed: t`。
+- `INSERT OR REPLACE` / `OR IGNORE … ON CONFLICT … DO UPDATE`は、ON CONFLICTの対象以外の制約の衝突をREPLACE / IGNOREで解決せず、制約違反で失敗する（本家は置き換える・飛ばす）。
 - 失敗した文の後の`changes()`は、prepare時のエラーでも0になる（本家は前の値を保つ）。実行時のエラーでは本家も0。
 - windowを使うSELECTの行の順序（ORDER BYなし）は入力の順で、本家のwindowのsort順と異なる。挿入するrowidの順もそれに従う。
 - 先頭のWITH（`WITH … INSERT`）は構文エラーのまま。
 
 ## 検証
 
-[差分テスト](../../tests/sqlike-insert-select-streaming.test.ts)は、受理する48例を本家Nodeと通常SQL / AOT / binary定義の各JS / Wasmで比較する。文の結果、`changes()`、`last_insert_rowid()`、関係する全表の内容が対象。行ごとのWHERE / DISTINCT / LIMIT / OFFSET / 結合、行に依存するsubqueryとしないsubquery、UNION ALLの鎖のLIMIT / OFFSETと集約のarm、先に計算する形（集約・RETURNING・対象表を読む・INSERT trigger）、REPLACE / DO UPDATE / DO NOTHINGと外部キー・`UPDATE OF` triggerを含む。失敗する12例は、エラー（UNIQUEは表名・列名を除く）と失敗後の状態を同じ6経路で比べる。拒否する18例は、本家が受理すること、6経路で拒否し表と`last_insert_rowid()`が変わらないことを確かめる。recursive_triggersの有無によるREPLACEの判定、値の個数の検査と文言、全78例での3.53.4と3.54.1の一致も確かめる。
+[差分テスト](../../tests/sqlike-insert-select-streaming.test.ts)は、受理する48例を本家Nodeと通常SQL / AOT / binary定義の各JS / Wasmで比較する。文の結果、`changes()`、`last_insert_rowid()`、関係する全表の内容が対象。行ごとのWHERE / DISTINCT / LIMIT / OFFSET / 結合、行に依存するsubqueryとしないsubquery、UNION ALLの鎖のLIMIT / OFFSETと集約のarm、先に計算する形（集約・RETURNING・対象表を読む・INSERT trigger）、REPLACE / DO UPDATE / DO NOTHINGと外部キー・`UPDATE OF` triggerを含む。失敗する12例は、エラーの文言と失敗後の状態を同じ6経路で比べる。拒否する18例は、本家が受理すること、6経路で拒否し表と`last_insert_rowid()`が変わらないことを確かめる。recursive_triggersの有無によるREPLACEの判定、値の個数の検査と文言、全78例での3.53.4と3.54.1の一致も確かめる。

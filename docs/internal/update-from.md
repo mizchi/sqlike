@@ -103,7 +103,7 @@ SET値は従来どおり全対象行について書き込み前に確定する�
 | 100,000 | 集約subquery | 101.58 | 未計測 | 2081.73 | 未計測 | 1256.06 |
 | 100,000 | WITHOUT ROWIDの主キー | 46.08 | 上限で拒否 | 1063.52 | 上限で拒否 | 546.80 |
 
-変更前は5千行以上の一般結合が100万組の上限で拒否された。変更前のGROUP BYは異なるkeyの数の二乗に比例する時間がかかるため、10万行の集約subqueryの変更前は計測していない。IPK探索の差は、書込時の再探索とrowid探索での値生成の省略による。10万行の一般結合はSQLiteとの差がJSで10〜23倍、Wasmで6〜12倍残る。5万行のTEXT列結合をJSでprofileすると、GCを除く文の実行時間のうち、候補表の構築と対象ごとのkey生成が約4割、書込が約2割、WHERE / SETの評価が約2割、元行の実体化が約1.5割を占めた。keyはIN listの索引と同じJSON文字列で、TEXTごとに生成する。UNIQUEの二次索引を持つ元表は、SQLite画像importの衝突検査が全行走査のため除いた（TODOのP14）。
+変更前は5千行以上の一般結合が100万組の上限で拒否された。変更前のGROUP BYは異なるkeyの数の二乗に比例する時間がかかるため、10万行の集約subqueryの変更前は計測していない。IPK探索の差は、書込時の再探索とrowid探索での値生成の省略による。10万行の一般結合はSQLiteとの差がJSで10〜23倍、Wasmで6〜12倍残る。5万行のTEXT列結合をJSでprofileすると、GCを除く文の実行時間のうち、候補表の構築と対象ごとのkey生成が約4割、書込が約2割、WHERE / SETの評価が約2割、元行の実体化が約1.5割を占めた。keyはIN listの索引と同じJSON文字列で、TEXTごとに生成する。UNIQUEの二次索引を持つ元表は、SQLite画像importの衝突検査が全行走査のため除いた（その後P14で範囲検索にした。[unique-conflict.md](unique-conflict.md)）。
 
 [全サンプル・SQL・SQLite plan・source / artifact hash](../../measurements/update-from-join-paired.json)
 

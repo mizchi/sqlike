@@ -443,13 +443,12 @@ fn SQLiteFile::walk(
     guard span.0 >= end && span.1 > span.0 && span.1 <= file.usable else {
       fail("corrupt SQLite: overlapping cells/freeblocks")
     }
-    let gap = span.0 - end
-    guard gap <= 3 else { fail("corrupt SQLite: unlisted free space") }
-    actual_fragments += gap
+    // SQLite counts every gap as fragmentation; adjacent fragments may
+    // exceed three bytes, so only the total must match the page header.
+    actual_fragments += span.0 - end
     end = span.1
   }
-  let gap = file.usable - end
-  guard gap <= 3 && actual_fragments + gap == fragments else {
+  guard actual_fragments + file.usable - end == fragments else {
     fail("corrupt SQLite: fragmented space count")
   }
   if interior {
