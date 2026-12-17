@@ -46,11 +46,11 @@ test("UPDATE FROM slots and fallback preserve lazy CASE, NOCASE, BLOB, shadowed 
           optimizers: enabled ? ["updateFromLookup"] : [],
           minify: false,
         });
-        if (!enabled)
-          assert.doesNotMatch(
-            await readFile(join(built.directory, "runtime.js"), "utf8"),
-            /function [^\n]*prepare__update__from__slots\(/,
-          );
+        if (!enabled) {
+          const code = await readFile(join(built.directory, "runtime.js"), "utf8");
+          assert.doesNotMatch(code, /function [^\n]*prepare__update__from__slots\(/);
+          assert.doesNotMatch(code, /function [^\n]*update__from__(hash|buckets|candidates|uniform)\(/);
+        }
         const js = await import(
             pathToFileURL(join(built.directory, "runtime.js")).href
           ),

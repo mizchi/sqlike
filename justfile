@@ -464,6 +464,12 @@ update-from-bench *args:
     pnpm build:moon-wasm
     pnpm exec node --expose-gc --import tsx scripts/bench-update-from.ts {{args}}
 
+# General UPDATE FROM joins (hash candidates) with an optional frozen baseline.
+update-from-join-bench *args:
+    pnpm build:core
+    pnpm build:moon-wasm
+    pnpm exec node --expose-gc --import tsx scripts/bench-update-from-join.ts {{args}}
+
 # Short prepared cursor samples at 5k/100k rows, including optional frozen baseline.
 row-values-bench *args:
     pnpm build:core

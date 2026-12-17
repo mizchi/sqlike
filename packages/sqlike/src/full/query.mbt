@@ -460,26 +460,22 @@ fn select_relation_in(
   let groups : Array[Array[Environment]] = []
   if CAP_QUERY_GROUP_BY && !select.groups.is_empty() {
     let collations = select.groups.map(e => expression_collation(e, base))
-    let keys : Array[Array[Value]] = []
+    // Groups keep first-appearance order. Keys compare like `compare_stored`:
+    // integral REAL joins INTEGER, NOCASE / RTRIM fold text, NULLs are equal.
+    let keys : Map[String, Int32] = Map([])
     for row in input {
       let values = select.groups.map(e => evaluate(e, { ..base, row, }))
-      let mut found = -1
-      for i, key in keys {
-        if key.length() == values.length() &&
-          key
-          .mapi((j, v) => {
-            compare_stored(store, v, values[j], collations[j]) == 0
-          })
-          .all(v => v) {
-          found = i
-          break
+      let key = Json::array(
+        values.mapi((j, v) => {
+          primary_part_key(v, "", collations[j]).unwrap_or(value_json(Null))
+        }),
+      ).stringify()
+      match keys.get(key) {
+        Some(found) => groups[found].push(row)
+        None => {
+          keys[key] = groups.length()
+          groups.push([row])
         }
-      }
-      if found < 0 {
-        keys.push(values)
-        groups.push([row])
-      } else {
-        groups[found].push(row)
       }
     }
   } else if select.projections.any(p => aggregate(p.expression)) {

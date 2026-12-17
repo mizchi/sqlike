@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: dc05a338b0779be582399da989d6509f3860b16d770d0140f618578aea3128fa
+// Source SHA256: f6ec5069be6894b4fa0f650ad977b6c2da228c091b3ef782b07a54207b3bb2a2
 
 // Source: aggregate_filter.mbt
 
@@ -21945,26 +21945,22 @@ fn select_relation_in(
   let groups : Array[Array[Environment]] = []
   if CAP_QUERY_GROUP_BY && !select.groups.is_empty() {
     let collations = select.groups.map(e => expression_collation(e, base))
-    let keys : Array[Array[Value]] = []
+    // Groups keep first-appearance order. Keys compare like `compare_stored`:
+    // integral REAL joins INTEGER, NOCASE / RTRIM fold text, NULLs are equal.
+    let keys : Map[String, Int32] = Map([])
     for row in input {
       let values = select.groups.map(e => evaluate(e, { ..base, row, }))
-      let mut found = -1
-      for i, key in keys {
-        if key.length() == values.length() &&
-          key
-          .mapi((j, v) => {
-            compare_stored(store, v, values[j], collations[j]) == 0
-          })
-          .all(v => v) {
-          found = i
-          break
+      let key = Json::array(
+        values.mapi((j, v) => {
+          primary_part_key(v, "", collations[j]).unwrap_or(value_json(Null))
+        }),
+      ).stringify()
+      match keys.get(key) {
+        Some(found) => groups[found].push(row)
+        None => {
+          keys[key] = groups.length()
+          groups.push([row])
         }
-      }
-      if found < 0 {
-        keys.push(values)
-        groups.push([row])
-      } else {
-        groups[found].push(row)
       }
     }
   } else if select.projections.any(p => aggregate(p.expression)) {
@@ -28289,19 +28285,35 @@ fn execute_update(
 priv struct PreparedUpdateFromPlan {
   source : Selection
   target_layout : Environment
+  source_layout : Environment
   setters : Array[UpdateFromSetter]
   lookup : UpdateFromLookup?
   slots : UpdateFromSlots?
+  hash : UpdateFromHash?
   in_lists : Array[PreparedInList]
 }
 
 ///|
+/// `target` locates the source row of a rowid lookup; a materialized source
+/// has none and reads each candidate's values by position.
 priv struct UpdateFromSlots {
   layout : Environment
   columns : Array[BoundRowSlot]
-  target : BoundExpression
+  target : BoundExpression?
   predicate : BoundExpression
   setters : Array[BoundExpression]
+}
+
+///|
+/// A `target = source` column conjunct of a WHERE that cannot raise. Each side
+/// gets the affinity and the collation of that comparison, so equal keys are
+/// exactly the pairs whose `=` is true. Every candidate still tests the WHERE.
+priv struct UpdateFromHash {
+  target : BoundExpression
+  source : Int32
+  target_affinity : String
+  source_affinity : String
+  collation : String
 }
 
 ///|
@@ -28319,9 +28331,10 @@ priv struct UpdateFromLookup {
 }
 
 ///|
+/// The matched row keeps its original key: stored rows are replaced, never
+/// changed in place, so it also locates the row again after a trigger.
 priv struct PendingFromUpdate {
-  target_id : Int64
-  original_key : String?
+  row : StoredRow
   assignments : Array[Value]
 }
 
@@ -28415,7 +28428,10 @@ fn prepare_update_from(
     source_layout,
     source.predicate,
   )
-  let slots = if OPT_UPDATE_FROM_LOOKUP && lookup is Some(lookup) {
+  // A materialized source is read by position only when no merged USING /
+  // NATURAL column needs the generic resolver; rows are checked again at run.
+  let slots = if OPT_UPDATE_FROM_LOOKUP &&
+    (lookup is Some(_) || !source_layout.any(b => b.join_column is Some(_))) {
     Some(
       prepare_update_from_slots(
         lookup,
@@ -28426,6 +28442,17 @@ fn prepare_update_from(
         source.predicate,
         setters,
       ),
+    )
+  } else {
+    None
+  }
+  let hash = if OPT_UPDATE_FROM_LOOKUP && lookup is None {
+    update_from_hash(
+      source.predicate,
+      source.predicate,
+      evaluation(store, params, target_layout),
+      source_layout,
+      joined,
     )
   } else {
     None
@@ -28451,9 +28478,11 @@ fn prepare_update_from(
     from_plan: Some({
       source,
       target_layout,
+      source_layout,
       setters: resolved,
       lookup,
       slots,
+      hash,
       in_lists,
     }),
   }
@@ -28523,7 +28552,7 @@ fn update_from_source_rows(
     is Some(id) else {
     return []
   }
-  match update_from_source_row(store, rows, id) {
+  match update_from_source_row(rows, id) {
     Some(row) =>
       [row_environment(store.tables[lookup.table_slot], row, lookup.qualifier)]
     None => []
@@ -28531,18 +28560,9 @@ fn update_from_source_rows(
 }
 
 ///|
-fn update_from_source_row(
-  store : Store,
-  rows : IndexRows,
-  id : Int64,
-) -> StoredRow? raise SqlError {
-  let at = index_prefix_bound(
-    store,
-    rows,
-    [{ column: -1, collation: "binary", descending: false, }],
-    [Integer(id)],
-    false,
-  )
+fn update_from_source_row(rows : IndexRows, id : Int64) -> StoredRow? {
+  // The rowid order cache compares bare int64 ids; no Value is built per probe.
+  let at = rows.bound(row => row.id < id)
   guard at < rows.length() && rows[at].id == id else { return None }
   Some(rows[at])
 }
@@ -28566,6 +28586,9 @@ fn execute_update_from(
   let with_triggers = store.objects.any(o => {
     o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
   })
+  // Only a trigger or a foreign key action can change or delete a matched row
+  // before its own write; SQLite then reads it again by its original key.
+  let rereads = with_triggers || foreign_actions_possible(store, table, true)
   store.changes = 0
   let budget = in_cache_budget()
   let in_lists = in_list_frames(from.in_lists, budget~)
@@ -28581,6 +28604,23 @@ fn execute_update_from(
   } else {
     []
   }
+  // Position reads and keys use the prepared source layout. Rows whose merged,
+  // JSON or per-row affinity metadata differ from it use the generic resolver.
+  let uniform = OPT_UPDATE_FROM_LOOKUP &&
+    lookup_rows is None &&
+    update_from_uniform(from.source_layout, sources)
+  let slot_rows = match from.slots {
+    Some(_) if uniform => Some(sources.map(row => update_from_values(row)))
+    _ => None
+  }
+  // Kept non-optional: an Option whose only Some is behind a disabled
+  // optimizer flag crashes the wasm-gc linker (moonc 0.10.21).
+  let hashed = uniform && store.encoding.unwrap_or(1) == 1
+  let integers : Map[Int64, Array[Int32]] = Map([])
+  let keys : Map[String, Array[Int32]] = Map([])
+  if from.hash is Some(hash) && hashed {
+    update_from_buckets(hash, sources, integers, keys)
+  }
   let targets = table.rows.copy()
   if table.without_rowid {
     let fields = primary_key(table).map(i => {
@@ -28595,22 +28635,22 @@ fn execute_update_from(
   let pending : Array[PendingFromUpdate] = []
   let mut visits = 0
   for previous in targets {
+    let target_input : BoundInput = {
+      store,
+      params,
+      row: previous,
+      layout: from.target_layout,
+      context: None,
+      in_lists,
+      joined: None,
+    }
     if OPT_UPDATE_FROM_LOOKUP &&
       from.slots is Some(slots) &&
-      from.lookup is Some(_) &&
+      slots.target is Some(target) &&
       lookup_rows is Some(source_rows) {
-      let target_input : BoundInput = {
-        store,
-        params,
-        row: previous,
-        layout: from.target_layout,
-        context: None,
-        in_lists,
-        joined: None,
-      }
-      let id = bound_rowid(evaluate_bound(slots.target, target_input))
+      let id = bound_rowid(evaluate_bound(target, target_input))
       if id is Some(id) {
-        if update_from_source_row(store, source_rows, id) is Some(source) {
+        if update_from_source_row(source_rows, id) is Some(source) {
           let input : BoundInput = {
             store,
             params,
@@ -28622,12 +28662,56 @@ fn execute_update_from(
           }
           if truth(evaluate_bound(slots.predicate, input)) == 1 {
             pending.push({
-              target_id: previous.id,
-              original_key: target_row_key(table, previous),
+              row: previous,
               assignments: slots.setters.map(e => evaluate_bound(e, input)),
             })
           }
         }
+      }
+      continue
+    }
+    if OPT_UPDATE_FROM_LOOKUP &&
+      from.slots is Some(slots) &&
+      slot_rows is Some(slot_rows) {
+      let candidates = match from.hash {
+        Some(hash) if hashed =>
+          Some(update_from_candidates(hash, integers, keys, target_input))
+        _ => None
+      }
+      let count = match candidates {
+        Some(candidates) => candidates.length()
+        None => slot_rows.length()
+      }
+      let mut matched : BoundInput? = None
+      for c in 0..<count {
+        visits += 1
+        guard visits <= 1000000 else { fail("UPDATE FROM join resource limit") }
+        let source = match candidates {
+          Some(candidates) => slot_rows[candidates[c]]
+          None => slot_rows[c]
+        }
+        let input : BoundInput = {
+          store,
+          params,
+          row: previous,
+          layout: slots.layout,
+          context: None,
+          in_lists,
+          joined: Some({ source, slots: slots.columns, }),
+        }
+        if truth(evaluate_bound(slots.predicate, input)) != 1 {
+          continue
+        }
+        guard matched is None else {
+          fail("unsupported UPDATE FROM: multiple source rows match target row")
+        }
+        matched = Some(input)
+      }
+      if matched is Some(input) {
+        pending.push({
+          row: previous,
+          assignments: slots.setters.map(e => evaluate_bound(e, input)),
+        })
       }
       continue
     }
@@ -28653,8 +28737,7 @@ fn execute_update_from(
     }
     if matched is Some(row) {
       pending.push({
-        target_id: previous.id,
-        original_key: target_row_key(table, previous),
+        row: previous,
         assignments: from.setters.map(s => {
           evaluate(s.expression, { ..context, row, })
         }),
@@ -28678,12 +28761,11 @@ fn execute_update_from(
   for update in pending {
     // SQLite's temporary update table is keyed by the original physical key.
     // WITHOUT ROWID keys may move or be deleted/reinserted by an earlier trigger.
-    let current = current_target_row(
-      store,
-      table,
-      update.original_key,
-      update.target_id,
-    )
+    let current = if rereads {
+      reread_target_row(store, table, update.row)
+    } else {
+      Some(update.row)
+    }
     guard current is Some(previous) else { continue }
     let values = previous.values.copy()
     for i, setter in from.setters {
@@ -28714,8 +28796,190 @@ fn execute_update_from(
 }
 
 ///|
+/// The relation is materialized before the first write, so its values are
+/// read by position through the same slot IR as the rowid lookup.
+fn update_from_values(row : Environment) -> StoredRow {
+  { id: 0L, values: row.map(b => b.value), }
+}
+
+///|
+fn update_from_uniform(layout : Environment, rows : Array[Environment]) -> Bool {
+  for row in rows {
+    guard row.length() == layout.length() else { return false }
+    for i, b in row {
+      let t = layout[i]
+      guard b.name == t.name &&
+        b.qualifier == t.qualifier &&
+        b.affinity == t.affinity &&
+        b.collation == t.collation &&
+        b.hidden == t.hidden &&
+        b.readable &&
+        b.join_column is None &&
+        b.json_value == 0 &&
+        t.json_value == 0 else {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
+fn update_from_buckets(
+  hash : UpdateFromHash,
+  sources : Array[Environment],
+  integers : Map[Int64, Array[Int32]],
+  keys : Map[String, Array[Int32]],
+) -> Unit {
+  for j, row in sources {
+    let value = apply_affinity(row[hash.source].value, hash.source_affinity)
+    match in_list_integer_key(value) {
+      Some(n) =>
+        match integers.get(n) {
+          Some(bucket) => bucket.push(j)
+          None => integers[n] = [j]
+        }
+      None =>
+        if primary_part_key(value, "", hash.collation) is Some(key) {
+          let key = key.stringify()
+          match keys.get(key) {
+            Some(bucket) => bucket.push(j)
+            None => keys[key] = [j]
+          }
+        }
+    }
+  }
+}
+
+///|
+fn update_from_candidates(
+  hash : UpdateFromHash,
+  integers : Map[Int64, Array[Int32]],
+  keys : Map[String, Array[Int32]],
+  target : BoundInput,
+) -> Array[Int32] raise SqlError {
+  let value = apply_affinity(
+    evaluate_bound(hash.target, target),
+    hash.target_affinity,
+  )
+  let found = match in_list_integer_key(value) {
+    Some(n) => integers.get(n)
+    None =>
+      match primary_part_key(value, "", hash.collation) {
+        Some(key) => keys.get(key.stringify())
+        None => None
+      }
+  }
+  found.unwrap_or([])
+}
+
+///|
+/// Find a hashable conjunct. The whole WHERE must be free of operations that
+/// can raise, because pairs outside the bucket are no longer evaluated.
+fn update_from_hash(
+  predicate : Expr,
+  conjunct : Expr,
+  target : Evaluation,
+  source_layout : Environment,
+  joined : Evaluation,
+) -> UpdateFromHash? raise SqlError {
+  guard update_from_pure(predicate) else { return None }
+  if conjunct is Binary("and", a, b) {
+    if update_from_hash(predicate, a, target, source_layout, joined)
+      is Some(hash) {
+      return Some(hash)
+    }
+    return update_from_hash(predicate, b, target, source_layout, joined)
+  }
+  guard conjunct is Binary(op, left, right) && (op == "=" || op == "==") else {
+    return None
+  }
+  for (target_side, source_side) in [(left, right), (right, left)] {
+    guard update_from_column(target_side) is Some((tq, tn)) &&
+      update_from_column(source_side) is Some((sq, sn)) &&
+      find_binding(target.row, tq, tn) is Some(_) &&
+      find_binding(source_layout, tq, tn) is None &&
+      find_binding(source_layout, sq, sn) is Some(found) &&
+      find_binding(target.row, sq, sn) is None &&
+      found.join_column is None else {
+      continue
+    }
+    let mut source = -1
+    for i, b in source_layout {
+      if b.name == found.name && b.qualifier == found.qualifier {
+        source = i
+        break
+      }
+    }
+    guard source >= 0 else { continue }
+    let collation = comparison_collation(left, right, joined)
+    guard ["binary", "nocase", "rtrim"].contains(collation) else { continue }
+    let target_affinity = expression_affinity(target_side, joined)
+    let source_affinity = expression_affinity(source_side, joined)
+    return Some({
+      target: bind_expression(target_side, target),
+      source,
+      target_affinity: comparison_side_affinity(
+        target_affinity, source_affinity,
+      ),
+      source_affinity: comparison_side_affinity(
+        source_affinity, target_affinity,
+      ),
+      collation,
+    })
+  }
+  None
+}
+
+///|
+fn update_from_column(e : Expr) -> (String, String)? {
+  match e {
+    Column(q, n) => Some((q, n))
+    Collate(e, _) => update_from_column(e)
+    _ => None
+  }
+}
+
+///|
+/// The operand conversion `compare_nonnull` applies before comparing.
+fn comparison_side_affinity(own : String, other : String) -> String {
+  let numbers = ["integer", "numeric", "real"]
+  if numbers.contains(other) && !numbers.contains(own) {
+    "numeric"
+  } else if other == "text" && own == "" {
+    "text"
+  } else {
+    ""
+  }
+}
+
+///|
+/// Expressions whose evaluation cannot raise in a UTF-8 database once the
+/// statement prepared: columns, bindings and operators without text decoding.
+fn update_from_pure(e : Expr) -> Bool {
+  match e {
+    Literal(_) | TruthLiteral(_) | Parameter(_) | Column(_, _) => true
+    Collate(e, _) | Unary(_, e) => update_from_pure(e)
+    Binary(op, a, b) =>
+      [
+        "and", "or", "+", "-", "*", "/", "%", "<<", ">>", "&", "|", "=", "==", "<>",
+        "!=", "<", ">", "<=", ">=", "is", "is not",
+      ].contains(op) &&
+      update_from_pure(a) &&
+      update_from_pure(b)
+    Between(e, low, high) =>
+      update_from_pure(e) && update_from_pure(low) && update_from_pure(high)
+    Case(base, arms, otherwise) =>
+      base.map(update_from_pure).unwrap_or(true) &&
+      arms.all(arm => update_from_pure(arm.0) && update_from_pure(arm.1)) &&
+      update_from_pure(otherwise)
+    _ => false
+  }
+}
+
+///|
 fn prepare_update_from_slots(
-  lookup : UpdateFromLookup,
+  lookup : UpdateFromLookup?,
   store : Store,
   params : Array[Value],
   target_layout : Environment,
@@ -28731,7 +28995,7 @@ fn prepare_update_from_slots(
       }
     }) +
     source_layout.mapi((i, b) => {
-      if b.hidden {
+      if b.hidden && lookup is Some(_) {
         SourceRowid
       } else {
         SourceSlot(i)
@@ -28742,10 +29006,16 @@ fn prepare_update_from_slots(
   {
     layout,
     columns,
-    target: bind_expression(
-      lookup.target,
-      evaluation(store, params, target_layout),
-    ),
+    target: match lookup {
+      Some(lookup) =>
+        Some(
+          bind_expression(
+            lookup.target,
+            evaluation(store, params, target_layout),
+          ),
+        )
+      None => None
+    },
     predicate: bind_expression(predicate, context),
     setters: setters.map(p => bind_expression(p.1, context)),
   }

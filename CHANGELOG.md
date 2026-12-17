@@ -8,6 +8,7 @@
 
 ### Changed
 
+- UPDATE FROM joins that cannot use the source rowid now find candidate source rows by hashing one `=` between a target column and a source column, with the comparison's affinity and collation, and test the full WHERE only on those rows. Joins on a non-key column, an aggregate subquery or a WITHOUT ROWID key therefore run past the previous 1M-pair limit, which now counts only the pairs tested. The hash is used only when the whole WHERE cannot raise an error, the database is UTF-8 and the source rows share one column layout; other joins test every pair as before. Rows without triggers or foreign key actions are written without being looked up again. GROUP BY finds groups by hash instead of a linear search over the groups seen so far.
 - Reuse non-correlated IN SELECT results whose right side joins, groups, aggregates, uses a compound, CTE, view, FROM subquery or nested subquery. The right side is proved non-correlated by validating it with the enclosing row unreadable; correlated right sides still run per row. INSERT/UPDATE/DELETE build the lookup over the statement's once-evaluated result.
 
 ### Fixed
