@@ -150,7 +150,7 @@ SQLite側も約6〜11%変動しており、絶対時間の増分を機能追加�
 - [x] `mathRounding`を独立したcore関数群としてcatalogから自動収集し、不使用のAOT / definedから実装を除去する。未実行CASE・空tableでも必要な群を除外したcatalogをロード時に拒否する。
 - [x] 通常SQL / AOT / binaryのJS・Wasm計6経路でbind型切替を比較し、誤arityは空結果・書込の前に拒否する。
 
-小さい3演算・4関数名の追加であり、数学関数群全体の実装ではない。[format / printfの整数・文字列変換](format-functions.md)を独立した関数群で追加した。浮動小数点の書式、random / randomblob、三角・対数等の残りはS03として維持する。大きな書式処理や乱数源をこのcore群へ含めない。[回帰テスト](../../tests/sqlike-math-rounding.test.ts)、[catalog別の除去検査](../../tests/sqlike-catalog-profile.test.ts)。仕様は[SQLite math functions](https://www.sqlite.org/lang_mathfunc.html)と[ceilingFunc](https://github.com/sqlite/sqlite/blob/master/src/func.c)を参照する。
+小さい3演算・4関数名の追加であり、数学関数群全体の実装ではない。[format / printf](format-functions.md)を独立した関数群で追加し、浮動小数点の書式も本家の変換を移植して揃えた。random / randomblob、三角・対数等の残りはS03として維持する。大きな書式処理や乱数源をこのcore群へ含めない。[回帰テスト](../../tests/sqlike-math-rounding.test.ts)、[catalog別の除去検査](../../tests/sqlike-catalog-profile.test.ts)。仕様は[SQLite math functions](https://www.sqlite.org/lang_mathfunc.html)と[ceilingFunc](https://github.com/sqlite/sqlite/blob/master/src/func.c)を参照する。
 
 ### アプリで使う機能を優先する順序
 
@@ -182,7 +182,7 @@ window関数への引数内ORDER BY、`count(* ORDER BY …)`、scalar関数のO
 | 段階 | 機能 | 導入先と条件 |
 | --- | --- | --- |
 | [x] S02 基本式 | GLOB、char、16進・桁区切り数値literal | 上記の範囲でcore / compilerへ導入。サロゲート値は明示拒否し、数値parserを事前定義runtimeへ含めない |
-| [ ] S03 scalar拡張 | format / printfの残り、random / randomblob、残る数学関数 | 書式処理・乱数源・数学関数群を別の任意実装にする。丸め・型・overflow、乱数源の注入と同期時の扱いを固定する |
+| [ ] S03 scalar拡張 | format / printfの`%j / %J`（3.54.1のみ）、random / randomblob、残る数学関数 | 書式処理・乱数源・数学関数群を別の任意実装にする。丸め・型・overflow、乱数源の注入と同期時の扱いを固定する |
 | [ ] S04 問い合わせの残り | trigger本体のUPDATE FROM、row valueのsubquery operand等の残り、CTE MATERIALIZED指定 | 行値の通常比較・BETWEEN・CASE・INは上記で追加。[先頭WITHのUPDATEと行値SET](update-with.md)も追加し、文で一度だけ計算されうるCTEをSET / RETURNINGから読む形は明示拒否。必要なIRだけcompilerから記録。名前解決、複数一致、順序、実体化と非決定関数の評価回数を検証する |
 | [ ] S05 集約・windowの残り | 代表行規則の残り | 引数内ORDER BYは上記で追加。[named WINDOWとEXCLUDE](named-window.md)は既存windowFunctions内に追加。window拡張は既存windowFunctions内。集約拡張は容量に応じて分離し、既存の小さい集約を維持する。tie・NULL・frame・代表行の規則を本家と比較する |
 | [ ] S06 schema | VIRTUALのREAL affinity / ALTER・STORED生成列、引用付きDEFAULT式、CTAS compound affinity等の後続、TEMP、ATTACH / DETACH | schema compilerとruntime評価を分離。生成列は保存形式・再開時の再計算・table_xinfo・制約を含めて設計する。複数DB名前空間は独立した拡張にする |

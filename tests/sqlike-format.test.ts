@@ -89,9 +89,8 @@ test("format rejects unsupported conversions, invalid UTF-8 slices and excessive
   try {
     db.run("CREATE TABLE t(v TEXT)");
     for (const expression of [
-      "format('%f',1.2)",
       "format('%j','a')",
-      "format('%#Q','a')",
+      "format('%J','a')",
       "format('%.1s','あ')",
       "format('%s',x'ff')",
       "format('%k','a')",

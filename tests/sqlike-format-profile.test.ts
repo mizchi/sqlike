@@ -23,7 +23,7 @@ test("format is inferred from IR, removed independently and rejected when absent
             {
               name: "q",
               sql: enabled
-                ? "SELECT format('%04d:%Q',42,'a')"
+                ? "SELECT format('%04d:%Q:%.2f:%r',42,'a',1.005,22)"
                 : "SELECT length('x')",
             },
           ],
@@ -41,6 +41,8 @@ test("format is inferred from IR, removed independently and rejected when absent
           "utf8",
         );
         assert.equal(/function [^\n]*format__value\(/.test(code), enabled);
+        // The float decoder belongs to the format group only.
+        assert.equal(/function [^\n]*fp__decode\(/.test(code), enabled);
         const js = await import(
           pathToFileURL(join(built.directory, "runtime.js")).href
         );
@@ -61,7 +63,7 @@ test("format is inferred from IR, removed independently and rejected when absent
           const db = await open(catalog);
           try {
             assert.deepEqual((await db.execute("q")).rows, [
-              [enabled ? "0042:'a'" : 1n],
+              [enabled ? "0042:'a':1.00:22nd" : 1n],
             ]);
           } finally {
             if ("close" in db && typeof db.close === "function")

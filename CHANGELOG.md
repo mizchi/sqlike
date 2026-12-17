@@ -4,6 +4,7 @@
 
 ### Added
 
+- Floating-point `format`/`printf` conversions `%f %e %E %g %G`, ported from SQLite's integer-only decimal conversion: the same digits, rounding, 16-digit limit (20 with `!`), `%!.17g` shortening, flags and infinity rendering as SQLite 3.53.4 and 3.54.1, which share this code path. Also `%r` ordinals and `%#q`/`%#Q` unistr-style escapes. `%j`/`%J` stay rejected because only 3.54.1 has them.
 - Named windows (`WINDOW w AS (…)`, `OVER w`, `OVER (w …)`) and frame `EXCLUDE CURRENT ROW / GROUP / TIES / NO OTHERS` in `windowFunctions`. Named windows are resolved while parsing, with SQLite's override rules and messages; EXCLUDE is recorded in the frame kind, so catalog formats are unchanged and older readers reject such catalogs at load. Quoted window names, references to a duplicated name and a base window that is not an earlier entry are rejected explicitly.
 - A WITH clause in front of UPDATE. As in SQLite, each CTE is resolved where a FROM names it, may read the target row, and is evaluated again with that SELECT; forward references, recursive CTEs without `RECURSIVE` and unused CTEs behave as in SQLite. Catalogs record the `cte` query part and stay parser-free. SET or RETURNING may not reach a CTE that SQLite may compute once for the statement (one named twice, or a recursive one) when it reads a table the statement changes; such statements, and a nested WITH that redefines a statement CTE name, are rejected before any write.
 - Row-value SET assignments in UPDATE, UPDATE FROM and UPSERT: `SET (a,b)=(x,y)` needs no optional feature, and `SET (a,b)=(SELECT …)` takes the subquery's first row, or NULLs, with `rowValues`. Width mismatches fail with SQLite's message before any write.
@@ -16,6 +17,7 @@
 
 ### Fixed
 
+- `format`/`printf` with both `+` and space flags now uses the flag written last, as SQLite does, instead of always preferring `+`.
 - An aliased UPDATE without FROM (`UPDATE t AS d SET …`) now evaluates SET row by row as SQLite does, instead of computing every row's values before the first write, and is allowed in trigger bodies.
 - `(VALUES …)` is accepted as a scalar subquery and as the right side of IN.
 - INSERT/UPDATE/DELETE subqueries now see the same writes as SQLite 3.53/3.54. UPDATE and DELETE test WHERE for every row before the first write and do not test it again. A subquery that does not depend on the row runs once per statement, at first use; RETURNING runs it per row only when its SELECT names the target table in its own FROM. DELETE RETURNING is computed before AFTER triggers. Multi-row INSERT VALUES are evaluated first when INSERT triggers or RETURNING exist or a value reads the target table. Rows a trigger or foreign key action changed or deleted are read again before their own update or delete, so a self-referencing cascade no longer fails or returns removed rows. WITHOUT ROWID rows are read again by their original primary key, so a row whose key a cascade or trigger moved, or that a trigger replaced, is no longer updated or deleted. Inside a correlated subquery, a subquery that reads a CTE computed from the row runs per row, and each view reference keeps its own once result.
