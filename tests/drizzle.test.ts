@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eq, sql, and, inArray, relations } from "drizzle-orm";
+import { eq, sql, and, inArray, relations, TransactionRollbackError } from "drizzle-orm";
 import { integer, text, real, sqliteTable } from "drizzle-orm/sqlite-core";
 import { drizzle as proxyDrizzle } from "drizzle-orm/sqlite-proxy";
 import { DatabaseSync } from "node:sqlite";
@@ -550,6 +550,19 @@ test("Drizzle relational queries keep int64, BLOB and safe-number contracts in n
         ["__proto__", 1n],
         ["n", [2, 3n]],
       ]);
+      // An extras key named "__proto__" stays an own field of top-level and nested rows.
+      const proto = db.query.books
+        .findFirst({
+          columns: {},
+          where: (b, { eq }) => eq(b.id, 10),
+          extras: { ["__proto__"]: sql<string>`'top'`.as("p") },
+          with: { author: { columns: {}, extras: { ["__proto__"]: sql<string>`'nested'`.as("p") } } },
+        })
+        .sync() as Record<string, unknown> & { author: Record<string, unknown> };
+      for (const [row, value] of [[proto, "top"], [proto.author, "nested"]] as const) {
+        assert.equal(Object.getPrototypeOf(row), Object.prototype);
+        assert.equal(Object.getOwnPropertyDescriptor(row, "__proto__")?.value, value);
+      }
       return extra;
     });
     for (const observation of observations.slice(1))
@@ -579,6 +592,7 @@ test("Drizzle relational queries read inside transactions and unknown result map
             assert.deepEqual(titles(nested as never)?.books.length, 3);
             nested.rollback();
           }),
+          TransactionRollbackError,
         );
         assert.deepEqual(titles(tx as never), {
           books: [{ title: "tab\there" }, { title: "kept" }],

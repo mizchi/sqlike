@@ -183,13 +183,18 @@ function relationalRow(
   selection: RelationalSelection,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
+  // An extras key may be "__proto__"; defining it keeps it a data field.
+  const put = (key: string, value: unknown) =>
+    Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
   for (const [i, item] of selection.entries()) {
     const value = row[i];
     if (!item.isJson) {
-      result[item.tsKey] =
+      put(
+        item.tsKey,
         value === null
           ? null
-          : decoderOf(item.field).mapFromDriverValue(driverValue(item.field, value));
+          : decoderOf(item.field).mapFromDriverValue(driverValue(item.field, value)),
+      );
       continue;
     }
     const target = tables[item.relationTableTsKey!]!;
@@ -200,13 +205,8 @@ function relationalRow(
         relationalRows(sub, `${table.tsName}.${item.tsKey}`),
         item.selection,
       );
-    if (is(table.relations[item.tsKey], One))
-      result[item.tsKey] = value === null ? null : nested(value);
-    else
-      result[item.tsKey] = relationalRows(
-        value,
-        `${table.tsName}.${item.tsKey}`,
-      ).map(nested);
+    if (is(table.relations[item.tsKey], One)) put(item.tsKey, value === null ? null : nested(value));
+    else put(item.tsKey, relationalRows(value, `${table.tsName}.${item.tsKey}`).map(nested));
   }
   return result;
 }
