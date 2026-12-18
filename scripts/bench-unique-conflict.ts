@@ -6,7 +6,7 @@ import { cpus } from "node:os";
 import { createHash } from "node:crypto";
 import { NodeDatabase } from "../adapters/node-database.ts";
 import { aotBindings, aotValue } from "../src/aot-values.ts";
-import type { Value } from "../src/contract.ts";
+import type { ResultCell, Value } from "../src/contract.ts";
 import { engineSourcePaths, sourceHashes, fileHash } from "./measurement-manifest.ts";
 
 // UNIQUE conflict checks on a table with a UNIQUE TEXT column. The baseline
@@ -51,7 +51,8 @@ const shapes: { name: string; quadratic: boolean; statements: (rows: number) => 
   { name: "INSERT SELECT", quadratic: true, statements: () => ["INSERT INTO c SELECT * FROM t"] },
 ];
 const observe = "SELECT count(*),sum(length(a)),sum(b) FROM t;SELECT count(*) FROM c";
-const results = [], fixtures = [];
+type Result = { rows: number; shape: string; engine: string } & ({ milliseconds: number } | { skipped: string });
+const results: Result[] = [], fixtures: { rows: number; sqliteImageSHA256: string }[] = [];
 // Warm each runtime's JIT on a small image first; nothing here is recorded.
 {
   const native = new NodeDatabase(":memory:");
@@ -115,7 +116,7 @@ for (const rows of sizes) {
         }
         const milliseconds = shape.name === "import" ? importMilliseconds : performance.now() - start;
         const actual = observe.split(";").map((sql) =>
-          checked(api.database_query_values(db, sql, "[]")).rows.map((row: unknown[]) => row.map(aotValue)));
+          checked(api.database_query_values(db, sql, "[]")).rows.map((row: ResultCell[]) => row.map(aotValue)));
         assert.deepEqual(actual, expected, `${engine} ${shape.name} ${rows}`);
         results.push({ rows, shape: shape.name, engine, milliseconds });
         (globalThis as { gc?: () => void }).gc?.();

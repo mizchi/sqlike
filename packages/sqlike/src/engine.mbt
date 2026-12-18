@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: decc3d49d61f20400f01ad130002155a7ab273c1cb3d1242a466546c4510b971
+// Source SHA256: ef5093703c040f7eb838dd6a91ce82429d322282cabae5c4aa5bf562fa91e542
 
 // Source: aggregate_filter.mbt
 
@@ -7878,11 +7878,70 @@ fn unique_order_known(table : Table) -> Bool {
 ///|
 /// -1 when the stored SQL cannot be read back; the guess is kept then.
 fn table_primary_slot(table : Table) -> Int32 {
-  let p = lex(table.sql) catch { _ => return -1 }
-  ignore(parse_statement(p)) catch {
-    _ => return -1
+  // Count the UNIQUE constraints written before the first PRIMARY KEY at the
+  // top level of the column list. This scans characters itself so that AOT
+  // builds link neither the SQL lexer nor the parser. Quoted names, strings,
+  // comments and parenthesized expressions are skipped. A column's own UNIQUE
+  // before its PRIMARY KEY names the same key, so its place does not change
+  // the deduplicated order.
+  let cs = table.sql.to_array()
+  let n = cs.length()
+  let mut i = 0
+  let mut depth = 0
+  let mut uniques = 0
+  while i < n {
+    let c = cs[i]
+    if c == '\'' || c == '"' || c == '`' || c == '[' {
+      let close = if c == '[' { ']' } else { c }
+      i += 1
+      while i < n && cs[i] != close {
+        i += 1
+      }
+      i += 1
+    } else if c == '-' && i + 1 < n && cs[i + 1] == '-' {
+      while i < n && cs[i] != '\n' {
+        i += 1
+      }
+    } else if c == '/' && i + 1 < n && cs[i + 1] == '*' {
+      i += 2
+      while i < n && !(cs[i] == '*' && i + 1 < n && cs[i + 1] == '/') {
+        i += 1
+      }
+      i += 2
+    } else if c == '(' {
+      depth += 1
+      i += 1
+    } else if c == ')' {
+      depth -= 1
+      if depth <= 0 {
+        break
+      }
+      i += 1
+    } else if c.is_ascii_alphabetic() || c == '_' || c.to_int() >= 128 {
+      let word = StringBuilder()
+      while i < n &&
+            (
+              cs[i].is_ascii_alphabetic() ||
+              cs[i].is_ascii_digit() ||
+              cs[i] == '_' ||
+              cs[i] == '$' ||
+              cs[i].to_int() >= 128
+            ) {
+        word.write_char(cs[i])
+        i += 1
+      }
+      if depth == 1 {
+        match identifier(word.to_string()) {
+          "unique" => uniques += 1
+          "primary" => return uniques
+          _ => ()
+        }
+      }
+    } else {
+      i += 1
+    }
   }
-  p.primary_slot
+  -1
 }
 
 ///|
@@ -19565,8 +19624,6 @@ priv struct Parser {
   mut derived : Int32
   parameter_names : Map[String, Int32]
   mut depth : Int32
-  // How many UNIQUE constraints of a CREATE TABLE precede its PRIMARY KEY.
-  mut primary_slot : Int32
 }
 
 ///|
@@ -19840,7 +19897,6 @@ fn lex(sql : String) -> Parser raise SqlError {
     derived: 0,
     parameter_names: Map([]),
     depth: 0,
-    primary_slot: -1,
   }
 }
 
@@ -21026,9 +21082,6 @@ fn parse_statement(
             references.push((names, p.foreign_reference()))
           } else if p.take("primary") {
             p.expect("key")
-            if p.primary_slot < 0 {
-              p.primary_slot = uniques.length()
-            }
             for n in p.names(ordered=true) {
               primary.push(n)
             }
@@ -21047,9 +21100,6 @@ fn parse_statement(
             columns.push(col)
             if col.primary > 0 {
               primary.push(col.name)
-              if p.primary_slot < 0 {
-                p.primary_slot = uniques.length()
-              }
             }
             if unique {
               uniques.push([col.name])

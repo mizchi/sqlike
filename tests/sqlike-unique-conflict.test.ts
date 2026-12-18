@@ -62,6 +62,8 @@ const cases: Case[] = [
       "CREATE TABLE d(a UNIQUE PRIMARY KEY, b UNIQUE)",
       "CREATE TABLE e(a UNIQUE, b UNIQUE, UNIQUE(a))",
       "CREATE TABLE f(a PRIMARY KEY UNIQUE, b UNIQUE, UNIQUE(b, a))",
+      // Quoted names, strings and nested parentheses are not constraints.
+      `CREATE TABLE s("unique" UNIQUE /* unique */, k CHECK(k <> 'unique') DEFAULT 'primary', -- primary key\n z UNIQUE, CONSTRAINT "primary" UNIQUE(z, k), CONSTRAINT pk PRIMARY KEY(k), UNIQUE(k, "unique"))`,
     ],
     steps: [
       "INSERT INTO m VALUES(1,1,1),(2,2,2)",
@@ -70,6 +72,7 @@ const cases: Case[] = [
       "INSERT INTO d VALUES(1,1)",
       "INSERT INTO e VALUES(1,1)",
       "INSERT INTO f VALUES(1,1)",
+      "INSERT INTO s VALUES(1,1,1)",
       "INSERT INTO m VALUES(1,1,1)",
       "INSERT INTO m VALUES(1,1,3)",
       "INSERT INTO m VALUES(1,3,3)",
@@ -79,11 +82,14 @@ const cases: Case[] = [
       "INSERT INTO d VALUES(1,1)",
       "INSERT INTO e VALUES(1,1)",
       "INSERT INTO f VALUES(1,1)",
+      "INSERT INTO s VALUES(1,1,1)",
+      "INSERT INTO s VALUES(2,1,1)",
+      "INSERT INTO s VALUES(2,2,1)",
       "UPDATE m SET a=1, b=1, c=1 WHERE a=2",
       "UPDATE m SET a=1, b=1 WHERE a=2",
       "UPDATE m SET a=1 WHERE a=2",
     ],
-    reads: ["SELECT * FROM m ORDER BY rowid", "SELECT * FROM m2 ORDER BY rowid", "SELECT * FROM q ORDER BY rowid"],
+    reads: ["SELECT * FROM m ORDER BY rowid", "SELECT * FROM m2 ORDER BY rowid", "SELECT * FROM q ORDER BY rowid", "SELECT * FROM s ORDER BY rowid"],
   },
   {
     name: "WITHOUT ROWID primary keys",

@@ -133,29 +133,50 @@ test "declared secondary range plans binary-search bounds and preserve null comp
 }
 
 ///|
-test "secondary cache retains at most four indexes and is absent from stored JSON" {
+test "secondary cache evicts other tables' oldest indexes first and is absent from stored JSON" {
   let db = database_open()
-  ignore(
-    database_exec(
-      db, "CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER)", "[]", false,
-    ),
-  )
-  for i in 0..<6 {
+  for name in ["t", "u"] {
     ignore(
       database_exec(
         db,
-        "CREATE INDEX ix" + i.to_string() + " ON t(n)",
+        "CREATE TABLE " + name + "(id INTEGER PRIMARY KEY,n INTEGER)",
         "[]",
         false,
       ),
     )
+    for i in 0..<9 {
+      ignore(
+        database_exec(
+          db,
+          "CREATE INDEX " + name + i.to_string() + " ON " + name + "(n)",
+          "[]",
+          false,
+        ),
+      )
+    }
   }
   let image = database_dump(db)
-  let table = get_table(db.store, "t")
+  let t = get_table(db.store, "t")
+  let u = get_table(db.store, "u")
   for i in 0..<6 {
-    ignore(index_rows(db.store, table, "ix" + i.to_string(), 1))
-    assert_true(db.store.indexes.length() <= 4)
+    ignore(index_rows(db.store, t, "t" + i.to_string(), 1))
   }
+  for i in 0..<6 {
+    ignore(index_rows(db.store, u, "u" + i.to_string(), 1))
+    assert_true(db.store.indexes.length() <= 8)
+  }
+  // t0..t3 went first, oldest first; u's own indexes stayed.
+  assert_eq(db.store.indexes.keys().collect(), [
+    "t4", "t5", "u0", "u1", "u2", "u3", "u4", "u5",
+  ])
+  // One table's indexes never evict each other, so every UNIQUE check of a
+  // wide table keeps its copy: only the other table's go.
+  for i in 6..<9 {
+    ignore(index_rows(db.store, u, "u" + i.to_string(), 1))
+  }
+  assert_eq(db.store.indexes.keys().collect(), [
+    "u0", "u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8",
+  ])
   assert_eq(database_dump(db), image)
   let restored : Store = @json.from_json(@json.to_json(db.store))
   assert_eq(restored.indexes.length(), 0)

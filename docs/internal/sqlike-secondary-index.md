@@ -43,7 +43,7 @@ Apple M5 / Chromium 158 / Moon 0.1.20261104 release。既存と同じデータ�
 
 ## 状態と保存形式
 
-[index_cache.mbt](../../packages/sqlike/src/full/index_cache.mbt) が接続内の実行用索引を保持する。最大8索引とし、行値は複製せず参照を保持する。上限到達時には古いschema cookieの索引、次に他の表の古い索引を捨て、必要に応じて再構築する。UNIQUEの衝突検査も同じ索引を使う（[unique-conflict.md](unique-conflict.md)）。ディスクの SQLite B-tree をそのまま実行するものではない。
+[index_cache.mbt](../../packages/sqlike/src/full/index_cache.mbt) が接続内の実行用索引を保持する。行値は複製せず参照を保持する。8索引に達すると古いschema cookieの索引、次に他の表の古い索引を捨て、必要に応じて再構築する（同じ表の索引どうしは追い出し合わない）。UNIQUEの衝突検査も同じ索引を使う（[unique-conflict.md](unique-conflict.md)）。ディスクの SQLite B-tree をそのまま実行するものではない。
 
 第2段階では行の追加・置換・削除を共通 helper に集約し、対象テーブルの索引だけを無効化していた。現在は構築済みの索引に行差分を適用する。outbox のような無関係のテーブルへの書き込みでは保持する。スキーマ変更時には全索引を無効化し、schema cookie でも検査する。文の rollback、clone、論理画像の restore、SQLite import ではキャッシュを共有・復元せず、読み直す。
 

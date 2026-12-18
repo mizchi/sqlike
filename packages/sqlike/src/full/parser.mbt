@@ -16,8 +16,6 @@ priv struct Parser {
   mut derived : Int32
   parameter_names : Map[String, Int32]
   mut depth : Int32
-  // How many UNIQUE constraints of a CREATE TABLE precede its PRIMARY KEY.
-  mut primary_slot : Int32
 }
 
 ///|
@@ -291,7 +289,6 @@ fn lex(sql : String) -> Parser raise SqlError {
     derived: 0,
     parameter_names: Map([]),
     depth: 0,
-    primary_slot: -1,
   }
 }
 
@@ -1477,9 +1474,6 @@ fn parse_statement(
             references.push((names, p.foreign_reference()))
           } else if p.take("primary") {
             p.expect("key")
-            if p.primary_slot < 0 {
-              p.primary_slot = uniques.length()
-            }
             for n in p.names(ordered=true) {
               primary.push(n)
             }
@@ -1498,9 +1492,6 @@ fn parse_statement(
             columns.push(col)
             if col.primary > 0 {
               primary.push(col.name)
-              if p.primary_slot < 0 {
-                p.primary_slot = uniques.length()
-              }
             }
             if unique {
               uniques.push([col.name])
