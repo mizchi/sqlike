@@ -64,8 +64,10 @@ fn Parser::window_frame(p : Parser) -> WindowFrame? raise SqlError {
   }
   let kind = if p.take("exclude") {
     if p.take("no") {
+      // Kept apart from no EXCLUDE: SQLite compares the two as different
+      // windows, which decides how the rows are ordered.
       p.expect("others")
-      kind
+      kind + " exclude no others"
     } else if p.take("current") {
       p.expect("row")
       kind + " exclude current row"
@@ -89,7 +91,7 @@ fn window_frame_kind(kind : String) -> (String, String) {
     if kind == base {
       return (base, "no others")
     }
-    for mode in ["current row", "group", "ties"] {
+    for mode in ["no others", "current row", "group", "ties"] {
       if kind == base + " exclude " + mode {
         return (base, mode)
       }
@@ -409,38 +411,60 @@ fn group_concat(args : Array[Expr], ctx : Evaluation) -> Value raise SqlError {
 }
 
 ///|
-fn collect_windows(e : Expr, out : Array[Expr]) -> Unit {
-  match e {
-    Window(_, _, _, _, _) =>
-      if !out.any(previous => @json.to_json(previous) == @json.to_json(e)) {
-        out.push(e)
+/// Walks `e` left to right the way SQLite's resolver meets window functions:
+/// `window` gets each window function and `column` each unqualified column
+/// name, which an ORDER BY expression may use for a result-column alias.
+fn walk_windows(
+  e : Expr,
+  window : (Expr) -> Unit,
+  column : (String) -> Unit,
+) -> Unit {
+  fn walk(e : Expr) -> Unit {
+    match e {
+      Window(_, _, _, _, _) => window(e)
+      Column("", name) => column(name)
+      Unary(_, e) | Cast(e, _) | Collate(e, _) | InSelect(e, _) => walk(e)
+      Binary(_, a, b) => {
+        walk(a)
+        walk(b)
       }
-    Unary(_, e) | Cast(e, _) | Collate(e, _) => collect_windows(e, out)
-    Binary(_, a, b) => {
-      collect_windows(a, out)
-      collect_windows(b, out)
+      Call(_, args) =>
+        for e in args {
+          walk(e)
+        }
+      Between(a, b, c) => {
+        walk(a)
+        walk(b)
+        walk(c)
+      }
+      Case(base, arms, other) => {
+        if base is Some(e) {
+          walk(e)
+        }
+        for (a, b) in arms {
+          walk(a)
+          walk(b)
+        }
+        walk(other)
+      }
+      _ => ()
     }
-    Call(_, args) =>
-      for e in args {
-        collect_windows(e, out)
-      }
-    Between(a, b, c) => {
-      collect_windows(a, out)
-      collect_windows(b, out)
-      collect_windows(c, out)
-    }
-    Case(base, arms, other) => {
-      if base is Some(e) {
-        collect_windows(e, out)
-      }
-      for (a, b) in arms {
-        collect_windows(a, out)
-        collect_windows(b, out)
-      }
-      collect_windows(other, out)
-    }
-    _ => ()
   }
+
+  walk(e)
+}
+
+///|
+fn collect_windows(e : Expr, out : Array[Expr]) -> Unit {
+  walk_windows(
+    e,
+    w => {
+      if !out.any(previous => @json.to_json(previous) == @json.to_json(w)) {
+        out.push(w)
+      }
+    },
+    _ => (),
+  )
 }
 
 ///|
@@ -457,291 +481,427 @@ fn window_offset(e : Expr, ctx : Evaluation) -> Int32 raise SqlError {
 }
 
 ///|
+/// The frame SQLite compares windows by: the built-in window functions get a
+/// fixed frame and no EXCLUDE (sqlite3WindowUpdate); aggregates keep theirs.
+fn window_compare_frame(name : String, frame : WindowFrame) -> WindowFrame {
+  match name {
+    "row_number" => { kind: "rows", start: UnboundedPreceding, end: Current, }
+    "rank" | "dense_rank" =>
+      { kind: "range", start: UnboundedPreceding, end: Current, }
+    "percent_rank" =>
+      { kind: "groups", start: Current, end: UnboundedFollowing, }
+    "cume_dist" =>
+      {
+        kind: "groups",
+        start: Following(Literal(Integer(1L))),
+        end: UnboundedFollowing,
+      }
+    "ntile" => { kind: "rows", start: Current, end: UnboundedFollowing, }
+    "lead" =>
+      { kind: "rows", start: UnboundedPreceding, end: UnboundedFollowing, }
+    "lag" => { kind: "rows", start: UnboundedPreceding, end: Current, }
+    _ => frame
+  }
+}
+
+///|
+/// `j`, an expression as JSON, with its column references resolved against
+/// `base`, so that expressions SQLite compares as equal (sqlite3ExprCompare)
+/// whatever their spelling share a key.
+fn resolved_expression_json(j : Json, base : Evaluation) -> Json {
+  match j {
+    Array([String("Column"), String(q), String(n)]) => {
+      // The bare name of a RIGHT / FULL JOIN USING column is the merged value,
+      // not the column of either side.
+      let (q, n) = try {
+        let b = resolve_context(base, q, n)
+        if q == "" && b.join_column is Some(MergedJoinColumn(_, _, _)) {
+          ("$using", b.name)
+        } else {
+          (b.qualifier, b.name)
+        }
+      } catch {
+        _ => (q, n)
+      }
+      Json::array([
+        Json::string("Column"),
+        Json::string(identifier(q)),
+        Json::string(identifier(n)),
+      ])
+    }
+    Array(items) =>
+      Json::array(items.map(i => resolved_expression_json(i, base)))
+    Object(fields) => {
+      let out : Map[String, Json] = Map([])
+      for k, v in fields {
+        out[k] = resolved_expression_json(v, base)
+      }
+      Json::object(out)
+    }
+    _ => j
+  }
+}
+
+///|
+/// A window's PARTITION BY, ORDER BY and frame with column references resolved,
+/// so that windows SQLite compares as equal (sqlite3WindowCompare, without
+/// FILTER) share a key.
+fn window_level_key(e : Expr, base : Evaluation) -> String {
+  guard e is Window(name, _, partitions, orders, frame) else { return "" }
+  Json::array([
+    resolved_expression_json(@json.to_json(partitions), base),
+    resolved_expression_json(@json.to_json(orders), base),
+    @json.to_json(window_compare_frame(name, frame)),
+  ]).stringify()
+}
+
+///|
+/// Computes the windows over `contexts` and returns the rows in the order
+/// SQLite produces them. `instances` holds the window functions in the order
+/// SQLite's resolver meets them, result list first; an instance is unlinked
+/// when it belongs to the copy of a result column that an ORDER BY term names.
+///
+/// SQLite links the windows that compare equal to the first linked one and
+/// computes them over a subquery that holds every other window, deduplicated
+/// by expression, and is sorted by that window's PARTITION BY and ORDER BY;
+/// the subquery does the same with its own windows (sqlite3WindowRewrite).
+/// Each level is therefore a stable sort of the order the next level left,
+/// and the rows come out sorted by the first window. An unlinked copy of a
+/// first-level window is computed in the subquery and stored under
+/// `"$order:"` and its identity.
 fn compute_windows(
-  expressions : Array[Expr],
+  instances : Array[(Expr, Bool)],
   contexts : Array[Evaluation],
   base : Evaluation,
-) -> Unit raise SqlError {
-  for expression in expressions {
-    guard expression is Window(name, args, partitions, orders, frame) else {
+) -> Array[Evaluation] raise SqlError {
+  let mut main_key : String? = None
+  for instance in instances {
+    if instance.1 && instance.0 is Window(_, _, _, _, _) {
+      main_key = Some(window_level_key(instance.0, base))
+      break
+    }
+  }
+  guard main_key is Some(main_key) else { return contexts }
+  let main : Array[(Expr, String)] = []
+  for instance in instances {
+    let (e, linked) = instance
+    guard linked && e is Window(_, _, _, _, _) else { continue }
+    let identity = @json.to_json(e).stringify()
+    if window_level_key(e, base) == main_key && !main.any(m => m.1 == identity) {
+      main.push((e, identity))
+    }
+  }
+  let levels : Array[(String, Array[(Expr, String)])] = [(main_key, main)]
+  let stored : Array[String] = main.map(m => m.1)
+  for instance in instances {
+    let (e, linked) = instance
+    guard e is Window(_, _, _, _, _) else { continue }
+    let key = window_level_key(e, base)
+    if linked && key == main_key {
       continue
     }
-    let groups : Array[Array[Evaluation]] = []
-    let keys : Array[Array[Value]] = []
-    for ctx in contexts {
-      let key = partitions.map(e => evaluate(e, ctx))
-      let mut found = -1
-      for i, previous in keys {
-        if previous
-          .mapi((j, v) => {
-            compare_stored(
-              base.store,
-              v,
-              key[j],
-              expression_collation(partitions[j], base),
-            ) ==
-            0
-          })
-          .all(v => v) {
-          found = i
-          break
-        }
-      }
-      if found < 0 {
-        keys.push(key)
-        groups.push([ctx])
-      } else {
-        groups[found].push(ctx)
-      }
+    let identity = @json.to_json(e).stringify()
+    let storage = if main.any(m => m.1 == identity) {
+      "$order:" + identity
+    } else {
+      identity
     }
-    let identity = @json.to_json(expression).stringify()
-    let (frame_kind, exclude) = window_frame_kind(frame.kind)
-    for group in groups {
-      let ranked = group.map(ctx => {
-        output: [],
-        context: ctx,
-        keys: orders.map(o => evaluate(ordering_expression(o.expression), ctx)),
-      })
-      let collations = orders.map(o => {
-        expression_collation(ordering_expression(o.expression), base)
-      })
-      sort_query_rows(ranked, orders, collations)
-      fn peer(a : Int32, b : Int32) -> Bool {
-        ranked[a].keys
-        .mapi((i, v) => {
-          compare_stored(base.store, v, ranked[b].keys[i], collations[i]) == 0
+    if stored.contains(storage) {
+      continue
+    }
+    stored.push(storage)
+    match levels[1:].iter().find_first(level => level.0 == key) {
+      Some(level) => level.1.push((e, storage))
+      None => levels.push((key, [(e, storage)]))
+    }
+  }
+  let mut rows = contexts
+  for i = levels.length() - 1; i >= 0; i = i - 1 {
+    let members = levels[i].1
+    guard members[0].0 is Window(_, _, partitions, orders, _) else { continue }
+    let sort = partitions.map(e => { expression: e, descending: false, }) +
+      orders
+    let collations = sort.map(o => {
+      expression_collation(ordering_expression(o.expression), base)
+    })
+    // Ties keep the current order: sort_query_rows breaks them by position.
+    let ranked = rows.mapi((at, ctx) => {
+      output: [],
+      context: { ..ctx, position: at, },
+      keys: sort.map(o => evaluate(ordering_expression(o.expression), ctx)),
+    })
+    sort_query_rows(ranked, sort, collations)
+    rows = ranked.mapi((at, row) => { ..row.context, position: at, })
+    // Sorted rows hold each partition in one run.
+    let groups : Array[Array[Evaluation]] = []
+    for at, row in ranked {
+      let same = at > 0 &&
+        partitions
+        .mapi((j, _) => {
+          compare_stored(
+            base.store,
+            row.keys[j],
+            ranked[at - 1].keys[j],
+            collations[j],
+          ) ==
+          0
         })
         .all(v => v)
+      if same {
+        groups[groups.length() - 1].push(rows[at])
+      } else {
+        groups.push([rows[at]])
       }
-      let mut dense = 0
-      let mut rank = 0
-      for index, row in ranked {
-        if index == 0 || !peer(index, index - 1) {
-          dense += 1
-          rank = index
+    }
+    for instance in members {
+      compute_window(instance.0, instance.1, groups, base)
+    }
+  }
+  rows
+}
+
+///|
+fn compute_window(
+  expression : Expr,
+  storage : String,
+  groups : Array[Array[Evaluation]],
+  base : Evaluation,
+) -> Unit raise SqlError {
+  guard expression is Window(name, args, _, orders, frame) else { return }
+  let (frame_kind, exclude) = window_frame_kind(frame.kind)
+  for group in groups {
+    let ranked = group.map(ctx => {
+      output: [],
+      context: ctx,
+      keys: orders.map(o => evaluate(ordering_expression(o.expression), ctx)),
+    })
+    let collations = orders.map(o => {
+      expression_collation(ordering_expression(o.expression), base)
+    })
+    sort_query_rows(ranked, orders, collations)
+    fn peer(a : Int32, b : Int32) -> Bool {
+      ranked[a].keys
+      .mapi((i, v) => {
+        compare_stored(base.store, v, ranked[b].keys[i], collations[i]) == 0
+      })
+      .all(v => v)
+    }
+    let mut dense = 0
+    let mut rank = 0
+    for index, row in ranked {
+      if index == 0 || !peer(index, index - 1) {
+        dense += 1
+        rank = index
+      }
+      let mut peer_end = index + 1
+      while peer_end < ranked.length() && peer(index, peer_end) {
+        peer_end += 1
+      }
+      let here = row.context
+      let n = ranked.length()
+      let value = if name == "row_number" {
+        Value::Integer((index + 1).to_int64())
+      } else if name == "rank" {
+        Integer((rank + 1).to_int64())
+      } else if name == "dense_rank" {
+        Integer(dense.to_int64())
+      } else if name == "percent_rank" {
+        Real(if n <= 1 { 0.0 } else { rank.to_double() / (n - 1).to_double() })
+      } else if name == "cume_dist" {
+        Real(peer_end.to_double() / n.to_double())
+      } else if name == "ntile" {
+        let buckets = window_offset(args[0], here)
+        guard buckets > 0 else {
+          fail("argument of ntile must be a positive integer")
         }
-        let mut peer_end = index + 1
-        while peer_end < ranked.length() && peer(index, peer_end) {
-          peer_end += 1
+        let size = n / buckets
+        let extra = n % buckets
+        Integer(
+          (if index < (size + 1) * extra {
+            index / (size + 1) + 1
+          } else {
+            extra + (index - (size + 1) * extra) / size + 1
+          }).to_int64(),
+        )
+      } else if name == "lag" || name == "lead" {
+        let offset = if args.length() >= 2 {
+          window_offset(args[1], here)
+        } else {
+          1
         }
-        let here = row.context
-        let n = ranked.length()
-        let value = if name == "row_number" {
-          Value::Integer((index + 1).to_int64())
-        } else if name == "rank" {
-          Integer((rank + 1).to_int64())
-        } else if name == "dense_rank" {
-          Integer(dense.to_int64())
-        } else if name == "percent_rank" {
-          Real(
-            if n <= 1 {
-              0.0
-            } else {
-              rank.to_double() / (n - 1).to_double()
-            },
-          )
-        } else if name == "cume_dist" {
-          Real(peer_end.to_double() / n.to_double())
-        } else if name == "ntile" {
-          let buckets = window_offset(args[0], here)
-          guard buckets > 0 else {
-            fail("argument of ntile must be a positive integer")
+        let target = index + (if name == "lag" { -offset } else { offset })
+        if target >= 0 && target < n {
+          evaluate(args[0], ranked[target].context)
+        } else if args.length() == 3 {
+          evaluate(args[2], here)
+        } else {
+          Null
+        }
+      } else {
+        fn boundary(
+          bound : WindowBound,
+          finish : Bool,
+        ) -> Int32 raise SqlError {
+          match bound {
+            UnboundedPreceding => 0
+            UnboundedFollowing => n
+            Current =>
+              if frame_kind == "rows" {
+                index + (if finish { 1 } else { 0 })
+              } else if finish {
+                peer_end
+              } else {
+                rank
+              }
+            Preceding(e) | Following(e) => {
+              let amount = window_offset(e, base)
+              let sign = if bound is Preceding(_) { -1 } else { 1 }
+              if frame_kind == "rows" {
+                (index + sign * amount + (if finish { 1 } else { 0 }))
+                .max(0)
+                .min(n)
+              } else if frame_kind == "groups" {
+                let starts : Array[Int32] = [0]
+                for j in 1..<n {
+                  if !peer(j, j - 1) {
+                    starts.push(j)
+                  }
+                }
+                let target = dense -
+                  1 +
+                  sign * amount +
+                  (if finish { 1 } else { 0 })
+                if target < 0 {
+                  0
+                } else if target >= starts.length() {
+                  n
+                } else {
+                  starts[target]
+                }
+              } else {
+                guard orders.length() == 1 else {
+                  fail("RANGE offset requires one ORDER BY expression")
+                }
+                let key = row.keys[0]
+                if !(key is Integer(_) || key is Real(_)) {
+                  return if finish { peer_end } else { rank }
+                }
+                let target = arithmetic(
+                  "+",
+                  key,
+                  Integer(
+                    (sign * (if orders[0].descending { -1 } else { 1 }) * amount).to_int64(),
+                  ),
+                )
+                let mut position = 0
+                while position < n {
+                  let cmp = ordering_compare(
+                    base.store,
+                    orders[0],
+                    ranked[position].keys[0],
+                    target,
+                    collations[0],
+                  )
+                  if cmp > 0 || (cmp == 0 && !finish) {
+                    break
+                  }
+                  position += 1
+                }
+                position
+              }
+            }
           }
-          let size = n / buckets
-          let extra = n % buckets
-          Integer(
-            (if index < (size + 1) * extra {
-              index / (size + 1) + 1
-            } else {
-              extra + (index - (size + 1) * extra) / size + 1
-            }).to_int64(),
-          )
-        } else if name == "lag" || name == "lead" {
-          let offset = if args.length() >= 2 {
-            window_offset(args[1], here)
+        }
+        let start = boundary(frame.start, false)
+        let end = if orders.is_empty() &&
+          frame_kind == "range" &&
+          frame.end is Current {
+          n
+        } else {
+          boundary(frame.end, true)
+        }
+        // EXCLUDE removes the current row, its peers, or the peers but not
+        // the row itself; without ORDER BY every row is a peer.
+        let members = if exclude == "no others" {
+          if end > start {
+            ranked[start:end].to_owned()
           } else {
-            1
-          }
-          let target = index + (if name == "lag" { -offset } else { offset })
-          if target >= 0 && target < n {
-            evaluate(args[0], ranked[target].context)
-          } else if args.length() == 3 {
-            evaluate(args[2], here)
-          } else {
-            Null
+            []
           }
         } else {
-          fn boundary(
-            bound : WindowBound,
-            finish : Bool,
-          ) -> Int32 raise SqlError {
-            match bound {
-              UnboundedPreceding => 0
-              UnboundedFollowing => n
-              Current =>
-                if frame_kind == "rows" {
-                  index + (if finish { 1 } else { 0 })
-                } else if finish {
-                  peer_end
-                } else {
-                  rank
-                }
-              Preceding(e) | Following(e) => {
-                let amount = window_offset(e, base)
-                let sign = if bound is Preceding(_) { -1 } else { 1 }
-                if frame_kind == "rows" {
-                  (index + sign * amount + (if finish { 1 } else { 0 }))
-                  .max(0)
-                  .min(n)
-                } else if frame_kind == "groups" {
-                  let starts : Array[Int32] = [0]
-                  for j in 1..<n {
-                    if !peer(j, j - 1) {
-                      starts.push(j)
-                    }
-                  }
-                  let target = dense -
-                    1 +
-                    sign * amount +
-                    (if finish { 1 } else { 0 })
-                  if target < 0 {
-                    0
-                  } else if target >= starts.length() {
-                    n
-                  } else {
-                    starts[target]
-                  }
-                } else {
-                  guard orders.length() == 1 else {
-                    fail("RANGE offset requires one ORDER BY expression")
-                  }
-                  let key = row.keys[0]
-                  if !(key is Integer(_) || key is Real(_)) {
-                    return if finish { peer_end } else { rank }
-                  }
-                  let target = arithmetic(
-                    "+",
-                    key,
-                    Integer(
-                      (sign *
-                      (if orders[0].descending { -1 } else { 1 }) *
-                      amount).to_int64(),
-                    ),
-                  )
-                  let mut position = 0
-                  while position < n {
-                    let cmp = ordering_compare(
-                      base.store,
-                      orders[0],
-                      ranked[position].keys[0],
-                      target,
-                      collations[0],
-                    )
-                    if cmp > 0 || (cmp == 0 && !finish) {
-                      break
-                    }
-                    position += 1
-                  }
-                  position
-                }
-              }
-            }
-          }
-          let start = boundary(frame.start, false)
-          let end = if orders.is_empty() &&
-            frame_kind == "range" &&
-            frame.end is Current {
-            n
-          } else {
-            boundary(frame.end, true)
-          }
-          // EXCLUDE removes the current row, its peers, or the peers but not
-          // the row itself; without ORDER BY every row is a peer.
-          let members = if exclude == "no others" {
-            if end > start {
-              ranked[start:end].to_owned()
+          let kept = []
+          for j in start..<end {
+            let peer_row = j >= rank && j < peer_end
+            let dropped = if exclude == "current row" {
+              j == index
+            } else if exclude == "group" {
+              peer_row
             } else {
-              []
+              peer_row && j != index
             }
-          } else {
-            let kept = []
-            for j in start..<end {
-              let peer_row = j >= rank && j < peer_end
-              let dropped = if exclude == "current row" {
-                j == index
-              } else if exclude == "group" {
-                peer_row
-              } else {
-                peer_row && j != index
-              }
-              if !dropped {
-                kept.push(ranked[j])
-              }
+            if !dropped {
+              kept.push(ranked[j])
             }
-            kept
           }
-          let members = if aggregate_predicate(args[0]) is Some(predicate) {
-            members.filter(entry => {
-              truth(evaluate(predicate, entry.context)) == 1
-            })
-          } else {
-            members
-          }
-          if name == "first_value" ||
-            name == "last_value" ||
-            name == "nth_value" {
-            let pos = if name == "first_value" {
-              0
-            } else if name == "last_value" {
-              members.length() - 1
-            } else {
-              let n = window_offset(args[1], here)
-              guard n > 0 else { fail("nth_value requires a positive integer") }
-              n - 1
-            }
-            if pos < 0 || pos >= members.length() {
-              Null
-            } else {
-              evaluate(args[0], members[pos].context)
-            }
-          } else {
-            let values = members.map(entry => {
-              args.mapi((i, e) => {
-                let e = filter_input(e)
-                {
-                  ..binding(
-                    "$window" + i.to_string(),
-                    if e is Star(_) {
-                      Integer(1L)
-                    } else {
-                      evaluate(e, entry.context)
-                    },
-                  ),
-                  collation: if e is Star(_) {
-                    "binary"
-                  } else {
-                    expression_collation(e, entry.context)
-                  },
-                }
-              })
-            })
-            evaluate_call(
-              name,
-              args.mapi((i, _) => Column("", "$window" + i.to_string())),
-              {
-                ..here,
-                row: if values.is_empty() {
-                  args.mapi((i, _) => binding("$window" + i.to_string(), Null))
-                } else {
-                  values[0]
-                },
-                group: Some(values),
-              },
-            )
-          }
+          kept
         }
-        here.window_values[identity] = value
+        let members = if aggregate_predicate(args[0]) is Some(predicate) {
+          members.filter(entry => truth(evaluate(predicate, entry.context)) == 1)
+        } else {
+          members
+        }
+        if name == "first_value" || name == "last_value" || name == "nth_value" {
+          let pos = if name == "first_value" {
+            0
+          } else if name == "last_value" {
+            members.length() - 1
+          } else {
+            let n = window_offset(args[1], here)
+            guard n > 0 else { fail("nth_value requires a positive integer") }
+            n - 1
+          }
+          if pos < 0 || pos >= members.length() {
+            Null
+          } else {
+            evaluate(args[0], members[pos].context)
+          }
+        } else {
+          let values = members.map(entry => {
+            args.mapi((i, e) => {
+              let e = filter_input(e)
+              {
+                ..binding(
+                  "$window" + i.to_string(),
+                  if e is Star(_) {
+                    Integer(1L)
+                  } else {
+                    evaluate(e, entry.context)
+                  },
+                ),
+                collation: if e is Star(_) {
+                  "binary"
+                } else {
+                  expression_collation(e, entry.context)
+                },
+              }
+            })
+          })
+          evaluate_call(
+            name,
+            args.mapi((i, _) => Column("", "$window" + i.to_string())),
+            {
+              ..here,
+              row: if values.is_empty() {
+                args.mapi((i, _) => binding("$window" + i.to_string(), Null))
+              } else {
+                values[0]
+              },
+              group: Some(values),
+            },
+          )
+        }
       }
+      here.window_values[storage] = value
     }
   }
 }

@@ -1,6 +1,6 @@
 # TODO
 
-更新: 2026-12-17。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0。公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
+更新: 2026-12-18。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0。公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
 
 優先順と完了条件はここで管理し、仕様・過去の測定は[状態台帳](docs/internal/status-and-improvement-plan.md)と各詳細ページへ残す。チェックは実装・必要な検証が完了したときだけ付ける。未対応の明示拒否は許容するが、成功した値・型・列名・順序と失敗後の状態を変えない。
 
@@ -50,11 +50,12 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **P12c残り（INSERT SELECTの逐次挿入）**: SQLiteが1行ずつ挿入する場合（INSERT triggerもRETURNINGもなく対象表を読まない）、一つのarmでGROUP BY・集約・window・ORDER BYのないSELECTを行ごとに、ORDER BYのないUNION ALLの鎖をarmごとに進め、各行を挿入してから次の行を計算する。SELECTの`last_insert_rowid()`が前の行を見て、`changes()`は文の前の値、後の行の失敗は前の行の制約違反の後に出る。計画で計算時点が決まる形（ORDER BY・GROUP BY・window・UNION / INTERSECT / EXCEPT）やFROM項の中で`last_insert_rowid()`を読むもの、REPLACE / DO UPDATEのtrigger・外部キー動作が変えうる表を読むものは書込前に明示拒否する。値の個数はSELECTを動かす前に検査し、文言を本家に揃えた。受理48例・失敗12例・拒否18例を6経路で差分検証し、両版の一致も確認。FROMの結合で起こるエラー後の`last_insert_rowid()`は異なる。[条件と残る差](docs/internal/insert-select-streaming.md)
 - [x] **P14（UNIQUEの衝突検査）**: INSERT / UPDATE / UPSERT / REPLACE、CREATE UNIQUE INDEX、SQLite画像のimportが衝突を全行の走査で調べていたのを、列だけの索引（部分索引を含む）は問い合わせと共有する整列した索引のコピーの範囲検索にした。コピーは索引ごとに約log2(行数)回走査した後で構築し、書込で更新する。8個に達すると他の表の古いものから捨てる（同じ表の索引どうしは追い出し合わない）。検査の順序を本家に揃えた（ON CONFLICTの対象、rowid、索引を新しい順。CREATE TABLEの制約は書いた順で、整数でないPRIMARY KEYの位置は衝突時に文を読み直す）。文言も`t.a` / `t.a, t.b` / `index 'name'` / `t.rowid`にした。対象のないDO UPDATEが別の行を更新し、REPLACEが別の順に削除していた（外部キー動作・triggerで見える）不一致を直した。12構成を6経路・両版で差分検証し、取り消し・importもJS / Wasmで確認。5,000行のUNIQUE索引付き画像のimportはJS 88.0s→0.47s、Wasm 4.88s→71ms、全keyのUPDATEはJS 56.0s→0.25s、Wasm 3.52s→23ms。SQLite画像の読込が隣接したfragment（合計4 bytes以上）を誤って拒否し、4万行以上の画像をimportできなかったのも直した。[順序・計測・残る差](docs/internal/unique-conflict.md)
 - [x] **P12c残り（CTE解決・LIMIT範囲）**: WITH句の前方参照を参照順に並べ替えて解決し、文が辿らないCTEはIRから外して評価しない。RECURSIVEなしの再帰、複数armのseed、自己参照・循環・重複名の拒否と文言を本家に合わせた。LIMIT / OFFSETは列のない範囲で解決し、外側の列は`no such column`、そのSELECTのCTEはsubqueryから読める。60例を6経路・両版で差分検証し、拒否時の非変更とcatalog構築時の拒否も確認。外側のWITHで外側の行を読むCTEを内側のLIMIT subqueryが読む形は受理のまま。[範囲と残る差](docs/internal/cte-resolution.md)
+- [x] **S05（windowを使うSELECTの出力順）**: 本家の`sqlite3WindowRewrite`と同じ段にwindowを分け、最初のwindowと等しいもの（PARTITION BY・ORDER BY・frame、順位関数は固定frame）を最後に、残りを深い段から安定に並べ替えて計算する。行は最初のwindowの順に出て、同点の並び・ROWS frame・LIMITも本家と揃う。ORDER BYが結果列を指す項（AS名・列番号・同じ式）と式の中のAS名は本家と同じくコピーのwindowで並べ、DISTINCTがなければその値を表示する。同時に、ORDER BYの式の中でFROMの列をAS名より優先し、`+2`を列番号として扱い、範囲外の列番号を本家の文言で行がなくても拒否するようにした。`EXCLUDE NO OTHERS`はEXCLUDEなしと区別して記録する。51文を6経路で差分検証し、両版の一致、以前のcatalogの`RowNumber`、INSERT SELECTのrowid順も確認。GROUP BYの出力順、本家が捨てるsubqueryのORDER BY、実体化したCTE、索引・結合順による入力順は残る差として下に分けた。[計算順と残る差](docs/internal/window-order.md)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
 | 順番 | ID / 優先度 | 作業 | 完了の判断 |
 | --- | --- | --- | --- |
-| 1 | S05 / P2 | windowを使うSELECTの出力順 | ORDER BYのないSELECTでwindowを使うと、本家はwindowのsort順で行を返し、SQLikeは入力順で返す。PARTITION / ORDER BYの異なる複数windowを含めて順序を差分検証し、INSERT SELECTのrowid順も揃える |
+| 1 | S05 / P2 | GROUP BYとFROM subqueryのORDER BYによる出力順 | 本家はGROUP BYのgroupをkeyの順に返し（ORDER BYと同じ項数なら方向も合わせる）、LIMITがなく外側にORDER BYかJOINがあるsubquery・CTE・viewのORDER BYを捨てる。SQLikeは最初に現れた順で、subqueryのORDER BYを守る。索引のない形で順序と、GROUP BYの上のwindow・ORDER BYが指すwindow列の値を差分検証し、索引による順序は残る差として記録する |
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）
 
@@ -106,7 +107,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 
 - [ ] **S03 — scalarの残り**: random / randomblob、libm依存の数学関数（三角・対数・pow等）、format / printfの`%j / %J`（3.54.1のみ）。乱数源の注入と同期時の扱い、JS / Wasmと両版の丸め差を固定してから関数群ごとに追加する。[範囲](docs/internal/staged-sqlite-compatibility.md)
 - [ ] **S04 — 行値・UPDATE・CTEの残り**: EXISTS内の非ゼロ小数LIMIT（現在は明示拒否）、行値のsubquery operand / IN右辺compound、trigger本体のUPDATE FROM、CTE MATERIALIZED指定、相関subqueryの行値SETを行ごとに一度だけ評価する改善。先頭WITHのUPDATEと行値SETは追加済み。[行値](docs/internal/row-values.md) / [UPDATE FROM](docs/internal/update-from.md) / [WITH UPDATE](docs/internal/update-with.md)
-- [ ] **S05 — window・集約の残り**: 集約代表行規則の残り、ORDER BYのないwindow SELECTの出力順。named WINDOW・EXCLUDE、単一MIN / MAXの一意な代表行は実装済み。集約内ORDER BY / FILTERは実装済み。C02と重複して実装しない。
+- [ ] **S05 — window・集約の残り**: 集約代表行規則の残り、GROUP BYの出力順とsubqueryのORDER BYの扱い（上の表）、本家が実体化するCTE（2回以上の参照・MATERIALIZED）でORDER BYが指すwindow列の値、索引による並べ替えの省略（逆順走査の同点）・covering index・結合順による入力順。windowを使うSELECTの出力順、named WINDOW・EXCLUDE、単一MIN / MAXの一意な代表行は実装済み。集約内ORDER BY / FILTERは実装済み。C02と重複して実装しない。[残る差](docs/internal/window-order.md#残る差)
 - [ ] **S06 — schemaの残り**: CTASのcompound affinity・乱数を伴う重複列名・固定日時初期化、引用付きDEFAULT式、生成列のREAL affinity / ALTER / STORED、TEMP、ATTACH / DETACH。[式DEFAULT / CTAS](docs/internal/schema-expressions.md) / [生成列](docs/internal/generated-columns.md)
 - [ ] **S07 — trigger・競合処理**: BEFORE書込、INSTEAD OF、RAISE(FAIL / ROLLBACK)、INSERT OR FAIL / ROLLBACK、`INSERT OR REPLACE / OR IGNORE … ON CONFLICT … DO UPDATE`の対象外制約の置換・無視（現在は制約違反）、`UPDATE OR REPLACE / IGNORE`、複数のON CONFLICT句、列順の異なるON CONFLICTの対象、制約の`ON CONFLICT`句（現在は明示拒否）、prepare時のエラー後の`changes()`（本家は前の値を保ち、SQLikeは0）。部分成功・文取消・transaction取消と同期journalを区別する。
 - [ ] **S08 — JSON・日時の残り**: JSON tableの複合root・hidden入力制約・subtype追跡、JSON集約window等、JSON5 / JSONB、timediff / timezone。[JSON table](docs/internal/json-table-functions.md)

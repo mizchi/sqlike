@@ -543,46 +543,102 @@ fn select_relation_in(
     }
     return { rows, template: output_template, }
   }
-  let numbered : Map[Int32, Array[Int32]] = Map([])
-  if FEATURE_WINDOWS {
-    let window_expressions : Array[Expr] = []
-    for p in select.projections {
-      collect_windows(p.expression, window_expressions)
+  // Legacy catalogs store a top-level row_number() as RowNumber; it is the
+  // window row_number() OVER (ORDER BY …) in its place.
+  let expressions = select.projections.map(p => {
+    if FEATURE_WINDOWS && p.expression is RowNumber(orders) {
+      Window("row_number", [], [], orders, default_window_frame())
+    } else {
+      p.expression
     }
-    for o in select.orders {
-      collect_windows(ordering_expression(o.expression), window_expressions)
+  })
+  let first_row = if contexts.is_empty() { base.row } else { contexts[0].row }
+  let offsets = projection_offsets(select.projections, first_row)
+  let references = order_references(
+    select, expressions, offsets, first_row, base,
+  )
+  let slots = order_name_slots(select, offsets, base)
+  // Result columns with windows whose copy an ORDER BY term uses.
+  let copied : Array[Int32] = []
+  let contexts = if FEATURE_WINDOWS {
+    let instances : Array[(Expr, Bool)] = []
+    fn add(e : Expr, linked : Bool) -> Int32 {
+      let found : Array[Expr] = []
+      collect_windows(e, found)
+      for w in found {
+        instances.push((w, linked))
+      }
+      found.length()
     }
-    compute_windows(window_expressions, contexts, base)
-    // row_number has its own ORDER BY, independently of final result ordering.
-    for pi, projection in select.projections {
-      if projection.expression is RowNumber(orders) {
-        let ranked = contexts.map(ctx => {
-          output: [],
-          context: ctx,
-          keys: orders.map(o => evaluate(ordering_expression(o.expression), ctx)),
-        })
-        let collations = orders.map(o => {
-          expression_collation(ordering_expression(o.expression), base)
-        })
-        sort_query_rows(ranked, orders, collations)
-        let positions = Array::make(contexts.length(), 0)
-        for i, row in ranked {
-          positions[row.context.position] = i + 1
+    for e in expressions {
+      ignore(add(e, true))
+    }
+    // SQLite resolves an ORDER BY term that names a result column into a copy
+    // of that column whose windows it does not link, and an alias inside an
+    // ORDER BY expression the same way when no column has the name.
+    for k, o in select.orders {
+      let (j, slot) = references[k]
+      if j >= 0 {
+        if add(expressions[j], false) > 0 && !copied.contains(j) {
+          copied.push(j)
         }
-        numbered[pi] = positions
+      } else if slot < 0 {
+        walk_windows(
+          ordering_expression(o.expression),
+          w => instances.push((w, true)),
+          name => {
+            if order_alias(select, name, base) is Some(j) &&
+              add(expressions[j], false) > 0 &&
+              !copied.contains(j) {
+              copied.push(j)
+            }
+          },
+        )
       }
     }
+    compute_windows(instances, contexts, base)
+  } else {
+    contexts
   }
   let output : Array[QueryRow] = []
   for ctx in contexts {
     let projected = project(select.projections, ctx)
     if FEATURE_WINDOWS {
-      for pi, _ in select.projections {
-        if numbered.get(pi) is Some(positions) {
-          projected[pi] = {
-            ..projected[pi],
-            value: Integer(positions[ctx.position].to_int64()),
+      for pi, p in select.projections {
+        if p.expression is RowNumber(_) {
+          projected[offsets[pi]] = {
+            ..projected[offsets[pi]],
+            value: evaluate(expressions[pi], ctx),
           }
+        }
+      }
+    }
+    // The copies' values: their windows read the values computed for them.
+    let copies = if copied.is_empty() {
+      projected
+    } else {
+      let values = ctx.window_values.copy()
+      for key, value in ctx.window_values {
+        if key.has_prefix("$order:") {
+          values[key.unsafe_substring(start=7, end=key.length())] = value
+        }
+      }
+      let copy_ctx = { ..ctx, window_values: values, }
+      let copies = projected.copy()
+      for j in copied {
+        copies[offsets[j]] = {
+          ..copies[offsets[j]],
+          value: evaluate(expressions[j], copy_ctx),
+        }
+      }
+      copies
+    }
+    // Without DISTINCT, SQLite sorts by the copy and reads the column it
+    // names back from the sort key; with DISTINCT both are the result column.
+    if !select.distinct {
+      for reference in references {
+        if copied.contains(reference.0) {
+          projected[reference.1] = copies[reference.1]
         }
       }
     }
@@ -599,7 +655,18 @@ fn select_relation_in(
       continue
     }
     let keys = if CAP_QUERY_ORDER_BY {
-      query_order_keys(select, projected, ctx)
+      query_order_keys(
+        select,
+        if select.distinct {
+          projected
+        } else {
+          copies
+        },
+        copies,
+        references,
+        slots,
+        ctx,
+      )
     } else {
       []
     }
@@ -609,7 +676,7 @@ fn select_relation_in(
     sort_query_rows(
       output,
       select.orders,
-      query_order_collations(select, output_template, base),
+      query_order_collations(select, references, output_template, base),
     )
   }
   let rows = if CAP_QUERY_LIMIT_OFFSET {
@@ -645,52 +712,246 @@ fn query_limit(
 }
 
 ///|
+/// The ORDER BY keys of a row: a term that names a result column (see
+/// `order_references`) takes it from `named`, and the other terms see the
+/// result columns of `projected` at `slots` by name after the row's own.
 fn query_order_keys(
   select : Selection,
+  named : Environment,
   projected : Environment,
+  references : Array[(Int32, Int32)],
+  slots : Array[Int32],
   ctx : Evaluation,
 ) -> Array[Value] raise SqlError {
-  let ordering_ctx = {
-    ..ctx,
-    row: projected +
-    ctx.row.filter(b => {
-      b.qualifier != "" ||
-      !projected.any(p => identifier(p.name) == identifier(b.name))
-    }),
-  }
-  select.orders.map(o => {
-    match ordering_expression(o.expression) {
-      Literal(Integer(n)) => {
-        guard n >= 1L && n <= projected.length().to_int64() else {
-          fail("ORDER BY position out of range")
-        }
-        projected[n.to_int() - 1].value
-      }
-      _ => evaluate(ordering_expression(o.expression), ordering_ctx)
+  let ordering_ctx = { ..ctx, row: ctx.row + slots.map(i => projected[i]), }
+  select.orders.mapi((k, o) => {
+    if references[k].1 >= 0 {
+      named[references[k].1].value
+    } else {
+      evaluate(ordering_expression(o.expression), ordering_ctx)
     }
   })
 }
 
 ///|
+/// Whether `name` is a column of the row itself, without outer queries.
+fn row_has_column(row : Environment, name : String) -> Bool {
+  try (find_binding(row, "", name) is Some(_)) catch {
+    _ => true
+  }
+}
+
+///|
+/// The projected columns an ORDER BY expression can name: SQLite reads a
+/// column of the FROM clause first and an AS name only when no column has the
+/// name (lookupName), the first of equal AS names.
+fn order_name_slots(
+  select : Selection,
+  offsets : Array[Int32],
+  base : Evaluation,
+) -> Array[Int32] {
+  let slots : Array[Int32] = []
+  let taken : Array[String] = []
+  for j, p in select.projections {
+    let name = identifier(p.label)
+    if !p.explicit_label ||
+      taken.contains(name) ||
+      row_has_column(base.row, name) {
+      continue
+    }
+    taken.push(name)
+    slots.push(offsets[j])
+  }
+  slots
+}
+
+///|
+/// The bindings `project` expands `*` or `q.*` to.
+fn star_columns(q : String, row : Environment) -> Array[Binding] {
+  row.filter(b => {
+    !b.hidden &&
+    (q != "" || !(b.join_column is Some(SuppressedJoinColumn))) &&
+    (q == "" || identifier(b.qualifier) == identifier(q))
+  })
+}
+
+///|
+/// Where each projection starts in the projected row, then the row's width.
+fn projection_offsets(
+  projections : Array[Projection],
+  row : Environment,
+) -> Array[Int32] {
+  let offsets : Array[Int32] = []
+  let mut at = 0
+  for p in projections {
+    offsets.push(at)
+    at += if p.expression is Star(q) {
+      star_columns(q, row).length()
+    } else {
+      1
+    }
+  }
+  offsets.push(at)
+  offsets
+}
+
+///|
+/// The projection an ORDER BY alias inside an expression names: SQLite uses
+/// an AS name there only when no column has the name (lookupName).
+fn order_alias(select : Selection, name : String, base : Evaluation) -> Int32? {
+  if row_has_column(base.row, name) {
+    return None
+  }
+  for j, p in select.projections {
+    if p.explicit_label && identifier(p.label) == identifier(name) {
+      return Some(j)
+    }
+  }
+  None
+}
+
+///|
+/// An ORDER BY term SQLite reads as a column number: an integer that fits in
+/// 32 bits under any unary signs (sqlite3ExprIsInteger).
+fn order_integer(e : Expr) -> Int64? {
+  match e {
+    Literal(Integer(n)) =>
+      if n >= -2147483648L && n <= 2147483647L {
+        Some(n)
+      } else {
+        None
+      }
+    Unary("+", e) => order_integer(e)
+    Unary("-", e) => order_integer(e).map(n => -n)
+    _ => None
+  }
+}
+
+///|
+/// SQLite's `%r` ordinal: 1st, 2nd, 3rd, 4th, …, 11th, 12th, 13th, 21st.
+fn sql_ordinal(n : Int32) -> String {
+  let last = n % 10
+  let suffix = if last >= 4 || last == 0 || n / 10 % 10 == 1 {
+    "th"
+  } else {
+    ["", "st", "nd", "rd"][last]
+  }
+  n.to_string() + suffix
+}
+
+///|
+/// The column the `k`th ORDER BY term names by number, if it is a number
+/// (SQLite checks the number against the `width` result columns even when
+/// no row comes).
+fn order_position(
+  k : Int32,
+  order : Ordering,
+  width : Int32,
+) -> Int32? raise SqlError {
+  let mut bare = ordering_expression(order.expression)
+  while bare is Collate(inner, _) {
+    bare = inner
+  }
+  guard order_integer(bare) is Some(n) else { return None }
+  guard n >= 1L && n <= width.to_int64() else {
+    fail(
+      sql_ordinal(k + 1) +
+      " ORDER BY term out of range - should be between 1 and " +
+      width.to_string(),
+    )
+  }
+  Some(n.to_int() - 1)
+}
+
+///|
+/// What each ORDER BY term names: the projection, or -1, and its column in
+/// the projected row, or -1. SQLite replaces a term that is an AS name, a
+/// column number or an expression equal to a result column with a copy of
+/// that column (resolveOrderGroupBy): the first AS name, else the number,
+/// else the last equal column. A number names a column of `*` without a
+/// projection to copy.
+fn order_references(
+  select : Selection,
+  expressions : Array[Expr],
+  offsets : Array[Int32],
+  row : Environment,
+  base : Evaluation,
+) -> Array[(Int32, Int32)] raise SqlError {
+  let width = offsets[select.projections.length()]
+  // The names a term can match, in result order: AS names and, as in
+  // SQLite, the column names `*` expands to.
+  let names : Array[(String, Int32, Int32)] = []
+  for j, p in select.projections {
+    if p.expression is Star(q) {
+      for i, b in star_columns(q, row) {
+        names.push((identifier(b.name), -1, offsets[j] + i))
+      }
+    } else if p.explicit_label {
+      names.push((identifier(p.label), j, offsets[j]))
+    }
+  }
+  let keys : Array[Json?] = []
+  let references : Array[(Int32, Int32)] = []
+  for k, o in select.orders {
+    let e = ordering_expression(o.expression)
+    let mut bare = e
+    while bare is Collate(inner, _) {
+      bare = inner
+    }
+    if bare is Column("", name) &&
+      names.iter().find_first(entry => entry.0 == identifier(name))
+      is Some((_, j, slot)) {
+      references.push((j, slot))
+      continue
+    }
+    let mut found = -1
+    if order_position(k, o, width) is Some(slot) {
+      for j, p in select.projections {
+        if !(p.expression is Star(_)) && offsets[j] == slot {
+          found = j
+        }
+      }
+      references.push((found, slot))
+      continue
+    }
+    if keys.is_empty() {
+      for x in expressions {
+        keys.push(
+          if x is Star(_) {
+            None
+          } else {
+            Some(resolved_expression_json(@json.to_json(x), base))
+          },
+        )
+      }
+    }
+    let key = resolved_expression_json(@json.to_json(e), base)
+    for j, x in keys {
+      if x == Some(key) {
+        found = j
+      }
+    }
+    references.push((found, if found >= 0 { offsets[found] } else { -1 }))
+  }
+  references
+}
+
+///|
+/// A term that names a result column sorts by its collation unless the term
+/// has its own COLLATE.
 fn query_order_collations(
   select : Selection,
+  references : Array[(Int32, Int32)],
   output_template : Environment,
   base : Evaluation,
 ) -> Array[String] raise SqlError {
-  select.orders.map(o => {
-    match ordering_expression(o.expression) {
-      Literal(Integer(n)) => output_template[n.to_int() - 1].collation
-      Column("", name) => {
-        let projection = select.projections.filter(p => {
-          identifier(p.label) == identifier(name)
-        })
-        if projection.length() == 1 {
-          expression_collation(projection[0].expression, base)
-        } else {
-          expression_collation(ordering_expression(o.expression), base)
-        }
-      }
-      _ => expression_collation(ordering_expression(o.expression), base)
+  select.orders.mapi((k, o) => {
+    let e = ordering_expression(o.expression)
+    let slot = references[k].1
+    if slot >= 0 && !(e is Collate(_, _)) && slot < output_template.length() {
+      output_template[slot].collation
+    } else {
+      expression_collation(e, base)
     }
   })
 }
@@ -817,7 +1078,7 @@ fn selection_template(
   }
   if CAP_QUERY_ORDER_BY {
     let ordering = { ..base, row: output + row, }
-    for order in select.orders {
+    for k, order in select.orders {
       if CAP_QUERY_COMPOUND && select.compound is Some(_) {
         ignore(
           compound_order_index(
@@ -826,10 +1087,8 @@ fn selection_template(
             output.length(),
           ),
         )
-      } else if ordering_expression(order.expression) is Literal(Integer(n)) {
-        guard n >= 1L && n <= output.length().to_int64() else {
-          fail("ORDER BY position out of range")
-        }
+      } else if order_position(k, order, output.length()) is Some(_) {
+        ()
       } else {
         prepare_expression(
           ordering_expression(order.expression),

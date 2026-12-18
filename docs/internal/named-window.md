@@ -32,7 +32,7 @@ ORDER BY id;
 - CURRENT ROWは現在行、GROUPは現在行とpeer、TIESは現在行を残してpeerを除く。ORDER BYがなければpartitionの全行がpeer。除いた後もframeの並び順を保ち、空のframeはNULLになる。
 - 集約、FILTER付き集約、first_value / last_value / nth_valueに適用される。順位関数とlag / leadはframeを使わないため影響しない。
 
-frameの種類の文字列に記録する（例：`rows exclude ties`）。AOT JSON・binaryのcodecは変わらない。EXCLUDEを知らない以前のreaderは、ROWS / RANGE / GROUPS以外の種類をload時に`unsupported SQL window frame`で拒否するため、除外を黙って無視しない。
+frameの種類の文字列に記録する（例：`rows exclude ties`）。`EXCLUDE NO OTHERS`も`rows exclude no others`と記録し、EXCLUDEなしと区別する。本家は両者を別のwindowとして扱い、それが行の順と値に影響する（[出力順](window-order.md)）。AOT JSON・binaryのcodecは変わらない。EXCLUDEを知らない以前のreaderは、ROWS / RANGE / GROUPS以外の種類をload時に`unsupported SQL window frame`で拒否するため、除外を黙って無視しない。
 
 ## 検証
 
