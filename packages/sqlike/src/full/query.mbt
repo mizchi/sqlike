@@ -925,10 +925,14 @@ fn order_references(
         )
       }
     }
+    // sqlite3ExprCompare never equates two subqueries, so such a term keeps
+    // its own per-row value.
     let key = resolved_expression_json(@json.to_json(e), base)
-    for j, x in keys {
-      if x == Some(key) {
-        found = j
+    if !json_has_subquery(key) {
+      for j, x in keys {
+        if x == Some(key) {
+          found = j
+        }
       }
     }
     references.push((found, if found >= 0 { offsets[found] } else { -1 }))

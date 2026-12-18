@@ -17,9 +17,11 @@ priv struct WindowFrame {
 }
 
 ///|
-fn Parser::window_bound(p : Parser) -> WindowBound raise SqlError {
+fn Parser::window_bound(p : Parser, start : Bool) -> WindowBound raise SqlError {
   if p.take("unbounded") {
-    if p.take("preceding") {
+    // A frame starts UNBOUNDED PRECEDING and ends UNBOUNDED FOLLOWING only.
+    if start {
+      p.expect("preceding")
       UnboundedPreceding
     } else {
       p.expect("following")
@@ -56,11 +58,17 @@ fn Parser::window_frame(p : Parser) -> WindowFrame? raise SqlError {
   }
   p.position += 1
   let (start, end) = if p.take("between") {
-    let start = p.window_bound()
+    let start = p.window_bound(true)
     p.expect("and")
-    (start, p.window_bound())
+    (start, p.window_bound(false))
   } else {
-    (p.window_bound(), Current)
+    (p.window_bound(true), Current)
+  }
+  // sqlite3WindowAlloc() refuses a frame that ends before it starts by kind,
+  // also in a WINDOW definition that nothing uses.
+  guard !(start is Current && end is Preceding(_)) &&
+    !(start is Following(_) && (end is Preceding(_) || end is Current)) else {
+    fail("unsupported frame specification")
   }
   let kind = if p.take("exclude") {
     if p.take("no") {
@@ -481,6 +489,43 @@ fn window_offset(e : Expr, ctx : Evaluation) -> Int32 raise SqlError {
 }
 
 ///|
+/// A ROWS or GROUPS frame offset, checked as SQLite does when the first row
+/// arrives: an integer after integer affinity, not below zero. An offset past
+/// every row of the partition reaches its end, so a larger one is capped.
+fn frame_rows_offset(
+  e : Expr,
+  ctx : Evaluation,
+  finish : Bool,
+) -> Int32 raise SqlError {
+  guard apply_affinity(evaluate(e, ctx), "integer") is Integer(n) && n >= 0L else {
+    fail(
+      "frame " +
+      (if finish { "ending" } else { "starting" }) +
+      " offset must be a non-negative integer",
+    )
+  }
+  n.min(1000000000L).to_int()
+}
+
+///|
+/// A RANGE frame offset: any number, not below zero, after numeric affinity.
+fn frame_range_offset(
+  e : Expr,
+  ctx : Evaluation,
+  finish : Bool,
+) -> Value raise SqlError {
+  let v = apply_affinity(evaluate(e, ctx), "numeric")
+  guard (v is Integer(n) && n >= 0L) || (v is Real(r) && r >= 0.0) else {
+    fail(
+      "frame " +
+      (if finish { "ending" } else { "starting" }) +
+      " offset must be a non-negative number",
+    )
+  }
+  v
+}
+
+///|
 /// The frame SQLite compares windows by: the built-in window functions get a
 /// fixed frame and no EXCLUDE (sqlite3WindowUpdate); aggregates keep theirs.
 fn window_compare_frame(name : String, frame : WindowFrame) -> WindowFrame {
@@ -513,21 +558,25 @@ fn resolved_expression_json(j : Json, base : Evaluation) -> Json {
     Array([String("Column"), String(q), String(n)]) => {
       // The bare name of a RIGHT / FULL JOIN USING column is the merged value,
       // not the column of either side.
-      let (q, n) = try {
+      let (merged, q, n) = try {
         let b = resolve_context(base, q, n)
-        if q == "" && b.join_column is Some(MergedJoinColumn(_, _, _)) {
-          ("$using", b.name)
-        } else {
-          (b.qualifier, b.name)
-        }
+        (
+          q == "" && b.join_column is Some(MergedJoinColumn(_, _, _)),
+          b.qualifier,
+          b.name,
+        )
       } catch {
-        _ => (q, n)
+        _ => (false, q, n)
       }
-      Json::array([
-        Json::string("Column"),
-        Json::string(identifier(q)),
-        Json::string(identifier(n)),
-      ])
+      if merged {
+        Json::array([Json::string("MergedColumn"), Json::string(identifier(n))])
+      } else {
+        Json::array([
+          Json::string("Column"),
+          Json::string(identifier(q)),
+          Json::string(identifier(n)),
+        ])
+      }
     }
     Array(items) =>
       Json::array(items.map(i => resolved_expression_json(i, base)))
@@ -546,13 +595,32 @@ fn resolved_expression_json(j : Json, base : Evaluation) -> Json {
 /// A window's PARTITION BY, ORDER BY and frame with column references resolved,
 /// so that windows SQLite compares as equal (sqlite3WindowCompare, without
 /// FILTER) share a key.
-fn window_level_key(e : Expr, base : Evaluation) -> String {
+/// SQLite never equates expressions that hold a subquery, so such a window
+/// gets a key of its own, `instance`.
+fn window_level_key(e : Expr, base : Evaluation, instance : Int32) -> String {
   guard e is Window(name, _, partitions, orders, frame) else { return "" }
-  Json::array([
+  let key = Json::array([
     resolved_expression_json(@json.to_json(partitions), base),
     resolved_expression_json(@json.to_json(orders), base),
     @json.to_json(window_compare_frame(name, frame)),
-  ]).stringify()
+  ])
+  if json_has_subquery(key) {
+    "$subquery:" + instance.to_string()
+  } else {
+    key.stringify()
+  }
+}
+
+///|
+/// Whether an expression as JSON holds a subquery, which sqlite3ExprCompare
+/// treats as different from every other expression (EP_xIsSelect).
+fn json_has_subquery(j : Json) -> Bool {
+  match j {
+    Array([String("ScalarSelect" | "Exists" | "InSelect"), ..]) => true
+    Array(items) => items.any(json_has_subquery)
+    Object(fields) => fields.values().any(json_has_subquery)
+    _ => false
+  }
 }
 
 ///|
@@ -574,29 +642,32 @@ fn compute_windows(
   contexts : Array[Evaluation],
   base : Evaluation,
 ) -> Array[Evaluation] raise SqlError {
+  let keys = instances.mapi((i, instance) => {
+    window_level_key(instance.0, base, i)
+  })
   let mut main_key : String? = None
-  for instance in instances {
+  for i, instance in instances {
     if instance.1 && instance.0 is Window(_, _, _, _, _) {
-      main_key = Some(window_level_key(instance.0, base))
+      main_key = Some(keys[i])
       break
     }
   }
   guard main_key is Some(main_key) else { return contexts }
   let main : Array[(Expr, String)] = []
-  for instance in instances {
+  for i, instance in instances {
     let (e, linked) = instance
     guard linked && e is Window(_, _, _, _, _) else { continue }
     let identity = @json.to_json(e).stringify()
-    if window_level_key(e, base) == main_key && !main.any(m => m.1 == identity) {
+    if keys[i] == main_key && !main.any(m => m.1 == identity) {
       main.push((e, identity))
     }
   }
   let levels : Array[(String, Array[(Expr, String)])] = [(main_key, main)]
   let stored : Array[String] = main.map(m => m.1)
-  for instance in instances {
+  for i, instance in instances {
     let (e, linked) = instance
     guard e is Window(_, _, _, _, _) else { continue }
-    let key = window_level_key(e, base)
+    let key = keys[i]
     if linked && key == main_key {
       continue
     }
@@ -632,8 +703,10 @@ fn compute_windows(
     })
     sort_query_rows(ranked, sort, collations)
     rows = ranked.mapi((at, row) => { ..row.context, position: at, })
-    // Sorted rows hold each partition in one run.
-    let groups : Array[Array[Evaluation]] = []
+    // Sorted rows hold each partition in one run, already in the level's
+    // ORDER BY; each row keeps the ORDER BY values computed for the sort.
+    let groups : Array[Array[QueryRow]] = []
+    let width = partitions.length()
     for at, row in ranked {
       let same = at > 0 &&
         partitions
@@ -647,38 +720,43 @@ fn compute_windows(
           0
         })
         .all(v => v)
+      let entry = {
+        output: [],
+        context: rows[at],
+        keys: row.keys[width:].to_owned(),
+      }
       if same {
-        groups[groups.length() - 1].push(rows[at])
+        groups[groups.length() - 1].push(entry)
       } else {
-        groups.push([rows[at]])
+        groups.push([entry])
       }
     }
     for instance in members {
-      compute_window(instance.0, instance.1, groups, base)
+      compute_window(
+        instance.0,
+        instance.1,
+        groups,
+        collations[width:].to_owned(),
+        base,
+      )
     }
   }
   rows
 }
 
 ///|
+/// `groups` are the partitions in window order, each row with its ORDER BY
+/// values, which every member of a level shares.
 fn compute_window(
   expression : Expr,
   storage : String,
-  groups : Array[Array[Evaluation]],
+  groups : Array[Array[QueryRow]],
+  collations : Array[String],
   base : Evaluation,
 ) -> Unit raise SqlError {
   guard expression is Window(name, args, _, orders, frame) else { return }
   let (frame_kind, exclude) = window_frame_kind(frame.kind)
-  for group in groups {
-    let ranked = group.map(ctx => {
-      output: [],
-      context: ctx,
-      keys: orders.map(o => evaluate(ordering_expression(o.expression), ctx)),
-    })
-    let collations = orders.map(o => {
-      expression_collation(ordering_expression(o.expression), base)
-    })
-    sort_query_rows(ranked, orders, collations)
+  for ranked in groups {
     fn peer(a : Int32, b : Int32) -> Bool {
       ranked[a].keys
       .mapi((i, v) => {
@@ -688,14 +766,16 @@ fn compute_window(
     }
     let mut dense = 0
     let mut rank = 0
+    // The end of the current peer run, found once per run.
+    let mut peer_end = 0
     for index, row in ranked {
       if index == 0 || !peer(index, index - 1) {
         dense += 1
         rank = index
-      }
-      let mut peer_end = index + 1
-      while peer_end < ranked.length() && peer(index, peer_end) {
-        peer_end += 1
+        peer_end = index + 1
+        while peer_end < ranked.length() && peer(index, peer_end) {
+          peer_end += 1
+        }
       }
       let here = row.context
       let n = ranked.length()
@@ -754,13 +834,14 @@ fn compute_window(
                 rank
               }
             Preceding(e) | Following(e) => {
-              let amount = window_offset(e, base)
               let sign = if bound is Preceding(_) { -1 } else { 1 }
               if frame_kind == "rows" {
+                let amount = frame_rows_offset(e, base, finish)
                 (index + sign * amount + (if finish { 1 } else { 0 }))
                 .max(0)
                 .min(n)
               } else if frame_kind == "groups" {
+                let amount = frame_rows_offset(e, base, finish)
                 let starts : Array[Int32] = [0]
                 for j in 1..<n {
                   if !peer(j, j - 1) {
@@ -780,18 +861,25 @@ fn compute_window(
                 }
               } else {
                 guard orders.length() == 1 else {
-                  fail("RANGE offset requires one ORDER BY expression")
+                  fail(
+                    "RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression",
+                  )
                 }
+                let amount = frame_range_offset(e, base, finish)
                 let key = row.keys[0]
                 if !(key is Integer(_) || key is Real(_)) {
                   return if finish { peer_end } else { rank }
                 }
+                let forward = sign ==
+                  (if orders[0].descending { -1 } else { 1 })
                 let target = arithmetic(
-                  "+",
+                  if forward {
+                    "+"
+                  } else {
+                    "-"
+                  },
                   key,
-                  Integer(
-                    (sign * (if orders[0].descending { -1 } else { 1 }) * amount).to_int64(),
-                  ),
+                  amount,
                 )
                 let mut position = 0
                 while position < n {

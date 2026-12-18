@@ -145,6 +145,8 @@ fn prepare_update_from(
   let target_layout = layout.map(b => { ..b, qualifier, })
   let joined = evaluation(store, params, target_layout + source_layout)
   prepare_expression(source.predicate, joined, false, false)
+  // SQLite reads UPDATE FROM through a SELECT of every assignment, so all of
+  // them are evaluated and the last one to a column is written.
   let resolved = setters.map(p => {
     let column = writable_column(table, p.0)
     prepare_expression(p.1, joined, false, false)
@@ -315,6 +317,7 @@ fn execute_update_from(
   plan : PreparedUpdatePlan,
   params : Array[Value],
   returning : Array[Projection],
+  with_clause : Selection?,
 ) -> Array[Environment] raise SqlError {
   guard FEATURE_UPDATE_FROM && plan.from_plan is Some(from) else {
     fail("invalid UPDATE FROM plan")
@@ -498,6 +501,7 @@ fn execute_update_from(
       returning.map(p => p.expression),
       table.name,
       budget,
+      statement_with=with_clause,
     )
   }
   for update in pending {

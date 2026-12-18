@@ -214,8 +214,20 @@ test("CTE materialization: MATERIALIZED and NOT MATERIALIZED stay unsupported", 
   }
 });
 
-test("CTE materialization: SQLite 3.53.4 and 3.54.1 agree on every shape", async () => {
+test("CTE materialization: SQLite 3.53.4 and 3.54.1 agree on every shape", async (t) => {
   const sqlite = await sqlite3InitModule();
+  // Another Node release embeds another SQLite: the shapes are still compared,
+  // but that run does not cover the pinned pair.
+  const probe = new NodeDatabase(":memory:"),
+    wasm = new sqlite.oo1.DB(":memory:");
+  const versions = [
+    String(probe.raw.prepare("SELECT sqlite_version() v").get()!.v),
+    String(wasm.selectValue("SELECT sqlite_version()")),
+  ];
+  probe.close();
+  wasm.close();
+  if (versions.join("/") !== "3.53.4/3.54.1")
+    t.diagnostic(`compared SQLite ${versions.join(" and ")}, not the pinned 3.53.4 and 3.54.1`);
   for (const c of [...cases, ...rejected]) {
     const native = new NodeDatabase(":memory:"),
       official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));

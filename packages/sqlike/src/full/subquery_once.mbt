@@ -350,7 +350,9 @@ fn register_once_body(
   let positions = positions.copy()
   if CAP_QUERY_CTE {
     let declared : Array[(String, Selection)] = []
-    for cte in select.ctes {
+    // How many times SQLite expands each CTE, counted once for the WITH.
+    let expansions : Ref[Array[Int32]?] = { val: None, }
+    for at, cte in select.ctes {
       let (name, body) = cte
       declared.push(cte)
       let recursive = CAP_QUERY_RECURSIVE_CTE &&
@@ -408,7 +410,20 @@ fn register_once_body(
               visible,
             )
             if !name.has_prefix("\u{0}") &&
-              (returning_target is Some(_) || cte_use_count(select, name) >= 2) {
+              (
+                returning_target is Some(_) ||
+                ({
+                  let counts = match expansions.val {
+                    Some(counts) => counts
+                    None => {
+                      let counts = with_expansions(select, select.ctes, [])
+                      expansions.val = Some(counts)
+                      counts
+                    }
+                  }
+                  counts[at] >= 2
+                })
+              ) {
               if cte_fills_at_start(select, name, Some(scope)) {
                 plan.output.push({
                   expression: ScalarSelect(body),
@@ -1025,20 +1040,6 @@ fn expression_name_uses(
     total[0] = at_most_two(total[0] + selection_name_uses(x, target, skip~))
   })
   total[0]
-}
-
-///|
-/// How many times SQLite expands CTE `name` of `owner`'s WITH clause, counting
-/// two or more as 2.
-fn cte_use_count(owner : Selection, name : String) -> Int32 {
-  let own = identifier(name)
-  let counts = with_expansions(owner, owner.ctes, [])
-  for i, c in owner.ctes {
-    if identifier(c.0) == own {
-      return counts[i]
-    }
-  }
-  0
 }
 
 ///|

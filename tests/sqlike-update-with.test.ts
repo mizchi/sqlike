@@ -246,6 +246,38 @@ const cases: Case[] = [
     ...base,
     sql: "WITH c AS (SELECT 7 AS v) UPDATE t AS d SET a=(SELECT v FROM c)+d.id WHERE d.id=2 RETURNING *",
   },
+  // A later assignment to the same column replaces an earlier one, which is
+  // then never evaluated.
+  {
+    name: "an overridden assignment is not evaluated",
+    ...base,
+    sql: "UPDATE t SET a=abs(-9223372036854775808),a=8 WHERE id=1 RETURNING *",
+  },
+  {
+    name: "an overridden row-value assignment is not evaluated",
+    ...base,
+    sql: "UPDATE t SET (a,b)=(abs(-9223372036854775808),2),a=7 WHERE id=1 RETURNING *",
+  },
+  {
+    name: "an overridden UPSERT assignment is not evaluated",
+    ...base,
+    sql: "INSERT INTO t VALUES(1,0,0,0) ON CONFLICT(id) DO UPDATE SET a=abs(-9223372036854775808),a=3 RETURNING *",
+  },
+  {
+    name: "a CTE's own WITH hides a later statement CTE of that name",
+    ...base,
+    sql: "WITH c AS (WITH d AS (SELECT 7 AS v) SELECT v FROM d),d AS (SELECT * FROM c) UPDATE t SET a=(SELECT v FROM c) WHERE id=1 RETURNING a",
+  },
+  {
+    name: "unused CTEs that name each other are never resolved",
+    ...base,
+    sql: "WITH a AS (SELECT * FROM b),b AS (SELECT * FROM a) UPDATE t SET a=(SELECT 3) WHERE id IN (SELECT 2) RETURNING a",
+  },
+  {
+    name: "UPDATE FROM RETURNING reads a statement CTE over the target twice",
+    ...base,
+    sql: "WITH c AS (SELECT sum(a) AS v FROM t) UPDATE t SET a=a+100 FROM (SELECT 1) AS d RETURNING id,(SELECT v FROM c) AS x,(SELECT v FROM c) AS y",
+  },
   // SQLite flattens a CTE it does not keep whole into each reference, so the
   // CTE sees each earlier write wherever it is named.
   ...[base, triggered].flatMap((b) =>
@@ -396,11 +428,12 @@ test("WITH UPDATE and row-value SET errors match SQLite or are explicit", () => 
           assert.throws(() => moon.run(sql), message(/^unsupported (WITH UPDATE|subquery): /), sql);
         }
         assert.deepEqual(moon.values("SELECT * FROM t ORDER BY id"), before, sql);
-        // Prepare-time rejections stop the catalog build; the overflow is
-        // raised while the statement runs.
+        // Prepare-time rejections stop the catalog build in the SQLike
+        // compiler itself ("SQL build:"), before native SQLite checks the
+        // query; the overflow is raised while the statement runs.
         if (!/abs\(/.test(sql)) {
-          assert.throws(() => buildCatalog({ schema: schemaHere, queries: [{ name: "q", sql }] }), sql);
-          assert.throws(() => buildDefinedCatalog({ schema: schemaHere, queries: [{ name: "q", sql }] }), sql);
+          assert.throws(() => buildCatalog({ schema: schemaHere, queries: [{ name: "q", sql }] }), message(/^SQL build: /), sql);
+          assert.throws(() => buildDefinedCatalog({ schema: schemaHere, queries: [{ name: "q", sql }] }), message(/^SQL build: /), sql);
         }
       } finally {
         native.close();

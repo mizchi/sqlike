@@ -155,6 +155,15 @@ fn prepare_expression(
       guard window_frame_kind(frame.kind).0 != "" else {
         fail("unsupported SQL window frame: " + frame.kind)
       }
+      // sqlite3WindowUpdate(), before a built-in function's own frame.
+      guard window_frame_kind(frame.kind).0 != "range" ||
+        orders.length() == 1 ||
+        !(frame.start is (Preceding(_) | Following(_)) ||
+        frame.end is (Preceding(_) | Following(_))) else {
+        fail(
+          "RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression",
+        )
+      }
       guard windows && window_arity(name, args.length()) else {
         fail("misuse of window function: " + name)
       }

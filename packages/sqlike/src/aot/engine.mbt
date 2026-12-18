@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 5cb001877e305b5c2e644ec751f962e78c7ac5131edeeb11ab9b4dc3069e5c8c
+// Source SHA256: aa1d4e3bde3f2180ea40abb40279fd2a8fc6c78797113873709c4d9e25989c28
 
 // Source: aggregate_filter.mbt
 
@@ -5770,8 +5770,45 @@ fn execute_recursive_cte(
   }
   let arms = all_arms[start:].to_array()
   let template = prepare_cte(owner, name, query, ctx).template
+  // The body's own WITH is seen by the seed, the recursive arms, LIMIT and
+  // OFFSET, as in a compound SELECT. It is bound once, when the first of them
+  // reads it, so that LIMIT 0 still stops before the seed. The recursive arms
+  // read the working row under the CTE's own name even where that WITH binds
+  // the same name, as in SQLite.
+  let ctes : Map[String, Relation] = Map(ctx.ctes.to_array())
+  let body = { ..ctx, ctes, }
+  let bound = Ref(query.ctes.is_empty())
+  fn bind(e : Expr?) -> Unit raise SqlError {
+    if bound.val {
+      return
+    }
+    if e is Some(x) {
+      let names : Map[String, Bool] = Map([])
+      expression_source_names(x, names, shadow=true)
+      if !query.ctes.any(c => names.contains(identifier(c.0))) {
+        return
+      }
+    }
+    bound.val = true
+    for (n, selection) in query.ctes {
+      ctes[identifier(n)] = statement_cte(query, n, selection, body)
+    }
+  }
+
+  // SQLite computes LIMIT, then OFFSET, before the seed; LIMIT 0 stops there.
+  bind(Some(query.limit))
+  let limit = apply_affinity(evaluate(query.limit, body), "integer")
+  guard limit is Integer(count) else { fail("datatype mismatch: LIMIT/OFFSET") }
+  if count == 0L {
+    return { template, rows: [], }
+  }
+  bind(Some(query.offset))
+  let offset = apply_affinity(evaluate(query.offset, body), "integer")
+  guard offset is Integer(skip) else { fail("datatype mismatch: LIMIT/OFFSET") }
+  bind(None)
   let core = {
     ..query,
+    ctes: [],
     compound: if start == 0 {
       None
     } else {
@@ -5781,7 +5818,7 @@ fn execute_recursive_cte(
     limit: Literal(Integer(-1L)),
     offset: Literal(Integer(0L)),
   }
-  let seed = cte_names(owner, name, select_relation_in(core, ctx, false))
+  let seed = cte_names(owner, name, select_relation_in(core, body, false))
   let queue : Array[Environment] = []
   let result : Array[Environment] = []
   let distinct = op == "union"
@@ -5806,11 +5843,6 @@ fn execute_recursive_cte(
   for row in seed.rows {
     enqueue(row)
   }
-  let limit = apply_affinity(evaluate(query.limit, ctx), "integer")
-  let offset = apply_affinity(evaluate(query.offset, ctx), "integer")
-  guard limit is Integer(count) && offset is Integer(skip) else {
-    fail("datatype mismatch: LIMIT/OFFSET")
-  }
   let mut cursor = 0
   while cursor < queue.length() {
     guard cursor < 100000 && queue.length() <= 100000 else {
@@ -5823,9 +5855,9 @@ fn execute_recursive_cte(
     if cursor.to_int64() >= skip.max(0L) {
       result.push(row)
     }
-    ctx.ctes[identifier(name)] = { template, rows: [row], }
+    ctes[identifier(name)] = { template, rows: [row], }
     for (_, arm) in arms {
-      let next = cte_names(owner, name, select_relation_in(arm, ctx, false))
+      let next = cte_names(owner, name, select_relation_in(arm, body, false))
       for r in next.rows {
         enqueue(r)
       }
@@ -6095,7 +6127,8 @@ fn execute_data_statement(
             plan
           }
         }
-        execute_update_from(store, plan, params, returning)
+        let (with_clause, _) = update_with_parts(predicate)
+        execute_update_from(store, plan, params, returning, with_clause)
       } else {
         execute_update(
           store, name, setters, predicate, returning, params, prepared_update,
@@ -7890,12 +7923,14 @@ fn table_primary_slot(table : Table) -> Int32 {
   // builds link neither the SQL lexer nor the parser. Quoted names, strings,
   // comments and parenthesized expressions are skipped. A column's own UNIQUE
   // before its PRIMARY KEY names the same key, so its place does not change
-  // the deduplicated order.
+  // the deduplicated order. The parser keeps one key per definition however
+  // many times UNIQUE is written in it, so each definition counts once.
   let cs = table.sql.to_array()
   let n = cs.length()
   let mut i = 0
   let mut depth = 0
   let mut uniques = 0
+  let mut counted = false
   while i < n {
     let c = cs[i]
     if c == '\'' || c == '"' || c == '`' || c == '[' {
@@ -7924,6 +7959,11 @@ fn table_primary_slot(table : Table) -> Int32 {
         break
       }
       i += 1
+    } else if c == ',' {
+      if depth == 1 {
+        counted = false
+      }
+      i += 1
     } else if c.is_ascii_alphabetic() || c == '_' || c.to_int() >= 128 {
       let word = StringBuilder()
       while i < n &&
@@ -7939,7 +7979,11 @@ fn table_primary_slot(table : Table) -> Int32 {
       }
       if depth == 1 {
         match identifier(word.to_string()) {
-          "unique" => uniques += 1
+          "unique" =>
+            if !counted {
+              uniques += 1
+              counted = true
+            }
           "primary" => return uniques
           _ => ()
         }
@@ -8198,8 +8242,9 @@ fn updated_row(
     ),
     in_lists,
   }
-  for (name, expression) in setters {
-    let i = writable_column(table, name)
+  let resolved = setters.map(p => (writable_column(table, p.0), p.1))
+  for setter in surviving_setters(resolved, p => p.0) {
+    let (i, expression) = setter
     values[i] = apply_affinity(
       evaluate(expression, ctx),
       column_affinity(table, table.columns[i]),
@@ -8211,6 +8256,27 @@ fn updated_row(
   } else {
     next
   }
+}
+
+///|
+/// The assignments SQLite evaluates: a later assignment to the same column
+/// replaces an earlier one, which is validated but never evaluated.
+fn[T] surviving_setters(setters : Array[T], column : (T) -> Int32) -> Array[T] {
+  let result = []
+  for i, setter in setters {
+    let target = column(setter)
+    let mut replaced = false
+    for j in (i + 1)..<setters.length() {
+      if column(setters[j]) == target {
+        replaced = true
+        break
+      }
+    }
+    if !replaced {
+      result.push(setter)
+    }
+  }
+  result
 }
 
 ///|
@@ -8252,6 +8318,7 @@ fn check_updated_row(
   // SQLite checks the changed indexes in its order; REPLACE deletes in it too.
   let mut indexes = unique_indexes(store, table)
   let mut exact = unique_order_known(table)
+  let mut replaced = false
   let mut i = 0
   while i < indexes.length() {
     let index = indexes[i]
@@ -8276,9 +8343,19 @@ fn check_updated_row(
         delete_row(store, table, duplicate, 0, store.triggers.recursive) else {
         fail(unique_failure(table, index))
       }
-      continue
+      replaced = true
     }
     i += 1
+  }
+  // SQLite's recheck after REPLACE: a row that a trigger or foreign key
+  // action wrote back fails the statement instead of being replaced again.
+  if replaced {
+    for index in indexes {
+      if find_index_conflict(store, table, index, values, Some(previous.id))
+        is Some(_) {
+        fail(unique_failure(table, index))
+      }
+    }
   }
   true
 }
@@ -8364,6 +8441,40 @@ fn insert_value_count(
 }
 
 ///|
+/// A partial index is an UPSERT target only when the target's WHERE is the
+/// index's WHERE (sqlite3ExprCompare in sqlite3UpsertAnalyzeTarget): column
+/// names compare without case and the table's own qualifier is ignored.
+fn upsert_target_key(e : Expr, table : Table) -> String {
+  fn normalize(j : Json) -> Json {
+    match j {
+      Array([String("Column"), String(q), String(n)]) =>
+        Json::array([
+          Json::string("Column"),
+          Json::string(
+            if q == "" || matches_identifier(table.name, identifier(q)) {
+              ""
+            } else {
+              identifier(q)
+            },
+          ),
+          Json::string(identifier(n)),
+        ])
+      Array(items) => Json::array(items.map(normalize))
+      Object(fields) => {
+        let out : Map[String, Json] = Map([])
+        for k, v in fields {
+          out[k] = normalize(v)
+        }
+        Json::object(out)
+      }
+      _ => j
+    }
+  }
+
+  normalize(@json.to_json(e)).stringify()
+}
+
+///|
 fn insert_rows(
   store : Store,
   stmt : Insertion,
@@ -8410,7 +8521,8 @@ fn insert_rows(
           (
             index.predicate is Some(required) &&
             stmt.target_predicate is Some(predicate) &&
-            index_predicate_implied(required, predicate)
+            upsert_target_key(required, table) ==
+            upsert_target_key(predicate, table)
           )
         ) {
         target = Some(index)
@@ -8737,12 +8849,37 @@ fn insert_rows(
           )
         }
       } else if stmt.conflict == "replace" {
+        // One REPLACE pass in check order, then SQLite's recheck: a delete
+        // that a BEFORE trigger skipped, or a row that a trigger wrote back,
+        // fails the statement instead of being replaced again.
         if rowid_duplicate is Some(row) {
-          ignore(delete_row(store, table, row, 0, store.triggers.recursive))
+          guard delete_row(store, table, row, 0, store.triggers.recursive) else {
+            fail("UNIQUE constraint failed: " + table.name + ".rowid")
+          }
         }
-        while first_unique_conflict(store, table, values, None)
-              is Some((row, _)) {
-          ignore(delete_row(store, table, row, 0, store.triggers.recursive))
+        if first_unique_conflict(store, table, values, None) is Some(_) {
+          let order = unique_indexes(
+            store,
+            table,
+            exact=!unique_order_known(table),
+          )
+          for index in order {
+            if find_index_conflict(store, table, index, values, None)
+              is Some(row) {
+              guard delete_row(store, table, row, 0, store.triggers.recursive) else {
+                fail(unique_failure(table, index))
+              }
+            }
+          }
+        }
+        if !table.without_rowid &&
+          ipk < 0 &&
+          !(explicit_id is Null) &&
+          candidate_rows(store, table, Some(id)).iter().next() is Some(_) {
+          fail("UNIQUE constraint failed: " + table.name + ".rowid")
+        }
+        if first_unique_conflict(store, table, values, None) is Some((_, index)) {
+          fail(unique_failure(table, index))
         }
         append_table_row(store, table, { id, values, })
         store.last_rowid = id
@@ -11121,12 +11258,9 @@ fn format_value(values : Array[Value]) -> Value raise SqlError {
         }
         let text = format_string_slice(text, precision, characters)
         if kind == 'q' || kind == 'Q' || kind == 'w' {
-          // Quote escaping can double the retained bytes. Check before replacing.
-          guard @utf8.encode(text).length() <= (FORMAT_OUTPUT_LIMIT - 2) / 2 else {
-            fail("format output limit exceeded")
-          }
+          // The final size check below limits the quoted text as written:
+          // doubled quotes, the up to sixfold %#q expansion and %Q's quotes.
           if alternate && kind != 'w' {
-            // The final size check below bounds the up to sixfold expansion.
             unistr_escape(text, kind == 'Q')
           } else {
             let text = if kind == 'w' {
@@ -14559,8 +14693,9 @@ fn index_predicate_implied(required : Expr, predicate : Expr) -> Bool {
 ///
 /// SQLite fills a temporary table from the SELECT before the first write when
 /// the target has INSERT triggers or RETURNING, or the SELECT reads the target;
-/// otherwise it inserts each row as the SELECT produces it, and a later row's
-/// failure leaves the earlier rows' writes and `last_insert_rowid()`. SQLike
+/// otherwise it inserts each row as the SELECT produces it. A later row's
+/// failure rolls back the earlier rows' writes under the default ABORT, but
+/// leaves the `last_insert_rowid()` they set. SQLike
 /// then runs a SELECT of one arm without grouping, aggregates, windows or ORDER
 /// BY row by row, and a UNION ALL chain without ORDER BY arm by arm, each arm
 /// row by row or, for other shapes, computed in full first. Other shapes are
@@ -14615,11 +14750,12 @@ fn insert_select_streams(
     return false
   }
   let found : LastRowidUse = { any: false, in_item: false, }
+  let visible = select.ctes.map(c => identifier(c.0))
   for c in select.ctes {
-    last_rowid_selection(store, c.1, true, found, 1)
+    last_rowid_selection(store, c.1, true, found, 1, visible~)
   }
-  last_rowid_expression(store, select.limit, false, found, 0)
-  last_rowid_expression(store, select.offset, false, found, 0)
+  last_rowid_expression(store, select.limit, false, found, 0, visible~)
+  last_rowid_expression(store, select.offset, false, found, 0, visible~)
   let cores = if arms.is_empty() {
     [
       {
@@ -14634,7 +14770,7 @@ fn insert_select_streams(
   }
   for core in cores {
     let used : LastRowidUse = { any: false, in_item: false, }
-    last_rowid_selection(store, core, false, used, 0)
+    last_rowid_selection(store, core, false, used, 0, visible~)
     if used.in_item ||
       (
         used.any &&
@@ -14674,23 +14810,27 @@ priv struct LastRowidUse {
 }
 
 ///|
+/// `visible` holds the CTE names in scope, which hide a view of that name.
 fn last_rowid_selection(
   store : Store,
   select : Selection,
   item : Bool,
   found : LastRowidUse,
   depth : Int32,
+  visible~ : Array[String] = [],
 ) -> Unit {
   guard depth <= 32 else {
     found.any = true
     found.in_item = true
     return
   }
+  let visible = visible + select.ctes.map(c => identifier(c.0))
   for c in select.ctes {
-    last_rowid_selection(store, c.1, true, found, depth + 1)
+    last_rowid_selection(store, c.1, true, found, depth + 1, visible~)
   }
   for source in select.sources {
-    last_rowid_expression(store, source.on, true, found, depth)
+    last_rowid_expression(store, source.on, true, found, depth, visible~)
+    guard !visible.contains(identifier(source.name)) else { continue }
     for object in store.objects {
       if object.kind == "view" &&
         matches_identifier(object.name, identifier(source.name)) &&
@@ -14704,10 +14844,10 @@ fn last_rowid_selection(
     [select.predicate, select.having, select.limit, select.offset] +
     select.groups +
     select.orders.map(o => o.expression) {
-    last_rowid_expression(store, e, item, found, depth)
+    last_rowid_expression(store, e, item, found, depth, visible~)
   }
   for arm in select.compound.unwrap_or([]) {
-    last_rowid_selection(store, arm.1, item, found, depth + 1)
+    last_rowid_selection(store, arm.1, item, found, depth + 1, visible~)
   }
 }
 
@@ -14718,9 +14858,10 @@ fn last_rowid_expression(
   item : Bool,
   found : LastRowidUse,
   depth : Int32,
+  visible~ : Array[String] = [],
 ) -> Unit {
   fn visit(x : Expr) {
-    last_rowid_expression(store, x, item, found, depth)
+    last_rowid_expression(store, x, item, found, depth, visible~)
   }
 
   match e {
@@ -14737,10 +14878,10 @@ fn last_rowid_expression(
     }
     InSelect(left, select) => {
       visit(left)
-      last_rowid_selection(store, select, item, found, depth + 1)
+      last_rowid_selection(store, select, item, found, depth + 1, visible~)
     }
     ScalarSelect(select) | Exists(select) =>
-      last_rowid_selection(store, select, item, found, depth + 1)
+      last_rowid_selection(store, select, item, found, depth + 1, visible~)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => {
       visit(a)
@@ -22044,6 +22185,15 @@ fn prepare_expression(
       guard window_frame_kind(frame.kind).0 != "" else {
         fail("unsupported SQL window frame: " + frame.kind)
       }
+      // sqlite3WindowUpdate(), before a built-in function's own frame.
+      guard window_frame_kind(frame.kind).0 != "range" ||
+        orders.length() == 1 ||
+        !(frame.start is (Preceding(_) | Following(_)) ||
+        frame.end is (Preceding(_) | Following(_))) else {
+        fail(
+          "RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression",
+        )
+      }
       guard windows && window_arity(name, args.length()) else {
         fail("misuse of window function: " + name)
       }
@@ -22490,13 +22640,16 @@ fn prepare_update(
   let params : Array[Value] = Array::make(parameters, Null)
   let context = evaluation(store, params, alias_layout)
   let returning_context = evaluation(store, params, layout)
-  let resolved = validate_update(
-    table,
-    setters,
-    predicate,
-    returning,
-    context,
-    returning_context=Some(returning_context),
+  let resolved = surviving_setters(
+    validate_update(
+      table,
+      setters,
+      predicate,
+      returning,
+      context,
+      returning_context=Some(returning_context),
+    ),
+    p => p.0,
   ).map(pair => {
     let (column, expression) = pair
     {
@@ -24411,10 +24564,14 @@ fn order_references(
         )
       }
     }
+    // sqlite3ExprCompare never equates two subqueries, so such a term keeps
+    // its own per-row value.
     let key = resolved_expression_json(@json.to_json(e), base)
-    for j, x in keys {
-      if x == Some(key) {
-        found = j
+    if !json_has_subquery(key) {
+      for j, x in keys {
+        if x == Some(key) {
+          found = j
+        }
       }
     }
     references.push((found, if found >= 0 { offsets[found] } else { -1 }))
@@ -29889,7 +30046,9 @@ fn register_once_body(
   let positions = positions.copy()
   if CAP_QUERY_CTE {
     let declared : Array[(String, Selection)] = []
-    for cte in select.ctes {
+    // How many times SQLite expands each CTE, counted once for the WITH.
+    let expansions : Ref[Array[Int32]?] = { val: None, }
+    for at, cte in select.ctes {
       let (name, body) = cte
       declared.push(cte)
       let recursive = CAP_QUERY_RECURSIVE_CTE &&
@@ -29947,7 +30106,20 @@ fn register_once_body(
               visible,
             )
             if !name.has_prefix("\u{0}") &&
-              (returning_target is Some(_) || cte_use_count(select, name) >= 2) {
+              (
+                returning_target is Some(_) ||
+                ({
+                  let counts = match expansions.val {
+                    Some(counts) => counts
+                    None => {
+                      let counts = with_expansions(select, select.ctes, [])
+                      expansions.val = Some(counts)
+                      counts
+                    }
+                  }
+                  counts[at] >= 2
+                })
+              ) {
               if cte_fills_at_start(select, name, Some(scope)) {
                 plan.output.push({
                   expression: ScalarSelect(body),
@@ -30567,20 +30739,6 @@ fn expression_name_uses(
 }
 
 ///|
-/// How many times SQLite expands CTE `name` of `owner`'s WITH clause, counting
-/// two or more as 2.
-fn cte_use_count(owner : Selection, name : String) -> Int32 {
-  let own = identifier(name)
-  let counts = with_expansions(owner, owner.ctes, [])
-  for i, c in owner.ctes {
-    if identifier(c.0) == own {
-      return counts[i]
-    }
-  }
-  0
-}
-
-///|
 /// Whether SQLite keeps a CTE body whole instead of flattening it into each
 /// reference: a recursive CTE, LIMIT / OFFSET, a compound other than UNION
 /// ALL, or an arm with no FROM, aggregates, GROUP BY / HAVING, DISTINCT or
@@ -31164,6 +31322,15 @@ fn unistr_quote_value(value : Value) -> String {
 }
 
 ///|
+fn unhex_read_353(c : Char) -> Char {
+  if c == '\u{FFFE}' || c == '\u{FFFF}' {
+    '\u{FFFD}'
+  } else {
+    c
+  }
+}
+
+///|
 /// SQLite's unhex(): pairs of hex digits, optionally separated by characters
 /// from the second argument. Any other character, or a separator inside a
 /// pair, gives NULL. Decoding stops at an embedded NUL.
@@ -31177,11 +31344,25 @@ fn unhex_value(values : Array[Value]) -> Value raise SqlError {
   } else {
     []
   }
+  // Each separator once, and as SQLite 3.53.4 reads it: its UTF-8 reader
+  // turns U+FFFE and U+FFFF into U+FFFD, and 3.54.1 keeps them.
+  let separators : Map[Char, Bool] = Map([])
+  let read_as_353 : Map[Char, Bool] = Map([])
+  for c in pass {
+    separators[c] = true
+    read_as_353[unhex_read_353(c)] = true
+  }
   let out = @buffer.Buffer()
   let mut i = 0
   while i < hex.length() && hex[i] != '\u{0}' {
     while unistr_hex_digit(hex[i]) is None {
-      if !pass.contains(hex[i]) {
+      let separator = separators.contains(hex[i])
+      guard separator == read_as_353.contains(unhex_read_353(hex[i])) else {
+        fail(
+          "unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions",
+        )
+      }
+      if !separator {
         return Null
       }
       i += 1
@@ -31915,6 +32096,8 @@ fn prepare_update_from(
   let target_layout = layout.map(b => { ..b, qualifier, })
   let joined = evaluation(store, params, target_layout + source_layout)
   prepare_expression(source.predicate, joined, false, false)
+  // SQLite reads UPDATE FROM through a SELECT of every assignment, so all of
+  // them are evaluated and the last one to a column is written.
   let resolved = setters.map(p => {
     let column = writable_column(table, p.0)
     prepare_expression(p.1, joined, false, false)
@@ -32085,6 +32268,7 @@ fn execute_update_from(
   plan : PreparedUpdatePlan,
   params : Array[Value],
   returning : Array[Projection],
+  with_clause : Selection?,
 ) -> Array[Environment] raise SqlError {
   guard FEATURE_UPDATE_FROM && plan.from_plan is Some(from) else {
     fail("invalid UPDATE FROM plan")
@@ -32268,6 +32452,7 @@ fn execute_update_from(
       returning.map(p => p.expression),
       table.name,
       budget,
+      statement_with=with_clause,
     )
   }
   for update in pending {
@@ -32632,6 +32817,8 @@ priv struct StatementCtes {
   index : Map[String, Int32]
   /// For each CTE, itself and the statement CTEs its body names, transitively.
   closure : Array[Array[Int32]]
+  /// For each CTE, the statement CTEs its body names directly.
+  deps : Array[Array[Int32]]
   /// Position in a dependency order: a CTE comes after those it names.
   rank : Array[Int32]
   recursive : Array[Bool]
@@ -32665,22 +32852,24 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
     }
     let shaped = cte_recursion(c.1, c.0) >= 0
     recursive.push(shaped)
+    // A name that a WITH inside the body binds there is not a statement CTE.
+    let bound : Map[String, Bool] = Map([])
+    selection_source_names(c.1, bound, shadow=true)
     let edges : Array[Int32] = []
-    for name, _ in names {
+    for name, _ in bound {
       if index.get(name) is Some(j) && j != i {
         edges.push(j)
       }
     }
     deps.push(edges)
   }
-  // Depth-first order with cycle detection: 0 unvisited, 1 open, 2 done.
+  // Depth-first dependency order: 0 unvisited, 1 open, 2 done. A cycle is
+  // reported only where a SELECT names a CTE that reaches it, because SQLite
+  // resolves a CTE only where it is used (StatementCtes::check_cycle).
   let state = Array::make(w.ctes.length(), 0)
   let order : Array[Int32] = []
-  fn visit(i : Int32) -> Unit raise SqlError {
-    if state[i] == 2 {
-      return
-    }
-    guard state[i] == 0 else { fail("circular reference: " + w.ctes[i].0) }
+  fn visit(i : Int32) -> Unit {
+    guard state[i] == 0 else { return }
     state[i] = 1
     for j in deps[i] {
       visit(j)
@@ -32719,12 +32908,36 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
     ctes: w.ctes,
     index,
     closure,
+    deps,
     rank,
     recursive,
     names: w.names,
     reserved,
     memo: [],
   }
+}
+
+///|
+/// SQLite's error for resolving the CTE `root` when its body reaches itself
+/// through other statement CTEs; a recursive CTE's own reference is no cycle.
+fn StatementCtes::check_cycle(
+  self : StatementCtes,
+  root : Int32,
+) -> Unit raise SqlError {
+  let state = Array::make(self.ctes.length(), 0)
+  fn visit(i : Int32) -> Unit raise SqlError {
+    if state[i] == 2 {
+      return
+    }
+    guard state[i] == 0 else { fail("circular reference: " + self.ctes[i].0) }
+    state[i] = 1
+    for j in self.deps[i] {
+      visit(j)
+    }
+    state[i] = 2
+  }
+
+  visit(root)
 }
 
 ///|
@@ -32739,23 +32952,52 @@ fn selection_source_names(
 ) -> Unit {
   let scoped = shadow && !select.ctes.is_empty()
   let found : Map[String, Bool] = if scoped { Map([]) } else { names }
-  for c in select.ctes {
-    selection_source_names(c.1, found, shadow~)
+  // Names in the order SQLite meets them, which decides its cycle message:
+  // the compound arms from the last to the first, a compound's ORDER BY and
+  // LIMIT with the last arm; in each SELECT its FROM items, reading a WITH or
+  // FROM subquery body where its name appears, then the result columns, WHERE
+  // and the ON terms that SQLite joins to it, GROUP BY, HAVING, ORDER BY and
+  // LIMIT / OFFSET.
+  let read = Array::make(select.ctes.length(), false)
+  fn body(name : String) -> Unit {
+    for i, c in select.ctes {
+      if !read[i] && identifier(c.0) == name {
+        read[i] = true
+        selection_source_names(c.1, found, shadow~)
+      }
+    }
+  }
+
+  let arms = select.compound.unwrap_or([])
+  let tail = select.orders.map(o => o.expression) +
+    [select.limit, select.offset]
+  for k = arms.length() - 1; k >= 0; k = k - 1 {
+    selection_source_names(arms[k].1, found, shadow~)
+    if k == arms.length() - 1 {
+      for e in tail {
+        expression_source_names(e, found, shadow~)
+      }
+    }
   }
   for source in select.sources {
-    found[identifier(source.name)] = true
-    expression_source_names(source.on, found, shadow~)
+    let name = identifier(source.name)
+    found[name] = true
+    body(name)
   }
   for
     e in select.projections.map(p => p.expression) +
     [select.predicate] +
+    select.sources.map(s => s.on) +
     select.groups +
-    [select.having, select.limit, select.offset] +
-    select.orders.map(o => o.expression) {
+    [select.having] +
+    (if arms.is_empty() { tail } else { [] }) {
     expression_source_names(e, found, shadow~)
   }
-  for arm in select.compound.unwrap_or([]) {
-    selection_source_names(arm.1, found, shadow~)
+  for i, c in select.ctes {
+    if !read[i] {
+      read[i] = true
+      selection_source_names(c.1, found, shadow~)
+    }
   }
   if scoped {
     let bound = select.ctes.map(c => identifier(c.0))
@@ -33060,6 +33302,7 @@ fn StatementCtes::selection(
   let seen = Array::make(self.ctes.length(), false)
   for s in select.sources {
     if self.index.get(identifier(s.name)) is Some(i) {
+      self.check_cycle(i)
       for j in self.closure[i] {
         seen[j] = true
       }
@@ -33817,9 +34060,11 @@ priv struct WindowFrame {
 }
 
 ///|
-fn Parser::window_bound(p : Parser) -> WindowBound raise SqlError {
+fn Parser::window_bound(p : Parser, start : Bool) -> WindowBound raise SqlError {
   if p.take("unbounded") {
-    if p.take("preceding") {
+    // A frame starts UNBOUNDED PRECEDING and ends UNBOUNDED FOLLOWING only.
+    if start {
+      p.expect("preceding")
       UnboundedPreceding
     } else {
       p.expect("following")
@@ -33856,11 +34101,17 @@ fn Parser::window_frame(p : Parser) -> WindowFrame? raise SqlError {
   }
   p.position += 1
   let (start, end) = if p.take("between") {
-    let start = p.window_bound()
+    let start = p.window_bound(true)
     p.expect("and")
-    (start, p.window_bound())
+    (start, p.window_bound(false))
   } else {
-    (p.window_bound(), Current)
+    (p.window_bound(true), Current)
+  }
+  // sqlite3WindowAlloc() refuses a frame that ends before it starts by kind,
+  // also in a WINDOW definition that nothing uses.
+  guard !(start is Current && end is Preceding(_)) &&
+    !(start is Following(_) && (end is Preceding(_) || end is Current)) else {
+    fail("unsupported frame specification")
   }
   let kind = if p.take("exclude") {
     if p.take("no") {
@@ -34281,6 +34532,43 @@ fn window_offset(e : Expr, ctx : Evaluation) -> Int32 raise SqlError {
 }
 
 ///|
+/// A ROWS or GROUPS frame offset, checked as SQLite does when the first row
+/// arrives: an integer after integer affinity, not below zero. An offset past
+/// every row of the partition reaches its end, so a larger one is capped.
+fn frame_rows_offset(
+  e : Expr,
+  ctx : Evaluation,
+  finish : Bool,
+) -> Int32 raise SqlError {
+  guard apply_affinity(evaluate(e, ctx), "integer") is Integer(n) && n >= 0L else {
+    fail(
+      "frame " +
+      (if finish { "ending" } else { "starting" }) +
+      " offset must be a non-negative integer",
+    )
+  }
+  n.min(1000000000L).to_int()
+}
+
+///|
+/// A RANGE frame offset: any number, not below zero, after numeric affinity.
+fn frame_range_offset(
+  e : Expr,
+  ctx : Evaluation,
+  finish : Bool,
+) -> Value raise SqlError {
+  let v = apply_affinity(evaluate(e, ctx), "numeric")
+  guard (v is Integer(n) && n >= 0L) || (v is Real(r) && r >= 0.0) else {
+    fail(
+      "frame " +
+      (if finish { "ending" } else { "starting" }) +
+      " offset must be a non-negative number",
+    )
+  }
+  v
+}
+
+///|
 /// The frame SQLite compares windows by: the built-in window functions get a
 /// fixed frame and no EXCLUDE (sqlite3WindowUpdate); aggregates keep theirs.
 fn window_compare_frame(name : String, frame : WindowFrame) -> WindowFrame {
@@ -34313,21 +34601,25 @@ fn resolved_expression_json(j : Json, base : Evaluation) -> Json {
     Array([String("Column"), String(q), String(n)]) => {
       // The bare name of a RIGHT / FULL JOIN USING column is the merged value,
       // not the column of either side.
-      let (q, n) = try {
+      let (merged, q, n) = try {
         let b = resolve_context(base, q, n)
-        if q == "" && b.join_column is Some(MergedJoinColumn(_, _, _)) {
-          ("$using", b.name)
-        } else {
-          (b.qualifier, b.name)
-        }
+        (
+          q == "" && b.join_column is Some(MergedJoinColumn(_, _, _)),
+          b.qualifier,
+          b.name,
+        )
       } catch {
-        _ => (q, n)
+        _ => (false, q, n)
       }
-      Json::array([
-        Json::string("Column"),
-        Json::string(identifier(q)),
-        Json::string(identifier(n)),
-      ])
+      if merged {
+        Json::array([Json::string("MergedColumn"), Json::string(identifier(n))])
+      } else {
+        Json::array([
+          Json::string("Column"),
+          Json::string(identifier(q)),
+          Json::string(identifier(n)),
+        ])
+      }
     }
     Array(items) =>
       Json::array(items.map(i => resolved_expression_json(i, base)))
@@ -34346,13 +34638,32 @@ fn resolved_expression_json(j : Json, base : Evaluation) -> Json {
 /// A window's PARTITION BY, ORDER BY and frame with column references resolved,
 /// so that windows SQLite compares as equal (sqlite3WindowCompare, without
 /// FILTER) share a key.
-fn window_level_key(e : Expr, base : Evaluation) -> String {
+/// SQLite never equates expressions that hold a subquery, so such a window
+/// gets a key of its own, `instance`.
+fn window_level_key(e : Expr, base : Evaluation, instance : Int32) -> String {
   guard e is Window(name, _, partitions, orders, frame) else { return "" }
-  Json::array([
+  let key = Json::array([
     resolved_expression_json(@json.to_json(partitions), base),
     resolved_expression_json(@json.to_json(orders), base),
     @json.to_json(window_compare_frame(name, frame)),
-  ]).stringify()
+  ])
+  if json_has_subquery(key) {
+    "$subquery:" + instance.to_string()
+  } else {
+    key.stringify()
+  }
+}
+
+///|
+/// Whether an expression as JSON holds a subquery, which sqlite3ExprCompare
+/// treats as different from every other expression (EP_xIsSelect).
+fn json_has_subquery(j : Json) -> Bool {
+  match j {
+    Array([String("ScalarSelect" | "Exists" | "InSelect"), ..]) => true
+    Array(items) => items.any(json_has_subquery)
+    Object(fields) => fields.values().any(json_has_subquery)
+    _ => false
+  }
 }
 
 ///|
@@ -34374,29 +34685,32 @@ fn compute_windows(
   contexts : Array[Evaluation],
   base : Evaluation,
 ) -> Array[Evaluation] raise SqlError {
+  let keys = instances.mapi((i, instance) => {
+    window_level_key(instance.0, base, i)
+  })
   let mut main_key : String? = None
-  for instance in instances {
+  for i, instance in instances {
     if instance.1 && instance.0 is Window(_, _, _, _, _) {
-      main_key = Some(window_level_key(instance.0, base))
+      main_key = Some(keys[i])
       break
     }
   }
   guard main_key is Some(main_key) else { return contexts }
   let main : Array[(Expr, String)] = []
-  for instance in instances {
+  for i, instance in instances {
     let (e, linked) = instance
     guard linked && e is Window(_, _, _, _, _) else { continue }
     let identity = @json.to_json(e).stringify()
-    if window_level_key(e, base) == main_key && !main.any(m => m.1 == identity) {
+    if keys[i] == main_key && !main.any(m => m.1 == identity) {
       main.push((e, identity))
     }
   }
   let levels : Array[(String, Array[(Expr, String)])] = [(main_key, main)]
   let stored : Array[String] = main.map(m => m.1)
-  for instance in instances {
+  for i, instance in instances {
     let (e, linked) = instance
     guard e is Window(_, _, _, _, _) else { continue }
-    let key = window_level_key(e, base)
+    let key = keys[i]
     if linked && key == main_key {
       continue
     }
@@ -34432,8 +34746,10 @@ fn compute_windows(
     })
     sort_query_rows(ranked, sort, collations)
     rows = ranked.mapi((at, row) => { ..row.context, position: at, })
-    // Sorted rows hold each partition in one run.
-    let groups : Array[Array[Evaluation]] = []
+    // Sorted rows hold each partition in one run, already in the level's
+    // ORDER BY; each row keeps the ORDER BY values computed for the sort.
+    let groups : Array[Array[QueryRow]] = []
+    let width = partitions.length()
     for at, row in ranked {
       let same = at > 0 &&
         partitions
@@ -34447,38 +34763,43 @@ fn compute_windows(
           0
         })
         .all(v => v)
+      let entry = {
+        output: [],
+        context: rows[at],
+        keys: row.keys[width:].to_owned(),
+      }
       if same {
-        groups[groups.length() - 1].push(rows[at])
+        groups[groups.length() - 1].push(entry)
       } else {
-        groups.push([rows[at]])
+        groups.push([entry])
       }
     }
     for instance in members {
-      compute_window(instance.0, instance.1, groups, base)
+      compute_window(
+        instance.0,
+        instance.1,
+        groups,
+        collations[width:].to_owned(),
+        base,
+      )
     }
   }
   rows
 }
 
 ///|
+/// `groups` are the partitions in window order, each row with its ORDER BY
+/// values, which every member of a level shares.
 fn compute_window(
   expression : Expr,
   storage : String,
-  groups : Array[Array[Evaluation]],
+  groups : Array[Array[QueryRow]],
+  collations : Array[String],
   base : Evaluation,
 ) -> Unit raise SqlError {
   guard expression is Window(name, args, _, orders, frame) else { return }
   let (frame_kind, exclude) = window_frame_kind(frame.kind)
-  for group in groups {
-    let ranked = group.map(ctx => {
-      output: [],
-      context: ctx,
-      keys: orders.map(o => evaluate(ordering_expression(o.expression), ctx)),
-    })
-    let collations = orders.map(o => {
-      expression_collation(ordering_expression(o.expression), base)
-    })
-    sort_query_rows(ranked, orders, collations)
+  for ranked in groups {
     fn peer(a : Int32, b : Int32) -> Bool {
       ranked[a].keys
       .mapi((i, v) => {
@@ -34488,14 +34809,16 @@ fn compute_window(
     }
     let mut dense = 0
     let mut rank = 0
+    // The end of the current peer run, found once per run.
+    let mut peer_end = 0
     for index, row in ranked {
       if index == 0 || !peer(index, index - 1) {
         dense += 1
         rank = index
-      }
-      let mut peer_end = index + 1
-      while peer_end < ranked.length() && peer(index, peer_end) {
-        peer_end += 1
+        peer_end = index + 1
+        while peer_end < ranked.length() && peer(index, peer_end) {
+          peer_end += 1
+        }
       }
       let here = row.context
       let n = ranked.length()
@@ -34554,13 +34877,14 @@ fn compute_window(
                 rank
               }
             Preceding(e) | Following(e) => {
-              let amount = window_offset(e, base)
               let sign = if bound is Preceding(_) { -1 } else { 1 }
               if frame_kind == "rows" {
+                let amount = frame_rows_offset(e, base, finish)
                 (index + sign * amount + (if finish { 1 } else { 0 }))
                 .max(0)
                 .min(n)
               } else if frame_kind == "groups" {
+                let amount = frame_rows_offset(e, base, finish)
                 let starts : Array[Int32] = [0]
                 for j in 1..<n {
                   if !peer(j, j - 1) {
@@ -34580,18 +34904,25 @@ fn compute_window(
                 }
               } else {
                 guard orders.length() == 1 else {
-                  fail("RANGE offset requires one ORDER BY expression")
+                  fail(
+                    "RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression",
+                  )
                 }
+                let amount = frame_range_offset(e, base, finish)
                 let key = row.keys[0]
                 if !(key is Integer(_) || key is Real(_)) {
                   return if finish { peer_end } else { rank }
                 }
+                let forward = sign ==
+                  (if orders[0].descending { -1 } else { 1 })
                 let target = arithmetic(
-                  "+",
+                  if forward {
+                    "+"
+                  } else {
+                    "-"
+                  },
                   key,
-                  Integer(
-                    (sign * (if orders[0].descending { -1 } else { 1 }) * amount).to_int64(),
-                  ),
+                  amount,
                 )
                 let mut position = 0
                 while position < n {

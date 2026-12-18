@@ -120,8 +120,45 @@ fn execute_recursive_cte(
   }
   let arms = all_arms[start:].to_array()
   let template = prepare_cte(owner, name, query, ctx).template
+  // The body's own WITH is seen by the seed, the recursive arms, LIMIT and
+  // OFFSET, as in a compound SELECT. It is bound once, when the first of them
+  // reads it, so that LIMIT 0 still stops before the seed. The recursive arms
+  // read the working row under the CTE's own name even where that WITH binds
+  // the same name, as in SQLite.
+  let ctes : Map[String, Relation] = Map(ctx.ctes.to_array())
+  let body = { ..ctx, ctes, }
+  let bound = Ref(query.ctes.is_empty())
+  fn bind(e : Expr?) -> Unit raise SqlError {
+    if bound.val {
+      return
+    }
+    if e is Some(x) {
+      let names : Map[String, Bool] = Map([])
+      expression_source_names(x, names, shadow=true)
+      if !query.ctes.any(c => names.contains(identifier(c.0))) {
+        return
+      }
+    }
+    bound.val = true
+    for (n, selection) in query.ctes {
+      ctes[identifier(n)] = statement_cte(query, n, selection, body)
+    }
+  }
+
+  // SQLite computes LIMIT, then OFFSET, before the seed; LIMIT 0 stops there.
+  bind(Some(query.limit))
+  let limit = apply_affinity(evaluate(query.limit, body), "integer")
+  guard limit is Integer(count) else { fail("datatype mismatch: LIMIT/OFFSET") }
+  if count == 0L {
+    return { template, rows: [], }
+  }
+  bind(Some(query.offset))
+  let offset = apply_affinity(evaluate(query.offset, body), "integer")
+  guard offset is Integer(skip) else { fail("datatype mismatch: LIMIT/OFFSET") }
+  bind(None)
   let core = {
     ..query,
+    ctes: [],
     compound: if start == 0 {
       None
     } else {
@@ -131,7 +168,7 @@ fn execute_recursive_cte(
     limit: Literal(Integer(-1L)),
     offset: Literal(Integer(0L)),
   }
-  let seed = cte_names(owner, name, select_relation_in(core, ctx, false))
+  let seed = cte_names(owner, name, select_relation_in(core, body, false))
   let queue : Array[Environment] = []
   let result : Array[Environment] = []
   let distinct = op == "union"
@@ -156,11 +193,6 @@ fn execute_recursive_cte(
   for row in seed.rows {
     enqueue(row)
   }
-  let limit = apply_affinity(evaluate(query.limit, ctx), "integer")
-  let offset = apply_affinity(evaluate(query.offset, ctx), "integer")
-  guard limit is Integer(count) && offset is Integer(skip) else {
-    fail("datatype mismatch: LIMIT/OFFSET")
-  }
   let mut cursor = 0
   while cursor < queue.length() {
     guard cursor < 100000 && queue.length() <= 100000 else {
@@ -173,9 +205,9 @@ fn execute_recursive_cte(
     if cursor.to_int64() >= skip.max(0L) {
       result.push(row)
     }
-    ctx.ctes[identifier(name)] = { template, rows: [row], }
+    ctes[identifier(name)] = { template, rows: [row], }
     for (_, arm) in arms {
-      let next = cte_names(owner, name, select_relation_in(arm, ctx, false))
+      let next = cte_names(owner, name, select_relation_in(arm, body, false))
       for r in next.rows {
         enqueue(r)
       }

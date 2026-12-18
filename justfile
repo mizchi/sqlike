@@ -465,15 +465,19 @@ update-from-bench *args:
     pnpm exec node --expose-gc --import tsx scripts/bench-update-from.ts {{args}}
 
 # General UPDATE FROM joins (hash candidates) with an optional frozen baseline.
+# Each argument is passed on as given, spaces included.
+[positional-arguments]
 update-from-join-bench *args:
     pnpm build:core
     pnpm build:moon-wasm
-    pnpm exec node --expose-gc --import tsx scripts/bench-update-from-join.ts {{args}}
+    pnpm exec node --expose-gc --import tsx scripts/bench-update-from-join.ts "$@"
 
+# UNIQUE conflict checks against an optional frozen baseline.
+[positional-arguments]
 unique-conflict-bench *args:
     pnpm build:core
     pnpm build:moon-wasm
-    pnpm exec node --expose-gc --import tsx scripts/bench-unique-conflict.ts {{args}}
+    pnpm exec node --expose-gc --import tsx scripts/bench-unique-conflict.ts "$@"
 
 # Short prepared cursor samples at 5k/100k rows, including optional frozen baseline.
 row-values-bench *args:

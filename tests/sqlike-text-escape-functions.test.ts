@@ -49,6 +49,8 @@ const queries = [
   "SELECT hex(unhex('ABCD')),unhex('AB CD') IS NULL,hex(unhex('AB CD',' ')),unhex('A BCD',' ') IS NULL,hex(unhex('abcdef')),hex(unhex('')),unhex(NULL),unhex('ab',NULL),hex(unhex('ab',''))",
   "SELECT hex(unhex('A')),unhex('ABC') IS NULL,hex(unhex('AB-CD','-')),hex(unhex('-AB-CD-','-')),hex(unhex('AB-CD','あ-')),hex(unhex('ABあCD','あ')),unhex('AB:CD','-') IS NULL",
   "SELECT hex(unhex('AB'||char(0)||'CD')),hex(unhex(1234)),unhex(12.5) IS NULL,hex(unhex(x'3431')),typeof(unhex('41')),typeof(unhex('')),hex(unhex(' ',' ')),hex(unhex('  AB',' ')),hex(unhex('AB  ',' ')),hex(unhex('A','A'))",
+  // Noncharacters as separators where both pinned versions read them alike.
+  "SELECT hex(unhex('AB'||char(65535)||'CD',char(65535))),hex(unhex('AB'||char(65533)||'CD',char(65533))),hex(unhex('AB'||char(1114111)||'CD',char(1114111))),hex(unhex('AB'||char(64976)||'CD',char(64976))),unhex('AB'||char(65535)||'CD','x') IS NULL",
   "SELECT id,likely(s)='A',unlikely(s)='A',likelihood(s,0.5)='A',likely(s COLLATE NOCASE)='A',likely(n)='1',typeof(likely(n)),typeof(likely(r)),likely(b),likely(NULL) FROM t ORDER BY id",
   "SELECT json_array(likely(json('[1]'))),json_array(unlikely(json('[1]'))),json_array(likelihood(json('[1]'),0.25)),json_array(upper(json('[1]')))",
   "SELECT likelihood(1,0.0),likelihood(2,1.0),likelihood(3,1e0),likelihood(4,.5),likelihood(5,(0.5)),likelihood(6,1e-400),likelihood(7,1.00000000000000000001)",
@@ -62,6 +64,32 @@ const queries = [
 test("unistr, unistr_quote, unhex and likelihood hints match native SQLite on six paths", async () => {
   await assertPinnedVersionsAgree(queries);
   await compareSixQueries(queries, schema, seed);
+});
+
+// SQLite 3.53.4 reads U+FFFE and U+FFFF as U+FFFD while unhex() scans its
+// separators and input; 3.54.1 reads them as themselves. SQLike rejects unhex()
+// wherever that changes whether an input character is a separator.
+test("unhex rejects separators that the pinned SQLite versions read differently", async () => {
+  const differing = [
+    "SELECT hex(unhex('AB'||char(65535)||'CD',char(65533)))",
+    "SELECT hex(unhex('AB'||char(65533)||'CD',char(65535)))",
+    "SELECT hex(unhex('AB'||char(65534)||'CD',char(65533)))",
+    "SELECT hex(unhex('AB'||char(65534)||'CD',char(65535)))",
+  ];
+  const native = new NodeDatabase(":memory:");
+  const sqlite = await sqlite3InitModule();
+  const official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));
+  const db = new MoonDatabase();
+  try {
+    for (const sql of differing) {
+      assert.notDeepEqual(official.values(sql), nativeValues(native, sql), sql);
+      assert.throws(() => db.values(sql), message(/^unsupported SQL: unhex separator U\+FFFE \/ U\+FFFF differs across SQLite versions$/), sql);
+    }
+  } finally {
+    db.close();
+    native.close();
+    official.raw.close();
+  }
 });
 
 test("new text functions report SQLite's errors and reject non-scalar escapes atomically", async () => {

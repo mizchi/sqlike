@@ -67,16 +67,22 @@ test("float format digits agree with both pinned SQLite versions on pseudo-rando
   const official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));
   const db = new MoonDatabase();
   try {
+    // xorshift32: exact 32-bit words, so every mantissa bit varies.
     let state = 20261217;
-    const random = () => {
-      state = (state * 1103515245 + 12345) % 2147483648;
-      return state / 2147483648;
+    const word = () => {
+      let x = state;
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      state = x >>> 0;
+      return state;
     };
+    const random = () => word() / 2 ** 32;
     const bits = new DataView(new ArrayBuffer(8));
     const values: number[] = [];
     while (values.length < 120) {
-      bits.setUint32(0, Math.floor(random() * 2 ** 32));
-      bits.setUint32(4, Math.floor(random() * 2 ** 32));
+      bits.setUint32(0, word());
+      bits.setUint32(4, word());
       const raw = bits.getFloat64(0);
       if (Number.isFinite(raw)) values.push(raw);
       const decimal = Number(

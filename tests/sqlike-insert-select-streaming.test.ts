@@ -150,6 +150,16 @@ const cases: Case[] = [
     `INSERT INTO t(b) VALUES (${lir}), (${lir}), (changes())`,
     `INSERT INTO t(b) VALUES ((SELECT ${lir})), ((SELECT ${lir}))`,
   ]),
+  // A CTE named like the view that reads last_insert_rowid() hides it.
+  ...plain(
+    "cte",
+    [
+      "INSERT INTO t(b) WITH vl AS (SELECT 1 AS l) SELECT l FROM vl",
+      "INSERT INTO t(b) SELECT l FROM (WITH vl AS (SELECT x AS l FROM u) SELECT l FROM vl)",
+      `INSERT INTO t(b) WITH vl AS (SELECT 2 AS l) SELECT l + ${lir} FROM vl`,
+    ],
+    viewed,
+  ),
   // REPLACE and DO UPDATE whose triggers and foreign key actions change no
   // table the SELECT reads, or a SELECT SQLite computes first.
   ...keyedCases("keys", [

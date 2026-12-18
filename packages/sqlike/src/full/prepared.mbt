@@ -135,13 +135,16 @@ fn prepare_update(
   let params : Array[Value] = Array::make(parameters, Null)
   let context = evaluation(store, params, alias_layout)
   let returning_context = evaluation(store, params, layout)
-  let resolved = validate_update(
-    table,
-    setters,
-    predicate,
-    returning,
-    context,
-    returning_context=Some(returning_context),
+  let resolved = surviving_setters(
+    validate_update(
+      table,
+      setters,
+      predicate,
+      returning,
+      context,
+      returning_context=Some(returning_context),
+    ),
+    p => p.0,
   ).map(pair => {
     let (column, expression) = pair
     {

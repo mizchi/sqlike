@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { compareSixQueries, sixPaths } from "./compatibility/six-paths.ts";
 import { MoonDatabase } from "../adapters/moon-database.ts";
 import { NodeDatabase } from "../adapters/node-database.ts";
+import { nativeValues } from "./compatibility/native-values.ts";
 import { WasmDatabase } from "../adapters/wasm-database.ts";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 
@@ -106,5 +107,35 @@ test("format rejects unsupported conversions, invalid UTF-8 slices and excessive
     }
   } finally {
     db.close();
+  }
+});
+
+// The output limit bounds what %q, %Q and %w write, not twice their argument:
+// an argument over half the limit fits when it has few quotes to double.
+test("format quoting conversions are bounded by their escaped output", () => {
+  const native = new NodeDatabase(":memory:");
+  const db = new MoonDatabase();
+  try {
+    for (const sql of [
+      "SELECT length(format('%q', format('%600000s', '')))",
+      "SELECT length(format('%Q', format('%600000s', '')))",
+      "SELECT length(format('%w', format('%600000s', '')))",
+      "SELECT length(format('%#q', format('%600000s', '')))",
+      "SELECT length(format('%q', format('%1048576s', '')))",
+      "SELECT length(format('%Q', format('%1048574s', '')))",
+      "SELECT length(format('%q', replace(format('%262144s', ''), ' ', '''')))",
+    ])
+      assert.deepEqual(db.values(sql), nativeValues(native, sql), sql);
+    db.run("CREATE TABLE t(v TEXT)");
+    for (const expression of [
+      "format('%Q', format('%1048575s', ''))",
+      "format('%q', replace(format('%524289s', ''), ' ', ''''))",
+    ]) {
+      assert.throws(() => db.run(`INSERT INTO t VALUES(${expression})`), /format output limit exceeded/, expression);
+      assert.deepEqual(db.values("SELECT * FROM t"), []);
+    }
+  } finally {
+    db.close();
+    native.close();
   }
 });

@@ -126,12 +126,14 @@ fn table_primary_slot(table : Table) -> Int32 {
   // builds link neither the SQL lexer nor the parser. Quoted names, strings,
   // comments and parenthesized expressions are skipped. A column's own UNIQUE
   // before its PRIMARY KEY names the same key, so its place does not change
-  // the deduplicated order.
+  // the deduplicated order. The parser keeps one key per definition however
+  // many times UNIQUE is written in it, so each definition counts once.
   let cs = table.sql.to_array()
   let n = cs.length()
   let mut i = 0
   let mut depth = 0
   let mut uniques = 0
+  let mut counted = false
   while i < n {
     let c = cs[i]
     if c == '\'' || c == '"' || c == '`' || c == '[' {
@@ -160,6 +162,11 @@ fn table_primary_slot(table : Table) -> Int32 {
         break
       }
       i += 1
+    } else if c == ',' {
+      if depth == 1 {
+        counted = false
+      }
+      i += 1
     } else if c.is_ascii_alphabetic() || c == '_' || c.to_int() >= 128 {
       let word = StringBuilder()
       while i < n &&
@@ -175,7 +182,11 @@ fn table_primary_slot(table : Table) -> Int32 {
       }
       if depth == 1 {
         match identifier(word.to_string()) {
-          "unique" => uniques += 1
+          "unique" =>
+            if !counted {
+              uniques += 1
+              counted = true
+            }
           "primary" => return uniques
           _ => ()
         }
@@ -434,8 +445,9 @@ fn updated_row(
     ),
     in_lists,
   }
-  for (name, expression) in setters {
-    let i = writable_column(table, name)
+  let resolved = setters.map(p => (writable_column(table, p.0), p.1))
+  for setter in surviving_setters(resolved, p => p.0) {
+    let (i, expression) = setter
     values[i] = apply_affinity(
       evaluate(expression, ctx),
       column_affinity(table, table.columns[i]),
@@ -447,6 +459,27 @@ fn updated_row(
   } else {
     next
   }
+}
+
+///|
+/// The assignments SQLite evaluates: a later assignment to the same column
+/// replaces an earlier one, which is validated but never evaluated.
+fn[T] surviving_setters(setters : Array[T], column : (T) -> Int32) -> Array[T] {
+  let result = []
+  for i, setter in setters {
+    let target = column(setter)
+    let mut replaced = false
+    for j in (i + 1)..<setters.length() {
+      if column(setters[j]) == target {
+        replaced = true
+        break
+      }
+    }
+    if !replaced {
+      result.push(setter)
+    }
+  }
+  result
 }
 
 ///|
@@ -488,6 +521,7 @@ fn check_updated_row(
   // SQLite checks the changed indexes in its order; REPLACE deletes in it too.
   let mut indexes = unique_indexes(store, table)
   let mut exact = unique_order_known(table)
+  let mut replaced = false
   let mut i = 0
   while i < indexes.length() {
     let index = indexes[i]
@@ -512,9 +546,19 @@ fn check_updated_row(
         delete_row(store, table, duplicate, 0, store.triggers.recursive) else {
         fail(unique_failure(table, index))
       }
-      continue
+      replaced = true
     }
     i += 1
+  }
+  // SQLite's recheck after REPLACE: a row that a trigger or foreign key
+  // action wrote back fails the statement instead of being replaced again.
+  if replaced {
+    for index in indexes {
+      if find_index_conflict(store, table, index, values, Some(previous.id))
+        is Some(_) {
+        fail(unique_failure(table, index))
+      }
+    }
   }
   true
 }
@@ -600,6 +644,40 @@ fn insert_value_count(
 }
 
 ///|
+/// A partial index is an UPSERT target only when the target's WHERE is the
+/// index's WHERE (sqlite3ExprCompare in sqlite3UpsertAnalyzeTarget): column
+/// names compare without case and the table's own qualifier is ignored.
+fn upsert_target_key(e : Expr, table : Table) -> String {
+  fn normalize(j : Json) -> Json {
+    match j {
+      Array([String("Column"), String(q), String(n)]) =>
+        Json::array([
+          Json::string("Column"),
+          Json::string(
+            if q == "" || matches_identifier(table.name, identifier(q)) {
+              ""
+            } else {
+              identifier(q)
+            },
+          ),
+          Json::string(identifier(n)),
+        ])
+      Array(items) => Json::array(items.map(normalize))
+      Object(fields) => {
+        let out : Map[String, Json] = Map([])
+        for k, v in fields {
+          out[k] = normalize(v)
+        }
+        Json::object(out)
+      }
+      _ => j
+    }
+  }
+
+  normalize(@json.to_json(e)).stringify()
+}
+
+///|
 fn insert_rows(
   store : Store,
   stmt : Insertion,
@@ -646,7 +724,8 @@ fn insert_rows(
           (
             index.predicate is Some(required) &&
             stmt.target_predicate is Some(predicate) &&
-            index_predicate_implied(required, predicate)
+            upsert_target_key(required, table) ==
+            upsert_target_key(predicate, table)
           )
         ) {
         target = Some(index)
@@ -973,12 +1052,37 @@ fn insert_rows(
           )
         }
       } else if stmt.conflict == "replace" {
+        // One REPLACE pass in check order, then SQLite's recheck: a delete
+        // that a BEFORE trigger skipped, or a row that a trigger wrote back,
+        // fails the statement instead of being replaced again.
         if rowid_duplicate is Some(row) {
-          ignore(delete_row(store, table, row, 0, store.triggers.recursive))
+          guard delete_row(store, table, row, 0, store.triggers.recursive) else {
+            fail("UNIQUE constraint failed: " + table.name + ".rowid")
+          }
         }
-        while first_unique_conflict(store, table, values, None)
-              is Some((row, _)) {
-          ignore(delete_row(store, table, row, 0, store.triggers.recursive))
+        if first_unique_conflict(store, table, values, None) is Some(_) {
+          let order = unique_indexes(
+            store,
+            table,
+            exact=!unique_order_known(table),
+          )
+          for index in order {
+            if find_index_conflict(store, table, index, values, None)
+              is Some(row) {
+              guard delete_row(store, table, row, 0, store.triggers.recursive) else {
+                fail(unique_failure(table, index))
+              }
+            }
+          }
+        }
+        if !table.without_rowid &&
+          ipk < 0 &&
+          !(explicit_id is Null) &&
+          candidate_rows(store, table, Some(id)).iter().next() is Some(_) {
+          fail("UNIQUE constraint failed: " + table.name + ".rowid")
+        }
+        if first_unique_conflict(store, table, values, None) is Some((_, index)) {
+          fail(unique_failure(table, index))
         }
         append_table_row(store, table, { id, values, })
         store.last_rowid = id

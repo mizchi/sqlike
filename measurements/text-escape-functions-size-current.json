@@ -82,6 +82,6 @@
   "notes": [
     "A runtime that uses none of the new groups grows by 698 JS / 524 Wasm bytes uncompressed (Brotli -40 to +95 bytes): the names are added to the arity table, the scalar dispatch with its capability-disabled rejection, and the deterministic-function lists, as for every other function group.",
     "unistr__value and unhex__value are removed when unused; the likelihood literal check in prepare is dropped with its group.",
-    "The likelihood query uses no length(), so it is smaller than the none catalog."
+    "The likelihood runtime is 58 JS / 79 Wasm bytes larger than the none runtime uncompressed in both modes (Brotli -117 to +114 bytes): its query calls likely, unlikely and likelihood instead of length()."
   ]
 }

@@ -338,12 +338,9 @@ fn format_value(values : Array[Value]) -> Value raise SqlError {
         }
         let text = format_string_slice(text, precision, characters)
         if kind == 'q' || kind == 'Q' || kind == 'w' {
-          // Quote escaping can double the retained bytes. Check before replacing.
-          guard @utf8.encode(text).length() <= (FORMAT_OUTPUT_LIMIT - 2) / 2 else {
-            fail("format output limit exceeded")
-          }
+          // The final size check below limits the quoted text as written:
+          // doubled quotes, the up to sixfold %#q expansion and %Q's quotes.
           if alternate && kind != 'w' {
-            // The final size check below bounds the up to sixfold expansion.
             unistr_escape(text, kind == 'Q')
           } else {
             let text = if kind == 'w' {

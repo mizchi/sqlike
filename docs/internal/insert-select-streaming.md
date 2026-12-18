@@ -23,12 +23,12 @@ INSERT INTO t(b) SELECT last_insert_rowid() FROM u;
 
 - 一つのarmで、GROUP BY・HAVING・集約・window・ORDER BYがないSELECTは、FROMの結合を作った後、行ごとにWHERE・OFFSET・結果列・DISTINCT・LIMITを本家の順で処理し、各行を挿入してから次の行へ進む。
 - ORDER BYのないUNION ALLの鎖は、文のCTEを用意し、LIMIT / OFFSETを先に計算してから、armを順に進める。上の形のarmは行ごと、その他のarmは全行を計算してから1行ずつ渡す。
-- 値の個数は、SELECTを動かす前に結果列の数で確かめる。文言は本家の`2 values for 1 columns`、`table t has 2 columns but 1 values were supplied`、`all VALUES must have the same number of terms`、`SELECTs to the left and right of UNION do not have the same number of result columns`に揃えた。SELECTが行を返さない場合も拒否する。INSERTのSELECTは、対象列・ON CONFLICTの対象などの検査の後に動かす。
+- 値の個数は、SELECTを動かす前に結果列の数で確かめる。文言は本家の`2 values for 1 columns`、`table t has 2 columns but 1 values were supplied`、`all VALUES must have the same number of terms`、`SELECTs to the left and right of UNION do not have the same number of result columns`に揃えた。行を返さないSELECTそのものは誤りではないが、結果列の数が合わなければ行がなくても拒否する。INSERTのSELECTは、対象列・ON CONFLICTの対象などの検査の後に動かす。
 - 上記以外の形（ORDER BY、GROUP BY、window、UNION ALL以外のcompound、compoundのORDER BY）は全行を先に計算する。
 
 本家と計算時点が揃わない形は書込前に拒否する。
 
-- `unsupported INSERT SELECT: last_insert_rowid() is read while rows are inserted`: 行ごとに進められない形（上の計画で決まる形を含む）で`last_insert_rowid()`を読む場合、またはFROM項（FROM subquery・CTE本体・view本体・ON）の中で読む場合。SQLikeはFROM項を先に作るため、その中では前の行の挿入を見られない。UNION ALLの鎖では、GROUP BYなしの集約のarmが読むのは受理する。LIMIT / OFFSETの式は行を読む前に一度だけ計算するため受理する。
+- `unsupported INSERT SELECT: last_insert_rowid() is read while rows are inserted`: 行ごとに進められない形（上の計画で決まる形を含む）で`last_insert_rowid()`を読む場合、またはFROM項（FROM subquery・CTE本体・view本体・ON）の中で読む場合。同じ名前のCTEが隠すviewは読まないため辿らない。SQLikeはFROM項を先に作るため、その中では前の行の挿入を見られない。UNION ALLの鎖では、GROUP BYなしの集約のarmが読むのは受理する。LIMIT / OFFSETの式は行を読む前に一度だけ計算するため受理する。
 - `unsupported INSERT SELECT: the SELECT reads a table that REPLACE may change while rows are inserted`（DO UPDATEも同様）: REPLACEの削除またはDO UPDATEが変えうる表をSELECTが読む場合。変わる表は、対象表のDELETE trigger（recursive_triggersが有効な場合）またはUPDATE trigger、外部キー動作、それらが起こすtriggerの本体のINSERT / UPDATE / DELETEが書く表を辿って求める。ON UPDATE動作と`UPDATE OF`のtriggerは、更新が親keyや列リストの列を設定しうる場合だけ数える。trigger本体の文はREPLACEで行を削除しうるものとして扱い、viewへ書く文があればすべての表とする。SELECTが先に計算される形（GROUP BYなしの集約）は拒否しない。
 
 拒否は実行時、行を書く前に行い、表と`last_insert_rowid()`は変わらない。AOT / binary定義のcatalogでも同じく実行時に拒否する。判定はその時点のschemaとPRAGMA（`foreign_keys`、`recursive_triggers`）に従うため、catalog構築では拒否しない。
@@ -45,4 +45,4 @@ INSERT INTO t(b) SELECT last_insert_rowid() FROM u;
 
 ## 検証
 
-[差分テスト](../../tests/sqlike-insert-select-streaming.test.ts)は、受理する48例を本家Nodeと通常SQL / AOT / binary定義の各JS / Wasmで比較する。文の結果、`changes()`、`last_insert_rowid()`、関係する全表の内容が対象。行ごとのWHERE / DISTINCT / LIMIT / OFFSET / 結合、行に依存するsubqueryとしないsubquery、UNION ALLの鎖のLIMIT / OFFSETと集約のarm、先に計算する形（集約・RETURNING・対象表を読む・INSERT trigger）、REPLACE / DO UPDATE / DO NOTHINGと外部キー・`UPDATE OF` triggerを含む。失敗する12例は、エラーの文言と失敗後の状態を同じ6経路で比べる。拒否する18例は、本家が受理すること、6経路で拒否し表と`last_insert_rowid()`が変わらないことを確かめる。recursive_triggersの有無によるREPLACEの判定、値の個数の検査と文言、全78例での3.53.4と3.54.1の一致も確かめる。
+[差分テスト](../../tests/sqlike-insert-select-streaming.test.ts)は、受理する51例を本家Nodeと通常SQL / AOT / binary定義の各JS / Wasmで比較する。文の結果、`changes()`、`last_insert_rowid()`、関係する全表の内容が対象。行ごとのWHERE / DISTINCT / LIMIT / OFFSET / 結合、行に依存するsubqueryとしないsubquery、UNION ALLの鎖のLIMIT / OFFSETと集約のarm、先に計算する形（集約・RETURNING・対象表を読む・INSERT trigger）、REPLACE / DO UPDATE / DO NOTHINGと外部キー・`UPDATE OF` triggerを含む。失敗する12例は、エラーの文言と失敗後の状態を同じ6経路で比べる。拒否する18例は、本家が受理すること、6経路で拒否し表と`last_insert_rowid()`が変わらないことを確かめる。recursive_triggersの有無によるREPLACEの判定、値の個数の検査と文言、全81例での3.53.4と3.54.1の一致も確かめる。

@@ -10,6 +10,8 @@ priv struct StatementCtes {
   index : Map[String, Int32]
   /// For each CTE, itself and the statement CTEs its body names, transitively.
   closure : Array[Array[Int32]]
+  /// For each CTE, the statement CTEs its body names directly.
+  deps : Array[Array[Int32]]
   /// Position in a dependency order: a CTE comes after those it names.
   rank : Array[Int32]
   recursive : Array[Bool]
@@ -43,22 +45,24 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
     }
     let shaped = cte_recursion(c.1, c.0) >= 0
     recursive.push(shaped)
+    // A name that a WITH inside the body binds there is not a statement CTE.
+    let bound : Map[String, Bool] = Map([])
+    selection_source_names(c.1, bound, shadow=true)
     let edges : Array[Int32] = []
-    for name, _ in names {
+    for name, _ in bound {
       if index.get(name) is Some(j) && j != i {
         edges.push(j)
       }
     }
     deps.push(edges)
   }
-  // Depth-first order with cycle detection: 0 unvisited, 1 open, 2 done.
+  // Depth-first dependency order: 0 unvisited, 1 open, 2 done. A cycle is
+  // reported only where a SELECT names a CTE that reaches it, because SQLite
+  // resolves a CTE only where it is used (StatementCtes::check_cycle).
   let state = Array::make(w.ctes.length(), 0)
   let order : Array[Int32] = []
-  fn visit(i : Int32) -> Unit raise SqlError {
-    if state[i] == 2 {
-      return
-    }
-    guard state[i] == 0 else { fail("circular reference: " + w.ctes[i].0) }
+  fn visit(i : Int32) -> Unit {
+    guard state[i] == 0 else { return }
     state[i] = 1
     for j in deps[i] {
       visit(j)
@@ -97,12 +101,36 @@ fn statement_ctes(w : ParsedWith) -> StatementCtes raise SqlError {
     ctes: w.ctes,
     index,
     closure,
+    deps,
     rank,
     recursive,
     names: w.names,
     reserved,
     memo: [],
   }
+}
+
+///|
+/// SQLite's error for resolving the CTE `root` when its body reaches itself
+/// through other statement CTEs; a recursive CTE's own reference is no cycle.
+fn StatementCtes::check_cycle(
+  self : StatementCtes,
+  root : Int32,
+) -> Unit raise SqlError {
+  let state = Array::make(self.ctes.length(), 0)
+  fn visit(i : Int32) -> Unit raise SqlError {
+    if state[i] == 2 {
+      return
+    }
+    guard state[i] == 0 else { fail("circular reference: " + self.ctes[i].0) }
+    state[i] = 1
+    for j in self.deps[i] {
+      visit(j)
+    }
+    state[i] = 2
+  }
+
+  visit(root)
 }
 
 ///|
@@ -117,23 +145,52 @@ fn selection_source_names(
 ) -> Unit {
   let scoped = shadow && !select.ctes.is_empty()
   let found : Map[String, Bool] = if scoped { Map([]) } else { names }
-  for c in select.ctes {
-    selection_source_names(c.1, found, shadow~)
+  // Names in the order SQLite meets them, which decides its cycle message:
+  // the compound arms from the last to the first, a compound's ORDER BY and
+  // LIMIT with the last arm; in each SELECT its FROM items, reading a WITH or
+  // FROM subquery body where its name appears, then the result columns, WHERE
+  // and the ON terms that SQLite joins to it, GROUP BY, HAVING, ORDER BY and
+  // LIMIT / OFFSET.
+  let read = Array::make(select.ctes.length(), false)
+  fn body(name : String) -> Unit {
+    for i, c in select.ctes {
+      if !read[i] && identifier(c.0) == name {
+        read[i] = true
+        selection_source_names(c.1, found, shadow~)
+      }
+    }
+  }
+
+  let arms = select.compound.unwrap_or([])
+  let tail = select.orders.map(o => o.expression) +
+    [select.limit, select.offset]
+  for k = arms.length() - 1; k >= 0; k = k - 1 {
+    selection_source_names(arms[k].1, found, shadow~)
+    if k == arms.length() - 1 {
+      for e in tail {
+        expression_source_names(e, found, shadow~)
+      }
+    }
   }
   for source in select.sources {
-    found[identifier(source.name)] = true
-    expression_source_names(source.on, found, shadow~)
+    let name = identifier(source.name)
+    found[name] = true
+    body(name)
   }
   for
     e in select.projections.map(p => p.expression) +
     [select.predicate] +
+    select.sources.map(s => s.on) +
     select.groups +
-    [select.having, select.limit, select.offset] +
-    select.orders.map(o => o.expression) {
+    [select.having] +
+    (if arms.is_empty() { tail } else { [] }) {
     expression_source_names(e, found, shadow~)
   }
-  for arm in select.compound.unwrap_or([]) {
-    selection_source_names(arm.1, found, shadow~)
+  for i, c in select.ctes {
+    if !read[i] {
+      read[i] = true
+      selection_source_names(c.1, found, shadow~)
+    }
   }
   if scoped {
     let bound = select.ctes.map(c => identifier(c.0))
@@ -438,6 +495,7 @@ fn StatementCtes::selection(
   let seen = Array::make(self.ctes.length(), false)
   for s in select.sources {
     if self.index.get(identifier(s.name)) is Some(i) {
+      self.check_cycle(i)
       for j in self.closure[i] {
         seen[j] = true
       }

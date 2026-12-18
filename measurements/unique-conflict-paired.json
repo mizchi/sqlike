@@ -3,7 +3,7 @@
   "measuredAt": "2026-12-17T23:50:57.534Z",
   "node": "v24.22.2",
   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
-  "scope": "Node in-memory SQL on an imported SQLite image; t(id INTEGER PRIMARY KEY, a TEXT UNIQUE, b INTEGER) with distinct keys; each shape runs once on a fresh import, so its first check is cold; import time is measured alone; preparation of each statement included; no persistence or RPC",
+  "scope": "Node in-memory SQL on an imported SQLite image; t(id INTEGER PRIMARY KEY, a TEXT UNIQUE, b INTEGER) with distinct keys; each shape runs once on a fresh import, whose own validation of every row has already built the sorted index copy that the timed checks use; import time is measured alone; preparation of each statement included; no persistence or RPC",
   "schema": [
     "CREATE TABLE t(id INTEGER PRIMARY KEY,a TEXT UNIQUE,b INTEGER)",
     "CREATE TABLE c(id INTEGER PRIMARY KEY,a TEXT UNIQUE,b INTEGER)"

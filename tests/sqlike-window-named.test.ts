@@ -68,6 +68,11 @@ test("EXCLUDE matches SQLite for ROWS, RANGE and GROUPS frames on six paths", as
       "SELECT id,sum(v) OVER (w ROWS UNBOUNDED PRECEDING EXCLUDE CURRENT ROW),sum(v) OVER x FROM t WINDOW w AS (ORDER BY id), x AS (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE GROUP) ORDER BY id",
       "SELECT g,sum(sum(v)) OVER (ORDER BY g ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) FROM t GROUP BY g ORDER BY g",
       "SELECT exclude FROM (SELECT 1 AS exclude)",
+      // A RANGE offset may be any non-negative number; ROWS and GROUPS
+      // offsets are integers after integer affinity.
+      "SELECT id,count(*) OVER (ORDER BY v RANGE BETWEEN 0.5 PRECEDING AND 2.5 FOLLOWING),sum(v) OVER (ORDER BY v DESC RANGE BETWEEN 10.5 PRECEDING AND 0.25 FOLLOWING EXCLUDE TIES) FROM t ORDER BY id",
+      "SELECT id,sum(v) OVER (ORDER BY v RANGE '10' PRECEDING),sum(v) OVER (ORDER BY id ROWS BETWEEN '1' PRECEDING AND 1.0 FOLLOWING),count(*) OVER (ORDER BY v GROUPS 2.0 PRECEDING) FROM t ORDER BY id",
+      "SELECT id,count(*) OVER (ORDER BY id ROWS BETWEEN 5000000000 PRECEDING AND 5000000000 FOLLOWING) FROM t ORDER BY id",
     ],
     schema,
     seed,
@@ -92,6 +97,16 @@ const sameErrors: [string, RegExp][] = [
   ["SELECT id FROM t WINDOW w AS (PARTITION BY g ORDER BY id), x AS (w ORDER BY v)", /^cannot override ORDER BY clause of window: w$/],
   ["SELECT id FROM t WINDOW w AS (PARTITION BY g ROWS 1 PRECEDING), x AS (w ORDER BY id)", /^cannot override frame specification of window: w$/],
   ["SELECT id,sum(v) OVER (x) FROM t WINDOW w AS (PARTITION BY g), x AS (w ORDER BY id ROWS 1 PRECEDING)", /^cannot override frame specification of window: x$/],
+  // A frame may not end before it starts by bound kind, used or not.
+  ["SELECT id FROM t WINDOW w AS (ROWS 1 FOLLOWING EXCLUDE TIES)", /^unsupported frame specification$/],
+  ["SELECT id FROM t WINDOW w AS (ROWS BETWEEN CURRENT ROW AND 1 PRECEDING)", /^unsupported frame specification$/],
+  ["SELECT id,count(*) OVER (ROWS BETWEEN 1 FOLLOWING AND CURRENT ROW) FROM t WHERE 0", /^unsupported frame specification$/],
+  ["SELECT id,count(*) OVER (ORDER BY id GROUPS BETWEEN 1 FOLLOWING AND 2 PRECEDING) FROM t", /^unsupported frame specification$/],
+  // A RANGE offset needs exactly one ORDER BY term wherever it is used, even
+  // for a built-in function that replaces the frame and on no rows.
+  ["SELECT id,count(*) OVER (RANGE 1 PRECEDING) FROM t WHERE 0", /^RANGE with offset PRECEDING\/FOLLOWING requires one ORDER BY expression$/],
+  ["SELECT id,row_number() OVER (ORDER BY id,v RANGE BETWEEN CURRENT ROW AND 1 FOLLOWING) FROM t", /^RANGE with offset PRECEDING\/FOLLOWING requires one ORDER BY expression$/],
+  ["SELECT id,sum(v) OVER w FROM t WINDOW w AS (RANGE BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)", /^RANGE with offset PRECEDING\/FOLLOWING requires one ORDER BY expression$/],
 ];
 
 // SQLite rejects these too, with other wording.
@@ -103,6 +118,8 @@ const otherErrors = [
   "SELECT g FROM t GROUP BY g HAVING sum(v) OVER w>0 WINDOW w AS ()",
   "UPDATE t SET v=sum(v) OVER w",
   "SELECT id FROM t ORDER BY id WINDOW w AS (ORDER BY id)",
+  "SELECT id FROM t WINDOW w AS (ROWS UNBOUNDED FOLLOWING)",
+  "SELECT id FROM t WINDOW w AS (ROWS BETWEEN CURRENT ROW AND UNBOUNDED PRECEDING)",
 ];
 
 // SQLite accepts these; SQLike rejects them explicitly. SQLite matches quoted
@@ -141,6 +158,45 @@ test("named window and EXCLUDE errors match SQLite or are explicit", async () =>
       native.close();
       moon.close();
     }
+  }
+});
+
+// SQLite checks a frame offset when the first row reaches the window, so an
+// empty input passes; the message names the bound and, for RANGE, a number.
+test("frame offsets fail with SQLite's message when rows arrive", () => {
+  const offsets = [
+    "SELECT count(*) OVER (ORDER BY id ROWS -1 PRECEDING) FROM t",
+    "SELECT count(*) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND -1 FOLLOWING) FROM t",
+    "SELECT count(*) OVER (ORDER BY id ROWS 'a' PRECEDING) FROM t",
+    "SELECT count(*) OVER (ORDER BY id ROWS 1.5 PRECEDING) FROM t",
+    "SELECT count(*) OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND NULL FOLLOWING) FROM t",
+    "SELECT count(*) OVER (ORDER BY v GROUPS 1.5 PRECEDING) FROM t",
+    "SELECT count(*) OVER (ORDER BY v RANGE -1 PRECEDING) FROM t",
+    "SELECT count(*) OVER (ORDER BY v RANGE BETWEEN CURRENT ROW AND 'a' FOLLOWING) FROM t",
+    "SELECT count(*) OVER (ORDER BY v RANGE BETWEEN NULL PRECEDING AND CURRENT ROW) FROM t",
+  ];
+  const native = new NodeDatabase(":memory:"),
+    moon = new MoonDatabase();
+  try {
+    for (const q of [...schema, ...seed]) {
+      native.raw.exec(q);
+      moon.run(q);
+    }
+    for (const sql of offsets) {
+      let expected = "";
+      try {
+        native.run(sql);
+      } catch (error) {
+        expected = (error as Error).message;
+      }
+      assert.match(expected, /^frame (starting|ending) offset must be a non-negative (integer|number)$/, sql);
+      assert.throws(() => moon.run(sql), message(new RegExp(`^${expected}$`)), sql);
+      const empty = `${sql} WHERE 0`;
+      assert.deepEqual(moon.values(empty), nativeValues(native, empty), empty);
+    }
+  } finally {
+    native.close();
+    moon.close();
   }
 });
 

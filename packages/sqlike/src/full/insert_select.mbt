@@ -3,8 +3,9 @@
 ///
 /// SQLite fills a temporary table from the SELECT before the first write when
 /// the target has INSERT triggers or RETURNING, or the SELECT reads the target;
-/// otherwise it inserts each row as the SELECT produces it, and a later row's
-/// failure leaves the earlier rows' writes and `last_insert_rowid()`. SQLike
+/// otherwise it inserts each row as the SELECT produces it. A later row's
+/// failure rolls back the earlier rows' writes under the default ABORT, but
+/// leaves the `last_insert_rowid()` they set. SQLike
 /// then runs a SELECT of one arm without grouping, aggregates, windows or ORDER
 /// BY row by row, and a UNION ALL chain without ORDER BY arm by arm, each arm
 /// row by row or, for other shapes, computed in full first. Other shapes are
@@ -59,11 +60,12 @@ fn insert_select_streams(
     return false
   }
   let found : LastRowidUse = { any: false, in_item: false, }
+  let visible = select.ctes.map(c => identifier(c.0))
   for c in select.ctes {
-    last_rowid_selection(store, c.1, true, found, 1)
+    last_rowid_selection(store, c.1, true, found, 1, visible~)
   }
-  last_rowid_expression(store, select.limit, false, found, 0)
-  last_rowid_expression(store, select.offset, false, found, 0)
+  last_rowid_expression(store, select.limit, false, found, 0, visible~)
+  last_rowid_expression(store, select.offset, false, found, 0, visible~)
   let cores = if arms.is_empty() {
     [
       {
@@ -78,7 +80,7 @@ fn insert_select_streams(
   }
   for core in cores {
     let used : LastRowidUse = { any: false, in_item: false, }
-    last_rowid_selection(store, core, false, used, 0)
+    last_rowid_selection(store, core, false, used, 0, visible~)
     if used.in_item ||
       (
         used.any &&
@@ -118,23 +120,27 @@ priv struct LastRowidUse {
 }
 
 ///|
+/// `visible` holds the CTE names in scope, which hide a view of that name.
 fn last_rowid_selection(
   store : Store,
   select : Selection,
   item : Bool,
   found : LastRowidUse,
   depth : Int32,
+  visible~ : Array[String] = [],
 ) -> Unit {
   guard depth <= 32 else {
     found.any = true
     found.in_item = true
     return
   }
+  let visible = visible + select.ctes.map(c => identifier(c.0))
   for c in select.ctes {
-    last_rowid_selection(store, c.1, true, found, depth + 1)
+    last_rowid_selection(store, c.1, true, found, depth + 1, visible~)
   }
   for source in select.sources {
-    last_rowid_expression(store, source.on, true, found, depth)
+    last_rowid_expression(store, source.on, true, found, depth, visible~)
+    guard !visible.contains(identifier(source.name)) else { continue }
     for object in store.objects {
       if object.kind == "view" &&
         matches_identifier(object.name, identifier(source.name)) &&
@@ -148,10 +154,10 @@ fn last_rowid_selection(
     [select.predicate, select.having, select.limit, select.offset] +
     select.groups +
     select.orders.map(o => o.expression) {
-    last_rowid_expression(store, e, item, found, depth)
+    last_rowid_expression(store, e, item, found, depth, visible~)
   }
   for arm in select.compound.unwrap_or([]) {
-    last_rowid_selection(store, arm.1, item, found, depth + 1)
+    last_rowid_selection(store, arm.1, item, found, depth + 1, visible~)
   }
 }
 
@@ -162,9 +168,10 @@ fn last_rowid_expression(
   item : Bool,
   found : LastRowidUse,
   depth : Int32,
+  visible~ : Array[String] = [],
 ) -> Unit {
   fn visit(x : Expr) {
-    last_rowid_expression(store, x, item, found, depth)
+    last_rowid_expression(store, x, item, found, depth, visible~)
   }
 
   match e {
@@ -181,10 +188,10 @@ fn last_rowid_expression(
     }
     InSelect(left, select) => {
       visit(left)
-      last_rowid_selection(store, select, item, found, depth + 1)
+      last_rowid_selection(store, select, item, found, depth + 1, visible~)
     }
     ScalarSelect(select) | Exists(select) =>
-      last_rowid_selection(store, select, item, found, depth + 1)
+      last_rowid_selection(store, select, item, found, depth + 1, visible~)
     Unary(_, a) | Cast(a, _) | Collate(a, _) => visit(a)
     Binary(_, a, b) => {
       visit(a)

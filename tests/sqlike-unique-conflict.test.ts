@@ -252,6 +252,43 @@ const cases: Case[] = [
       "SELECT * FROM q ORDER BY rowid",
     ],
   },
+  // A column definition that repeats UNIQUE has one index: the next
+  // definition's constraint keeps its place after it.
+  {
+    name: "a repeated UNIQUE in one column definition counts once",
+    schema: ["CREATE TABLE t(id INTEGER PRIMARY KEY, a UNIQUE UNIQUE, b UNIQUE)"],
+    steps: [
+      "INSERT INTO t VALUES(1,1,1),(2,2,2)",
+      "INSERT INTO t VALUES(3,1,2)",
+      "INSERT INTO t VALUES(3,1,9) ON CONFLICT(b) DO UPDATE SET a=50",
+      "INSERT INTO t VALUES(3,9,2) ON CONFLICT(b) DO UPDATE SET a=60",
+      "INSERT INTO t VALUES(3,1,8) ON CONFLICT(a) DO UPDATE SET b=70",
+    ],
+    reads: ["SELECT * FROM t ORDER BY id"],
+  },
+  // A partial index is an ON CONFLICT target only for a WHERE that SQLite
+  // compares equal to its own: names fold case and may name the table. The
+  // WHEREs that find no target are compared below.
+  {
+    name: "a partial index target needs the same WHERE",
+    schema: [
+      "CREATE TABLE t(a, b, c)",
+      "CREATE UNIQUE INDEX ti ON t(a) WHERE b > 0",
+      "CREATE TABLE u(a, b, c)",
+      "CREATE UNIQUE INDEX ui ON u(a) WHERE b > 0 AND c > 0",
+    ],
+    steps: [
+      "INSERT INTO t VALUES(1,1,1)",
+      "INSERT INTO u VALUES(1,1,1)",
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE b > 0 DO UPDATE SET c=10",
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE B > 0 DO UPDATE SET c=11",
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE t.b > 0 DO UPDATE SET c=12",
+      'INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE "b" > 0 DO UPDATE SET c=13',
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE (b > 0) DO UPDATE SET c=14",
+      "INSERT INTO u VALUES(1,2,2) ON CONFLICT(a) WHERE b > 0 AND c > 0 DO UPDATE SET c=20",
+    ],
+    reads: ["SELECT * FROM t ORDER BY rowid", "SELECT * FROM u ORDER BY rowid"],
+  },
   // A few hundred rows: the checks run on sorted copies that every write keeps.
   {
     name: "sorted copies follow inserts, updates, deletes and failures",
@@ -473,6 +510,84 @@ test("UNIQUE conflicts: CREATE UNIQUE INDEX names the new index on JS/Wasm", () 
       "INSERT INTO t(a,b,c,d) VALUES(1001,1001,0,0)",
     ],
     ["SELECT * FROM t ORDER BY id"],
+  ));
+
+// An added, reordered or rewritten term finds no partial index target, a
+// prepare-time error.
+test("UNIQUE conflicts: a different partial index WHERE finds no target on JS/Wasm", () =>
+  compareScript(
+    [
+      "CREATE TABLE t(a, b, c)",
+      "CREATE UNIQUE INDEX ti ON t(a) WHERE b > 0",
+      "CREATE TABLE u(a, b, c)",
+      "CREATE UNIQUE INDEX ui ON u(a) WHERE b > 0 AND c > 0",
+      "INSERT INTO t VALUES(1,1,1)",
+      "INSERT INTO u VALUES(1,1,1)",
+    ],
+    [
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE b > 0 AND c > 0 DO UPDATE SET c=15",
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE 0 < b DO UPDATE SET c=16",
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE b > 0.0 DO UPDATE SET c=17",
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE b >= 1 DO UPDATE SET c=18",
+      "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE b > (SELECT 0) DO UPDATE SET c=19",
+      "INSERT INTO u VALUES(1,2,2) ON CONFLICT(a) WHERE c > 0 AND b > 0 DO UPDATE SET c=21",
+      "INSERT INTO u VALUES(1,2,2) ON CONFLICT(a) WHERE b > 0 DO UPDATE SET c=22",
+    ],
+    ["SELECT * FROM t ORDER BY rowid", "SELECT * FROM u ORDER BY rowid"],
+  ));
+
+// With recursive_triggers, REPLACE fires DELETE triggers. A BEFORE DELETE
+// RAISE(IGNORE) keeps the conflicting row and an AFTER DELETE trigger can write
+// the key back: SQLite deletes once per conflict in check order, then checks
+// the keys again and fails instead of deleting a second time. A trigger's
+// UPDATE under an outer INSERT OR REPLACE resolves its conflicts the same way.
+test("UNIQUE conflicts: REPLACE checks again after its DELETE triggers on JS/Wasm", () =>
+  compareScript(
+    [
+      "PRAGMA recursive_triggers=ON",
+      "CREATE TABLE w(id INTEGER PRIMARY KEY, a UNIQUE, b)",
+      "CREATE TRIGGER tw AFTER DELETE ON w WHEN old.id < 100 BEGIN INSERT INTO w VALUES(old.id + 100, old.a, old.b); END",
+      "CREATE TABLE g(a UNIQUE, b)",
+      "CREATE TRIGGER tg BEFORE DELETE ON g BEGIN SELECT RAISE(IGNORE); END",
+      "CREATE TABLE p(id INTEGER PRIMARY KEY, a UNIQUE, b UNIQUE, c)",
+      "CREATE TRIGGER tp BEFORE DELETE ON p WHEN old.c = 'keep' BEGIN SELECT RAISE(IGNORE); END",
+      "CREATE TABLE q(x)",
+      "CREATE TRIGGER tq AFTER INSERT ON q BEGIN UPDATE p SET a=1, b=2 WHERE id=new.x; END",
+      "CREATE TABLE r(id INTEGER PRIMARY KEY, a)",
+      "CREATE TRIGGER tr AFTER DELETE ON r WHEN old.a < 100 BEGIN INSERT INTO r VALUES(old.id, old.a + 100); END",
+      "CREATE TABLE rq(x)",
+      "CREATE TRIGGER trq AFTER INSERT ON rq BEGIN UPDATE r SET id=1 WHERE id=new.x; END",
+      "CREATE TABLE log(m)",
+      "CREATE TABLE l(id INTEGER PRIMARY KEY, a UNIQUE, b UNIQUE, c)",
+      "CREATE UNIQUE INDEX lc ON l(c)",
+      "CREATE TRIGGER tl AFTER DELETE ON l BEGIN INSERT INTO log VALUES(old.id); END",
+    ],
+    [
+      "INSERT INTO w VALUES(1,1,'a')",
+      "INSERT OR REPLACE INTO w VALUES(2,1,'c')",
+      "INSERT INTO g(rowid,a,b) VALUES(1,1,1)",
+      "INSERT OR REPLACE INTO g(rowid,a,b) VALUES(1,5,5)",
+      "INSERT OR REPLACE INTO g(rowid,a,b) VALUES(2,1,5)",
+      "INSERT INTO p VALUES(1,1,10,'x'),(2,20,2,'keep'),(3,3,3,'z')",
+      "INSERT OR REPLACE INTO q VALUES(3)",
+      "UPDATE p SET c='y' WHERE id=2",
+      "INSERT OR REPLACE INTO q VALUES(3)",
+      "INSERT INTO r VALUES(1,1),(2,2)",
+      "INSERT OR REPLACE INTO rq VALUES(2)",
+      "INSERT INTO l VALUES(1,1,1,1),(2,2,2,2),(3,3,3,3)",
+      "INSERT OR REPLACE INTO l VALUES(4,1,2,3)",
+      "REPLACE INTO l VALUES(4,9,9,9)",
+    ],
+    [
+      "SELECT * FROM w ORDER BY id",
+      "SELECT rowid, * FROM g ORDER BY rowid",
+      "SELECT * FROM p ORDER BY id",
+      "SELECT * FROM q ORDER BY rowid",
+      "SELECT * FROM r ORDER BY id",
+      "SELECT * FROM rq ORDER BY rowid",
+      "SELECT * FROM l ORDER BY id",
+      "SELECT * FROM log ORDER BY rowid",
+    ],
   ));
 
 test("UNIQUE conflicts: rolled back writes leave no keys behind on JS/Wasm", () =>

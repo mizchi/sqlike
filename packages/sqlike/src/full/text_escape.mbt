@@ -136,6 +136,15 @@ fn unistr_quote_value(value : Value) -> String {
 }
 
 ///|
+fn unhex_read_353(c : Char) -> Char {
+  if c == '\u{FFFE}' || c == '\u{FFFF}' {
+    '\u{FFFD}'
+  } else {
+    c
+  }
+}
+
+///|
 /// SQLite's unhex(): pairs of hex digits, optionally separated by characters
 /// from the second argument. Any other character, or a separator inside a
 /// pair, gives NULL. Decoding stops at an embedded NUL.
@@ -149,11 +158,25 @@ fn unhex_value(values : Array[Value]) -> Value raise SqlError {
   } else {
     []
   }
+  // Each separator once, and as SQLite 3.53.4 reads it: its UTF-8 reader
+  // turns U+FFFE and U+FFFF into U+FFFD, and 3.54.1 keeps them.
+  let separators : Map[Char, Bool] = Map([])
+  let read_as_353 : Map[Char, Bool] = Map([])
+  for c in pass {
+    separators[c] = true
+    read_as_353[unhex_read_353(c)] = true
+  }
   let out = @buffer.Buffer()
   let mut i = 0
   while i < hex.length() && hex[i] != '\u{0}' {
     while unistr_hex_digit(hex[i]) is None {
-      if !pass.contains(hex[i]) {
+      let separator = separators.contains(hex[i])
+      guard separator == read_as_353.contains(unhex_read_353(hex[i])) else {
+        fail(
+          "unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions",
+        )
+      }
+      if !separator {
         return Null
       }
       i += 1

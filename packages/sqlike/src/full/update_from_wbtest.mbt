@@ -86,7 +86,7 @@ test "UPDATE FROM prepares reusable metadata and a unique source rowid lookup" {
     }),
   )
   let run = fn(params : Array[Value]) raise {
-    execute_update_from(db.store, plan, params, returning).map(row => {
+    execute_update_from(db.store, plan, params, returning, None).map(row => {
       row.map(b => b.value)
     })
   }

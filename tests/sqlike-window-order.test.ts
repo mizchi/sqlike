@@ -86,6 +86,19 @@ const queries = [
   "SELECT id, row_number() OVER (ORDER BY w) AS v FROM t ORDER BY v + 0, id",
   "SELECT id, w AS v, v AS w FROM t ORDER BY v, w + 0, id",
   "SELECT id, v FROM t ORDER BY 2 COLLATE NOCASE, -1 * id",
+  // A subquery compares equal to nothing, not even the same text: a window
+  // with one is a level of its own, and an ORDER BY term with one names no
+  // result column.
+  "SELECT id, row_number() OVER (PARTITION BY (SELECT 0) ORDER BY id DESC), row_number() OVER (PARTITION BY (SELECT t.v)) FROM t",
+  "SELECT id, row_number() OVER (ORDER BY (SELECT t.w)), row_number() OVER (ORDER BY (SELECT 0), id DESC) FROM t",
+  "SELECT id, row_number() OVER (PARTITION BY (SELECT t.v) ORDER BY id DESC), sum(id) OVER (PARTITION BY (SELECT t.v) ORDER BY id DESC) FROM t",
+  "SELECT id, row_number() OVER (ORDER BY (SELECT t.w)) AS r FROM t ORDER BY r",
+  "SELECT id, row_number() OVER (ORDER BY v) AS r, count(*) OVER (PARTITION BY g) FROM t ORDER BY (SELECT 1) + r",
+  "SELECT id, row_number() OVER (ORDER BY (SELECT t.v)) AS r, count(*) OVER (PARTITION BY g) FROM t ORDER BY (SELECT t.v)",
+  "SELECT id, row_number() OVER (ORDER BY v), count(*) OVER (PARTITION BY (SELECT t.g)) FROM t ORDER BY row_number() OVER (ORDER BY v)",
+  "SELECT id, (SELECT t.w) AS c, row_number() OVER (ORDER BY v) FROM t ORDER BY (SELECT t.w)",
+  // A table may be called "$using"; its column is not the merged USING one.
+  'SELECT k, row_number() OVER (ORDER BY k), count(*) OVER (PARTITION BY "$using".k) FROM a AS "$using" FULL JOIN b USING(k)',
   // INSERT SELECT writes the rows, and assigns rowids, in the same order.
   "INSERT INTO o SELECT id, row_number() OVER (ORDER BY v) FROM t",
   "SELECT rowid, id, v FROM o",

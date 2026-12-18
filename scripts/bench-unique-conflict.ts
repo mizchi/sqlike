@@ -131,7 +131,7 @@ writeFileSync(output, JSON.stringify({
   measuredAt: new Date().toISOString(),
   node: process.version,
   cpu: cpus()[0]?.model,
-  scope: "Node in-memory SQL on an imported SQLite image; t(id INTEGER PRIMARY KEY, a TEXT UNIQUE, b INTEGER) with distinct keys; each shape runs once on a fresh import, so its first check is cold; import time is measured alone; preparation of each statement included; no persistence or RPC",
+  scope: "Node in-memory SQL on an imported SQLite image; t(id INTEGER PRIMARY KEY, a TEXT UNIQUE, b INTEGER) with distinct keys; each shape runs once on a fresh import, whose own validation of every row has already built the sorted index copy that the timed checks use; import time is measured alone; preparation of each statement included; no persistence or RPC",
   schema,
   shapes: shapes.map(({ name, quadratic, statements }) => ({ name, quadratic, example: statements(1000).slice(0, 2) })),
   observe,
