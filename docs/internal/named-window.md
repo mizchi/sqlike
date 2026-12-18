@@ -16,7 +16,7 @@ ORDER BY id;
 - WINDOW句はHAVINGの後、ORDER BYの前に置く。compoundの各armは自分のWINDOW句を持つ。`window`の後に名前とASが続かなければ、本家と同じく別名として扱う。
 - `OVER name`は定義をそのまま使う。`OVER (name …)`と、WINDOW句の後の定義の`(name …)`は、PARTITION BYを追加できず、ORDER BYは元にない場合だけ、frameは元にない場合だけ追加できる。違反は本家と同じ`cannot override PARTITION clause / ORDER BY clause / frame specification of window: name`で拒否する。WINDOW句内の違反は、使われない定義でも本家と同じく拒否する。
 - 名前は引用なしの識別子として大文字小文字を区別せずに照合する。SELECTの外側のwindowは見えない（`no such window: name`）。使われない定義の列は解決しない。
-- frameの範囲は本家と同じ規則で検査する。始点CURRENT ROWと終点PRECEDING、始点FOLLOWINGと終点PRECEDING / CURRENT ROWは、使われない定義でも`unsupported frame specification`で拒否する。始点のUNBOUNDED FOLLOWINGと終点のUNBOUNDED PRECEDINGは構文エラー。offset付きPRECEDING / FOLLOWINGのRANGEは、使われるwindowのORDER BYが1式でなければprepare時に`RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression`で失敗する。
+- frameの範囲は本家と同じ規則で検査する。始点CURRENT ROWと終点PRECEDING、始点FOLLOWINGと終点PRECEDING / CURRENT ROWは、使われない定義でも`unsupported frame specification`で拒否する。始点のUNBOUNDED FOLLOWINGと終点のUNBOUNDED PRECEDINGは構文エラー。共有のprepareも同じ検査をするため、catalogからデコードしたIRのこれらのframe（両方のUNBOUNDEDを含む）も開く時点で`unsupported frame specification`で拒否する。offset付きPRECEDING / FOLLOWINGのRANGEは、使われるwindowのORDER BYが1式でなければprepare時に`RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression`で失敗する。
 - offsetは行が来たときに評価する。ROWS / GROUPSは整数affinityで非負の整数（`'2'`も可）でなければ`frame starting offset must be a non-negative integer`（終点は`ending`）、RANGEは数値affinityで非負の数（小数可）でなければ`… must be a non-negative number`で失敗する。行がなければ評価しない。RANGEの境界は並べ替えkeyにoffsetを加減した値で、DESCでは向きが逆になる。
 - 名前付きwindowはparse時に解決し、展開後の式を保存する。AOT / binaryのcatalogはparserを含めず、解決済みの同じIRを実行する。WHERE・GROUP BY・HAVINGのwindow関数は参照を残し、prepareが従来どおり誤用として拒否する。
 
@@ -38,6 +38,6 @@ frameの種類の文字列に記録する（例：`rows exclude ties`）。`EXCL
 
 ## 検証
 
-[差分テスト](../../tests/sqlike-window-named.test.ts)は名前付きwindow 21件、EXCLUDE 14件を本家Nodeと動的SQL / AOT / binary定義の各JS / Wasmで比較する。base window、FILTER、GROUP BY後のwindow、view・CTE・FROM subquery・IN subquery内のWINDOW句、`window`という別名、compoundの各armを含む。同点・NULL・DESC NULLS FIRST・RANGE offsetをEXCLUDEの各modeで確認する。拒否側は、本家と同じ文言の12例、本家も拒否する7例、明示拒否の7例について、表の非変更とcatalog構築の失敗を確認する。未知のframe種類をload時に拒否することも確かめる。[機能の除去](../../tests/sqlike-optional-functions.test.ts)では、名前付きwindowとEXCLUDEのcatalogが`windowFunctions`を要求し、機能のないruntimeがload時に拒否することを確認する。
+[差分テスト](../../tests/sqlike-window-named.test.ts)は名前付きwindow 21件、EXCLUDE 14件を本家Nodeと動的SQL / AOT / binary定義の各JS / Wasmで比較する。base window、FILTER、GROUP BY後のwindow、view・CTE・FROM subquery・IN subquery内のWINDOW句、`window`という別名、compoundの各armを含む。同点・NULL・DESC NULLS FIRST・RANGE offsetをEXCLUDEの各modeで確認する。拒否側は、本家と同じ文言の12例、本家も拒否する7例、明示拒否の7例について、表の非変更とcatalog構築の失敗を確認する。未知のframe種類と、文法が書けない順の境界5例をload時に拒否することも確かめる。[機能の除去](../../tests/sqlike-optional-functions.test.ts)では、名前付きwindowとEXCLUDEのcatalogが`windowFunctions`を要求し、機能のないruntimeがload時に拒否することを確認する。
 
 JSON集約のwindow利用（S08）と集約代表行規則の残りは対象外。

@@ -219,3 +219,39 @@ test("a reader rejects a frame kind it does not know instead of ignoring EXCLUDE
     message(/^unsupported SQL window frame: rows exclude others$/),
   );
 });
+
+test("a reader rejects decoded frame bounds that SQLite's grammar refuses", async () => {
+  const catalog = {
+    schema: ["CREATE TABLE t(id INTEGER PRIMARY KEY,v INTEGER)"],
+    queries: [
+      { name: "seed", sql: "INSERT INTO t VALUES(1,10),(2,20),(3,30)" },
+      { name: "q", sql: "SELECT id,sum(v) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t ORDER BY id" },
+    ],
+  };
+  const { artifact } = buildCatalog(catalog);
+  const one = '["Literal",["Integer","1"]]';
+  const bounds = `"start":["Preceding",${one}],"end":"Current"`;
+  assert.equal(artifact.split(bounds).length, 2);
+  const db = openCompiled(aot as any, artifact);
+  await db.execute("seed");
+  assert.deepEqual((await db.execute("q")).rows, [[1n, 10n], [2n, 30n], [3n, 50n]]);
+  // The same frames the parser refuses (sqlite3WindowAlloc), plus the two
+  // unbounded bounds the grammar cannot place at the other end.
+  for (const invalid of [
+    `"start":"Current","end":["Preceding",${one}]`,
+    `"start":["Following",${one}],"end":"Current"`,
+    `"start":["Following",${one}],"end":["Preceding",${one}]`,
+    `"start":"UnboundedFollowing","end":"UnboundedFollowing"`,
+    `"start":"UnboundedPreceding","end":"UnboundedPreceding"`,
+  ]) {
+    assert.throws(
+      () => openCompiled(aot as any, artifact.replace(bounds, invalid)),
+      message(/^unsupported frame specification$/),
+      invalid,
+    );
+  }
+  // An accepted order still opens after the same rewrite.
+  const reordered = openCompiled(aot as any, artifact.replace(bounds, `"start":"Current","end":["Following",${one}]`));
+  await reordered.execute("seed");
+  assert.deepEqual((await reordered.execute("q")).rows, [[1n, 30n], [2n, 50n], [3n, 30n]]);
+});

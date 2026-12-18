@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 8a34f0813b55a57b60abfac44b436370bbd00fcae53a5a954a9a92f5b50cb52d
+// Source SHA256: 9ab6a3b3734fbe36c2361237cd04972ae9ee88f79fad876783bf000a2669b004
 
 // Source: aggregate_filter.mbt
 
@@ -22216,6 +22216,10 @@ fn prepare_expression(
       guard window_frame_kind(frame.kind).0 != "" else {
         fail("unsupported SQL window frame: " + frame.kind)
       }
+      // The parser's sqlite3WindowAlloc() check, again for decoded IR.
+      guard window_frame_bounds_ordered(frame.start, frame.end) else {
+        fail("unsupported frame specification")
+      }
       // sqlite3WindowUpdate(), before a built-in function's own frame.
       guard window_frame_kind(frame.kind).0 != "range" ||
         orders.length() == 1 ||
@@ -34203,6 +34207,18 @@ fn Parser::window_bound(p : Parser, start : Bool) -> WindowBound raise SqlError 
 }
 
 ///|
+/// Whether sqlite3WindowAlloc() accepts a frame's bounds: it refuses a frame
+/// that ends before it starts by kind. No frame starts UNBOUNDED FOLLOWING or
+/// ends UNBOUNDED PRECEDING; the grammar cannot write either, and the shared
+/// prepare refuses them in decoded IR with the same message.
+fn window_frame_bounds_ordered(start : WindowBound, end : WindowBound) -> Bool {
+  !(start is UnboundedFollowing) &&
+  !(end is UnboundedPreceding) &&
+  !(start is Current && end is Preceding(_)) &&
+  !(start is Following(_) && end is (Preceding(_) | Current))
+}
+
+///|
 /// The frame used when a window names none.
 fn default_window_frame() -> WindowFrame {
   { kind: "range", start: UnboundedPreceding, end: Current, }
@@ -34225,10 +34241,8 @@ fn Parser::window_frame(p : Parser) -> WindowFrame? raise SqlError {
   } else {
     (p.window_bound(true), Current)
   }
-  // sqlite3WindowAlloc() refuses a frame that ends before it starts by kind,
-  // also in a WINDOW definition that nothing uses.
-  guard !(start is Current && end is Preceding(_)) &&
-    !(start is Following(_) && (end is Preceding(_) || end is Current)) else {
+  // Also in a WINDOW definition that nothing uses.
+  guard window_frame_bounds_ordered(start, end) else {
     fail("unsupported frame specification")
   }
   let kind = if p.take("exclude") {

@@ -97,6 +97,11 @@ const queries = [
   "SELECT id, row_number() OVER (ORDER BY (SELECT t.v)) AS r, count(*) OVER (PARTITION BY g) FROM t ORDER BY (SELECT t.v)",
   "SELECT id, row_number() OVER (ORDER BY v), count(*) OVER (PARTITION BY (SELECT t.g)) FROM t ORDER BY row_number() OVER (ORDER BY v)",
   "SELECT id, (SELECT t.w) AS c, row_number() OVER (ORDER BY v) FROM t ORDER BY (SELECT t.w)",
+  // Resolved alike against the outer row, a qualified and an unqualified
+  // column still make different subqueries: the term sorts by its own value.
+  "SELECT id, (SELECT v FROM (SELECT 0 AS v)) AS c FROM t ORDER BY (SELECT t.v FROM (SELECT 0 AS v)), id LIMIT 4",
+  "SELECT id, (SELECT v FROM (SELECT 0 AS v)) AS c FROM t ORDER BY (SELECT t.v FROM (SELECT 0 AS v)), id",
+  "SELECT id, (SELECT w FROM (SELECT 0 AS w)) AS c, row_number() OVER (ORDER BY id DESC) FROM t ORDER BY (SELECT t.w FROM (SELECT 0 AS w)) LIMIT 3",
   // Windows with a subquery written alike are still windows of their own:
   // each result column, ORDER BY term and copy reads its own, computed at its
   // own level.
@@ -123,6 +128,21 @@ const queries = [
 
 test("window SELECT output order matches SQLite on six paths", async () => {
   await compareSixQueries(queries, schema, seed);
+});
+
+test("an ORDER BY subquery is not matched to a projected subquery on six paths", async () => {
+  // The review's reproduction: t.x and s.x would give both subqueries one key.
+  await compareSixQueries(
+    [
+      "SELECT id, (SELECT x FROM s) AS a FROM t ORDER BY (SELECT t.x FROM s) LIMIT 1",
+      "SELECT id, (SELECT x FROM s) AS a FROM t ORDER BY (SELECT t.x FROM s)",
+      "SELECT id, (SELECT t.x FROM s) AS a FROM t ORDER BY (SELECT t.x FROM s) LIMIT 1",
+      "SELECT id, (SELECT x FROM s) AS a FROM t ORDER BY (SELECT x FROM s), id DESC LIMIT 1",
+      "SELECT id, row_number() OVER (ORDER BY id) AS r, (SELECT x FROM s) AS a FROM t ORDER BY (SELECT t.x FROM s) LIMIT 1",
+    ],
+    ["CREATE TABLE t(id INTEGER PRIMARY KEY, x)", "CREATE TABLE s(x)"],
+    ["INSERT INTO t VALUES(1,20),(2,10)", "INSERT INTO s VALUES(0)"],
+  );
 });
 
 const message = (pattern: RegExp) => (error: unknown) => error instanceof Error && pattern.test(error.message);

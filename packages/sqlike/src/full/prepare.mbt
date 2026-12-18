@@ -155,6 +155,10 @@ fn prepare_expression(
       guard window_frame_kind(frame.kind).0 != "" else {
         fail("unsupported SQL window frame: " + frame.kind)
       }
+      // The parser's sqlite3WindowAlloc() check, again for decoded IR.
+      guard window_frame_bounds_ordered(frame.start, frame.end) else {
+        fail("unsupported frame specification")
+      }
       // sqlite3WindowUpdate(), before a built-in function's own frame.
       guard window_frame_kind(frame.kind).0 != "range" ||
         orders.length() == 1 ||
