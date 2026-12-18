@@ -51,6 +51,7 @@
 | [insert-select-streaming.md](insert-select-streaming.md) | INSERT SELECTの逐次挿入、`last_insert_rowid()`と失敗の順序、拒否条件 |
 | [unique-conflict.md](unique-conflict.md) | UNIQUEの衝突検査の順序・文言・ON CONFLICT、索引のコピーによる範囲検索と構築の時期 |
 | [window-order.md](window-order.md) | windowを使うSELECTの出力順・値の計算順、ORDER BYが結果列を指す項のコピーと残る差 |
+| [group-order.md](group-order.md) | GROUP BYのgroupの順、本家が捨てるFROMのsubquery・view・CTEのORDER BYと平坦化、残る差 |
 | [sqlike-app-features.md](sqlike-app-features.md) | 一般的なアプリ向けの追加機能 |
 | [sqlike-development.md](sqlike-development.md) | SQLike の互換性と速度 |
 | [sqlike-feature-profiles.md](sqlike-feature-profiles.md) | 機能を選択するランタイム |

@@ -708,57 +708,12 @@ fn compute_windows(
   contexts : Array[Evaluation],
   base : Evaluation,
 ) -> Array[Evaluation] raise SqlError {
-  let keys = instances.mapi((i, instance) => {
-    window_level_key(instance.0, base, i)
-  })
-  let mut main_key : String? = None
-  for i, instance in instances {
-    if instance.1 && instance.0 is Window(_, _, _, _, _) {
-      main_key = Some(keys[i])
-      break
-    }
-  }
-  guard main_key is Some(main_key) else { return contexts }
-  let main : Array[(Expr, String)] = []
-  for i, instance in instances {
-    let (e, linked) = instance
-    guard linked && e is Window(_, _, _, _, _) else { continue }
-    let identity = @json.to_json(e).stringify()
-    if keys[i] == main_key && !main.any(m => m.1 == identity) {
-      main.push((e, identity))
-    }
-  }
-  let levels : Array[(String, Array[(Expr, String)])] = [(main_key, main)]
-  let stored : Array[String] = main.map(m => m.1)
-  for i, instance in instances {
-    let (e, linked) = instance
-    guard e is Window(_, _, _, _, _) else { continue }
-    let key = keys[i]
-    if linked && key == main_key {
-      continue
-    }
-    let identity = @json.to_json(e).stringify()
-    let storage = if main.any(m => m.1 == identity) ||
-      (!linked && key.has_prefix("$subquery:")) {
-      "$order:" + identity
-    } else {
-      identity
-    }
-    if stored.contains(storage) {
-      continue
-    }
-    stored.push(storage)
-    match levels[1:].iter().find_first(level => level.0 == key) {
-      Some(level) => level.1.push((e, storage))
-      None => levels.push((key, [(e, storage)]))
-    }
-  }
+  guard window_levels(instances, base) is Some(levels) else { return contexts }
   let mut rows = contexts
   for i = levels.length() - 1; i >= 0; i = i - 1 {
     let members = levels[i].1
     guard members[0].0 is Window(_, _, partitions, orders, _) else { continue }
-    let sort = partitions.map(e => { expression: e, descending: false, }) +
-      orders
+    let sort = window_level_sort(partitions, orders)
     let collations = sort.map(o => {
       expression_collation(ordering_expression(o.expression), base)
     })
@@ -809,6 +764,92 @@ fn compute_windows(
     }
   }
   rows
+}
+
+///|
+/// The ORDER BY of the subquery that computes a level's windows: its
+/// PARTITION BY ascending, then its ORDER BY (sqlite3WindowRewrite).
+fn window_level_sort(
+  partitions : Array[Expr],
+  orders : Array[Ordering],
+) -> Array[Ordering] {
+  partitions.map(e => { expression: e, descending: false, }) + orders
+}
+
+///|
+/// The ORDER BY of the innermost subquery of the window rewrite, which holds
+/// the FROM, WHERE, GROUP BY and HAVING: the sort of the level computed
+/// first. None when there is no window or that sort is empty.
+fn innermost_window_sort(
+  instances : Array[(Expr, Bool)],
+  base : Evaluation,
+) -> Array[Ordering]? {
+  guard window_levels(instances, base) is Some(levels) &&
+    levels[levels.length() - 1].1[0].0 is Window(_, _, partitions, orders, _) else {
+    return None
+  }
+  let sort = window_level_sort(partitions, orders)
+  if sort.is_empty() {
+    None
+  } else {
+    Some(sort)
+  }
+}
+
+///|
+/// The window levels, outermost (the first linked window's) first, each with
+/// its members and where each member's values are stored. None when no
+/// window is linked.
+fn window_levels(
+  instances : Array[(Expr, Bool)],
+  base : Evaluation,
+) -> Array[(String, Array[(Expr, String)])]? {
+  let keys = instances.mapi((i, instance) => {
+    window_level_key(instance.0, base, i)
+  })
+  let mut main_key : String? = None
+  for i, instance in instances {
+    if instance.1 && instance.0 is Window(_, _, _, _, _) {
+      main_key = Some(keys[i])
+      break
+    }
+  }
+  guard main_key is Some(main_key) else { return None }
+  let main : Array[(Expr, String)] = []
+  for i, instance in instances {
+    let (e, linked) = instance
+    guard linked && e is Window(_, _, _, _, _) else { continue }
+    let identity = @json.to_json(e).stringify()
+    if keys[i] == main_key && !main.any(m => m.1 == identity) {
+      main.push((e, identity))
+    }
+  }
+  let levels : Array[(String, Array[(Expr, String)])] = [(main_key, main)]
+  let stored : Array[String] = main.map(m => m.1)
+  for i, instance in instances {
+    let (e, linked) = instance
+    guard e is Window(_, _, _, _, _) else { continue }
+    let key = keys[i]
+    if linked && key == main_key {
+      continue
+    }
+    let identity = @json.to_json(e).stringify()
+    let storage = if main.any(m => m.1 == identity) ||
+      (!linked && key.has_prefix("$subquery:")) {
+      "$order:" + identity
+    } else {
+      identity
+    }
+    if stored.contains(storage) {
+      continue
+    }
+    stored.push(storage)
+    match levels[1:].iter().find_first(level => level.0 == key) {
+      Some(level) => level.1.push((e, storage))
+      None => levels.push((key, [(e, storage)]))
+    }
+  }
+  Some(levels)
 }
 
 ///|

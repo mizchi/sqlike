@@ -441,7 +441,7 @@ fn register_once_body(
           }
       }
       positions.push({ name: identifier(name), kept, single, })
-      ctes[identifier(name)] = relation
+      set_cte(ctes, name, relation)
       visible.push((name, if independent { Stop } else { Poison }))
     }
   }
@@ -1489,16 +1489,21 @@ fn statement_cte(
   name : String,
   body : Selection,
   ctx : Evaluation,
+  evaluated~ : Selection? = None,
+  scope~ : OrderJudge? = None,
 ) -> Relation raise SqlError {
+  // `evaluated` is the body as its reference runs it (`derived_order`); the
+  // once frame stays the body's.
+  let query = evaluated.unwrap_or(body)
   if CAP_EXPRESSION_SUBQUERY && cte_once_frame(ctx.store, body) is Some(frame) {
     match frame.relation {
       Some(relation) => return relation
       None => {
-        let relation = execute_cte(owner, name, body, ctx)
+        let relation = execute_cte(owner, name, query, ctx, scope~)
         frame.relation = Some(relation)
         return relation
       }
     }
   }
-  execute_cte(owner, name, body, ctx)
+  execute_cte(owner, name, query, ctx, scope~)
 }
