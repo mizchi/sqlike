@@ -14,7 +14,7 @@ INSERT INTO t VALUES(3,1,2,0) ON CONFLICT DO UPDATE SET n=n+1;  -- id=2の行を
 本家Node（3.53.4）とSQLite WASM（3.54.1）で同じ結果になることを確かめた。
 
 - **検査の順序**: rowid（INTEGER PRIMARY KEY）を先に調べ、次に一意索引を新しいものから調べる。CREATE TABLEの制約（列のUNIQUE / PRIMARY KEY、表のUNIQUE / PRIMARY KEY）は書いた順に作られ、同じ列・collationの重複は最初の位置に残る。CREATE UNIQUE INDEXはそれらより新しい。WITHOUT ROWID表のINTEGER PRIMARY KEY（宣言型が`INTEGER`の1列で、DESCでないもの）の索引はCREATE TABLEの最後に作られ、最初に調べる。
-- **ON CONFLICT**: 対象は列と、部分索引ならWHEREが索引と同じ式で一致するものに限る（本家の式比較と同じく、subqueryを含むWHEREは一致しない）。対象の索引をrowidより先に調べ、衝突すればその行にDO NOTHING / DO UPDATEを行う。衝突しなければrowid、残りの索引の順に調べ、衝突は制約違反になる。対象のないDO NOTHING / DO UPDATEは通常の順で最初に衝突した行に行う。DO UPDATEの更新はUPDATEとして検査する。
+- **ON CONFLICT**: 対象は列と、部分索引ならWHEREが索引と同じ式で一致するものに限る（本家の式比較と同じく、subqueryを含むWHEREは一致しない。`==`と`=`、`!=`と`<>`は同じ演算子）。対象の索引をrowidより先に調べ、衝突すればその行にDO NOTHING / DO UPDATEを行う。衝突しなければrowid、残りの索引の順に調べ、衝突は制約違反になる。対象のないDO NOTHING / DO UPDATEは通常の順で最初に衝突した行に行う。DO UPDATEの更新はUPDATEとして検査する。
 - **REPLACE**: 衝突する行を検査の順に削除する。削除による外部キー動作とDELETE trigger（recursive_triggersが有効な場合）もその順に起こる。削除の後、triggerが新たに衝突する行を書いていれば、もう一度調べて制約違反で失敗する（REPLACEは繰り返さない）。
 - **UPDATE**: 値が変わる索引（部分索引・式索引は常に）を同じ順に調べる。行自身は衝突しない。
 - **文言**: `UNIQUE constraint failed: t.a`、複合keyは`t.a, t.b`（索引の列順）、式を含む索引は`index 'name'`（`'`は二重にする）、INTEGER PRIMARY KEYのない表のrowidは`t.rowid`。CREATE UNIQUE INDEXが重複で失敗する場合は新しい索引を名指す。NULLを含むkeyは衝突しない。部分索引は、述語を満たす行どうしだけが衝突する。

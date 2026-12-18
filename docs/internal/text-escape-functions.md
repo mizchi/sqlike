@@ -22,7 +22,7 @@ SELECT likely(1), unlikely('x'), likelihood(3, 0.25);              -- 1 | x | 3
 
 - `unhex(X)`は16進の2桁ずつをBLOBへ変換する。`unhex(X,Y)`は桁の組の間に`Y`の文字を許す。組の途中の区切り、16進でも`Y`の文字でもない文字はNULL（本家と同じ）。空文字列は空BLOB。
 - 引数のいずれかがNULLならNULL。両引数ともTEXTとして読み、埋め込みNULで変換を止める。`あ`のような複数byteの区切りも1文字として比べる。
-- 第1引数のU+FFFE / U+FFFF / U+FFFDが区切りかどうかが両版で異なる場合（例：`unhex('AB'||char(65535)||'CD', char(65533))`は3.53.4で`ABCD`、3.54.1でNULL）は`unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions`で明示拒否する。両版で一致する入力（同じ文字を区切りに含む場合など）は本家と同じ結果になる。
+- 両引数のU+FFFE / U+FFFFを両版の読み方で復号し、結果が異なる場合（例：`unhex('AB'||char(65535)||'CD', char(65533))`は3.53.4で`ABCD`、3.54.1でNULL）は`unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions`で明示拒否する。区切りかどうかが異なっても結果が同じ入力（どちらもNULLになる`unhex('AB'||char(65535)||'C', char(65533))`、同じ文字を区切りに含む場合など）は本家と同じ結果になる。以前は区切りかどうかが異なる時点で拒否していた。テストは、Nodeの本家とSQLite WASMの版がこの組のときだけ両者の不一致を確かめる。
 
 ## likely / unlikely / likelihood
 

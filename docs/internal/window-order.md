@@ -37,6 +37,8 @@ SQLikeの`compute_windows`は同じ段を作り、深い段から順に、その
 
 SQLikeは、コピーのwindowを`"$order:"`付きの名前で別に保持し、行ごとにコピーの値を計算する。
 
+PARTITION BY・ORDER BY・frameにsubqueryを含むwindowは、同じ式で書いても他のどのwindowとも等しくない（`sqlite3ExprCompare`）。本家はそれぞれを別の段で計算し、結果列・ORDER BYの項・コピーはそれぞれ自分のwindowを読む。間に別の並びの段があると、同じ式でも値が変わる。SQLikeは、このwindowに出現ごとの番号をframe種類の`"\u{1}"`の後に付けて区別し、コピーは常に`"$order:"`付きで別に計算する。以前は同じ式のwindowが一つの値を共有し、`row_number() OVER (ORDER BY (SELECT 1))`を間に別のwindowを挟んで2回書くと、後のwindowが前の値を返していた（本家mainも同じ）。
+
 ### 同時に直したORDER BYの不一致
 
 windowを使わないSELECTにも関係する。
@@ -57,6 +59,6 @@ windowを使わないSELECTにも関係する。
 
 ## 検証
 
-[差分テスト](../../tests/sqlike-window-order.test.ts)は、51文を本家Nodeと動的SQL / AOT / binary定義の各JS / Wasmで比較する。ORDER BYのない複数window（PARTITION BY・ORDER BY・frameの組合せ、等しいwindowの別表記・FILTER・named window・EXCLUDE・`EXCLUDE NO OTHERS`・NOCASE / BINARYのpartition・FULL JOIN USING）、LIMIT / OFFSET、WHERE、DISTINCT、FROM subquery・scalar subquery・view、ORDER BYの同点、ORDER BYだけのwindow、AS名・列番号・同じ式・`+2`・`*`・`*`の列名・重複項によるコピー、DISTINCTとの組合せ、式の中のAS名と列の優先、INSERT SELECTのrowid順とRETURNINGを含む。同じ51文で本家3.53.4と3.54.1（SQLite WASM）の一致も確認する。範囲外の列番号は8例の文言を両版と比べ、32bitを超える整数が定数になることも確かめる。[MoonBitのテスト](../../packages/sqlike/src/full/window_order_wbtest.mbt)では、以前のcatalogの`RowNumber`がwindowと同じ行・順を返すことを確認する。
+[差分テスト](../../tests/sqlike-window-order.test.ts)は、68文を本家Nodeと動的SQL / AOT / binary定義の各JS / Wasmで比較する。ORDER BYのない複数window（PARTITION BY・ORDER BY・frameの組合せ、等しいwindowの別表記・FILTER・named window・EXCLUDE・`EXCLUDE NO OTHERS`・NOCASE / BINARYのpartition・FULL JOIN USING）、LIMIT / OFFSET、WHERE、DISTINCT、FROM subquery・scalar subquery・view、ORDER BYの同点、ORDER BYだけのwindow、AS名・列番号・同じ式・`+2`・`*`・`*`の列名・重複項によるコピー、DISTINCTとの組合せ、式の中のAS名と列の優先、同じ式で書いたsubquery付きwindowの区別、INSERT SELECTのrowid順とRETURNINGを含む。同じ68文で本家3.53.4と3.54.1（SQLite WASM）の一致も確認する。範囲外の列番号は8例の文言を両版と比べ、32bitを超える整数が定数になることも確かめる。[MoonBitのテスト](../../packages/sqlike/src/full/window_order_wbtest.mbt)では、以前のcatalogの`RowNumber`がwindowと同じ行・順を返すことを確認する。
 
 開発時には、ランダムなwindow SELECT（1〜4個のwindow、15関数、PARTITION BY / ORDER BY / frame、DISTINCT・WHERE・LIMIT・subquery）を本家3.53.4と比べた。列・列番号・windowによるORDER BYを含む基本の形を5 seed×1,500件、AS名・列番号・同じ式・式の中のAS名・`*`・INSERT SELECTのORDER BYを加えた形を5 seed×1,500件で、すべて一致した。

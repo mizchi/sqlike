@@ -558,6 +558,40 @@ fn select_relation_in(
     select, expressions, offsets, first_row, base,
   )
   let slots = order_name_slots(select, offsets, base)
+  // Each window with a subquery in its definition is a window of its own,
+  // read only by the result column or ORDER BY term that holds it.
+  let tagged = FEATURE_WINDOWS &&
+    (
+      expressions.any(e => has_subquery_window(e, base)) ||
+      select.orders.any(o => has_subquery_window(o.expression, base))
+    )
+  let (expressions, orders) = if tagged {
+    let next = Ref(0)
+    (
+      expressions.map(e => tag_subquery_windows(e, base, next)),
+      select.orders.map(o => {
+        ..o,
+        expression: tag_subquery_windows(o.expression, base, next),
+      }),
+    )
+  } else {
+    (expressions, select.orders)
+  }
+  let evaluated = if !tagged {
+    select
+  } else {
+    {
+      ..select,
+      projections: select.projections.mapi((i, p) => {
+        if p.expression is RowNumber(_) {
+          p
+        } else {
+          { ..p, expression: expressions[i], }
+        }
+      }),
+      orders,
+    }
+  }
   // Result columns with windows whose copy an ORDER BY term uses.
   let copied : Array[Int32] = []
   let contexts = if FEATURE_WINDOWS {
@@ -576,7 +610,7 @@ fn select_relation_in(
     // SQLite resolves an ORDER BY term that names a result column into a copy
     // of that column whose windows it does not link, and an alias inside an
     // ORDER BY expression the same way when no column has the name.
-    for k, o in select.orders {
+    for k, o in orders {
       let (j, slot) = references[k]
       if j >= 0 {
         if add(expressions[j], false) > 0 && !copied.contains(j) {
@@ -602,7 +636,7 @@ fn select_relation_in(
   }
   let output : Array[QueryRow] = []
   for ctx in contexts {
-    let projected = project(select.projections, ctx)
+    let projected = project(evaluated.projections, ctx)
     if FEATURE_WINDOWS {
       for pi, p in select.projections {
         if p.expression is RowNumber(_) {
@@ -656,7 +690,7 @@ fn select_relation_in(
     }
     let keys = if CAP_QUERY_ORDER_BY {
       query_order_keys(
-        select,
+        evaluated,
         if select.distinct {
           projected
         } else {

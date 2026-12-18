@@ -158,25 +158,42 @@ fn unhex_value(values : Array[Value]) -> Value raise SqlError {
   } else {
     []
   }
-  // Each separator once, and as SQLite 3.53.4 reads it: its UTF-8 reader
-  // turns U+FFFE and U+FFFF into U+FFFD, and 3.54.1 keeps them.
+  let result = unhex_decode(hex, pass, c => c)
+  // SQLite 3.53.4's UTF-8 reader turns U+FFFE and U+FFFF into U+FFFD in both
+  // arguments, and 3.54.1 keeps them; SQLike answers only where both agree.
+  let special = (c : Char) => c == '\u{FFFE}' || c == '\u{FFFF}'
+  if hex.any(special) || pass.any(special) {
+    let same = match (result, unhex_decode(hex, pass, unhex_read_353)) {
+      (Null, Null) => true
+      (Blob(a), Blob(b)) => a == b
+      _ => false
+    }
+    guard same else {
+      fail(
+        "unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions",
+      )
+    }
+  }
+  result
+}
+
+///|
+/// unhex() of `hex` with the separators in `pass`, each character of both
+/// read through `read`.
+fn unhex_decode(
+  hex : Array[Char],
+  pass : Array[Char],
+  read : (Char) -> Char,
+) -> Value {
   let separators : Map[Char, Bool] = Map([])
-  let read_as_353 : Map[Char, Bool] = Map([])
   for c in pass {
-    separators[c] = true
-    read_as_353[unhex_read_353(c)] = true
+    separators[read(c)] = true
   }
   let out = @buffer.Buffer()
   let mut i = 0
   while i < hex.length() && hex[i] != '\u{0}' {
     while unistr_hex_digit(hex[i]) is None {
-      let separator = separators.contains(hex[i])
-      guard separator == read_as_353.contains(unhex_read_353(hex[i])) else {
-        fail(
-          "unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions",
-        )
-      }
-      if !separator {
+      if !separators.contains(read(hex[i])) {
         return Null
       }
       i += 1

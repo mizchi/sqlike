@@ -445,6 +445,15 @@ fn StatementCtes::selection(
       fail("unsupported WITH UPDATE: a nested WITH redefines " + c.0)
     }
   }
+  // SQLite reports the first cycle its walk of the SELECT meets
+  // (selection_source_names), before the rewrite below visits the parts.
+  let walk : Map[String, Bool] = Map([])
+  selection_source_names(select, walk, shadow=true)
+  for name, _ in walk {
+    if self.index.get(name) is Some(i) {
+      self.check_cycle(i)
+    }
+  }
   let mut changed = false
   let ctes = select.ctes.map(c => {
     let body = self.selection(c.1)

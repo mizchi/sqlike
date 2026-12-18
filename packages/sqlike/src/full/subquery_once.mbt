@@ -1298,8 +1298,10 @@ fn statement_unstable(
     grown = false
     for i, c in with_clause.ctes {
       if !unstable[i] {
+        // A name that a WITH inside the body binds there is not a statement
+        // CTE.
         let read : Map[String, Bool] = Map([])
-        selection_source_names(c.1, read)
+        selection_source_names(c.1, read, shadow=true)
         for name, _ in read {
           if names.get(name) is Some(j) && unstable[j] {
             unstable[i] = true
@@ -1392,35 +1394,50 @@ fn shared_ctes(
     total
   }
 
-  // inner[j][i]: expansions of CTE i in the body of CTE j.
-  let inner = bodies.mapi((j, body) => {
-    names.mapi((i, name) => {
-      if i == j {
-        0
-      } else {
-        selection_name_uses(body, name, skip=bodies)
-      }
-    })
-  })
   let direct = names.map(name => uses(early + late + returning, name))
+  // Nothing reaches a CTE the statement never names.
+  let used = direct.any(count => count > 0)
+  // inner[j][i]: expansions of CTE i in the body of CTE j.
+  let inner = if used {
+    bodies.mapi((j, body) => {
+      names.mapi((i, name) => {
+        if i == j {
+          0
+        } else {
+          selection_name_uses(body, name, skip=bodies)
+        }
+      })
+    })
+  } else {
+    []
+  }
   let counts = direct.copy()
-  for _ in 0..<n {
+  // Counts only grow and stop at two, so a round that changes none is final.
+  let mut changed = used
+  while changed {
+    changed = false
     for i in 0..<n {
       let mut total = direct[i]
       for j in 0..<n {
         total = at_most_two(total + counts[j] * inner[j][i])
       }
-      counts[i] = total
+      if total != counts[i] {
+        counts[i] = total
+        changed = true
+      }
     }
   }
   fn reach(items : Array[Expr]) -> Array[Bool] {
-    let reached = names.map(name => uses(items, name) > 0)
-    for _ in 0..<n {
+    let reached = names.map(name => used && uses(items, name) > 0)
+    let mut changed = reached.any(r => r)
+    while changed {
+      changed = false
       for j in 0..<n {
         if reached[j] {
           for i in 0..<n {
-            if inner[j][i] > 0 {
+            if inner[j][i] > 0 && !reached[i] {
               reached[i] = true
+              changed = true
             }
           }
         }

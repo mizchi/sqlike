@@ -97,6 +97,17 @@ const queries = [
   "SELECT id, row_number() OVER (ORDER BY (SELECT t.v)) AS r, count(*) OVER (PARTITION BY g) FROM t ORDER BY (SELECT t.v)",
   "SELECT id, row_number() OVER (ORDER BY v), count(*) OVER (PARTITION BY (SELECT t.g)) FROM t ORDER BY row_number() OVER (ORDER BY v)",
   "SELECT id, (SELECT t.w) AS c, row_number() OVER (ORDER BY v) FROM t ORDER BY (SELECT t.w)",
+  // Windows with a subquery written alike are still windows of their own:
+  // each result column, ORDER BY term and copy reads its own, computed at its
+  // own level.
+  "SELECT id, row_number() OVER (ORDER BY (SELECT 1)) AS a, row_number() OVER (ORDER BY id DESC) AS b, row_number() OVER (ORDER BY (SELECT 1)) AS c FROM t",
+  "SELECT id, row_number() OVER (ORDER BY id) AS b, row_number() OVER (ORDER BY (SELECT 1)) AS a, row_number() OVER (ORDER BY id DESC) AS d, row_number() OVER (ORDER BY (SELECT 1)) AS c FROM t",
+  "SELECT id, row_number() OVER (ORDER BY id) AS b, row_number() OVER (ORDER BY (SELECT 1)) + row_number() OVER (ORDER BY id DESC) + row_number() OVER (ORDER BY (SELECT 1)) * 10 AS a FROM t",
+  "SELECT id, sum(id) OVER (ORDER BY (SELECT 1) ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS a, row_number() OVER (ORDER BY id DESC) AS b, sum(id) OVER (ORDER BY (SELECT 1) ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS c FROM t",
+  "SELECT id, row_number() OVER (ORDER BY (SELECT 1)) AS a, row_number() OVER (ORDER BY id DESC) AS b FROM t ORDER BY row_number() OVER (ORDER BY (SELECT 1))",
+  "SELECT id, row_number() OVER (ORDER BY id) AS b, row_number() OVER (ORDER BY (SELECT 1)) AS a, row_number() OVER (ORDER BY id DESC) AS d FROM t ORDER BY 3",
+  "SELECT id, row_number() OVER (ORDER BY (SELECT 1)) AS a, row_number() OVER (ORDER BY id DESC) AS b, row_number() OVER (ORDER BY (SELECT 1)) AS c FROM t ORDER BY a, c",
+  "SELECT DISTINCT id, row_number() OVER (ORDER BY (SELECT 1)) AS a, row_number() OVER (ORDER BY id DESC) AS b, row_number() OVER (ORDER BY (SELECT 1)) AS c FROM t ORDER BY c",
   // A table may be called "$using"; its column is not the merged USING one.
   'SELECT k, row_number() OVER (ORDER BY k), count(*) OVER (PARTITION BY "$using".k) FROM a AS "$using" FULL JOIN b USING(k)',
   // INSERT SELECT writes the rows, and assigns rowids, in the same order.

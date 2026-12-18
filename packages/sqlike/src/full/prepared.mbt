@@ -135,7 +135,7 @@ fn prepare_update(
   let params : Array[Value] = Array::make(parameters, Null)
   let context = evaluation(store, params, alias_layout)
   let returning_context = evaluation(store, params, layout)
-  let resolved = surviving_setters(
+  let live = surviving_setters(
     validate_update(
       table,
       setters,
@@ -145,7 +145,8 @@ fn prepare_update(
       returning_context=Some(returning_context),
     ),
     p => p.0,
-  ).map(pair => {
+  )
+  let resolved = live.map(pair => {
     let (column, expression) = pair
     {
       column,
@@ -158,7 +159,7 @@ fn prepare_update(
     table.name,
     params,
     alias_layout,
-    [predicate] + setters.map(p => p.1),
+    [predicate] + live.map(p => p.1),
     returning.map(p => p.expression),
     before_writes=1,
     returning_row=Some(layout),
@@ -412,7 +413,8 @@ fn prepared_names(
         table.name,
         params,
         row + excluded,
-        insertion.updates.map(p => p.1) + [insertion.predicate],
+        evaluated_setter_expressions(table, insertion.updates) +
+        [insertion.predicate],
         insertion.returning.map(p => p.expression),
         before_writes=0,
       )
@@ -465,7 +467,7 @@ fn prepared_names(
           table.name,
           params,
           context.row,
-          [predicate] + setters.map(p => p.1),
+          [predicate] + evaluated_setter_expressions(table, setters),
           returning.map(p => p.expression),
           before_writes=1,
           returning_row=Some(layout),

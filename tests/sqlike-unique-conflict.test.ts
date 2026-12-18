@@ -514,6 +514,7 @@ test("UNIQUE conflicts: CREATE UNIQUE INDEX names the new index on JS/Wasm", () 
 
 // An added, reordered or rewritten term finds no partial index target, a
 // prepare-time error.
+// `==` is `=` and `!=` is `<>` to SQLite, so either spelling names the index.
 test("UNIQUE conflicts: a different partial index WHERE finds no target on JS/Wasm", () =>
   compareScript(
     [
@@ -521,8 +522,11 @@ test("UNIQUE conflicts: a different partial index WHERE finds no target on JS/Wa
       "CREATE UNIQUE INDEX ti ON t(a) WHERE b > 0",
       "CREATE TABLE u(a, b, c)",
       "CREATE UNIQUE INDEX ui ON u(a) WHERE b > 0 AND c > 0",
+      "CREATE TABLE v(a, b, c)",
+      "CREATE UNIQUE INDEX vi ON v(a) WHERE b == 1 AND c != 0",
       "INSERT INTO t VALUES(1,1,1)",
       "INSERT INTO u VALUES(1,1,1)",
+      "INSERT INTO v VALUES(1,1,1)",
     ],
     [
       "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE b > 0 AND c > 0 DO UPDATE SET c=15",
@@ -532,8 +536,11 @@ test("UNIQUE conflicts: a different partial index WHERE finds no target on JS/Wa
       "INSERT INTO t VALUES(1,2,2) ON CONFLICT(a) WHERE b > (SELECT 0) DO UPDATE SET c=19",
       "INSERT INTO u VALUES(1,2,2) ON CONFLICT(a) WHERE c > 0 AND b > 0 DO UPDATE SET c=21",
       "INSERT INTO u VALUES(1,2,2) ON CONFLICT(a) WHERE b > 0 DO UPDATE SET c=22",
+      "INSERT INTO v VALUES(1,1,2) ON CONFLICT(a) WHERE b = 1 AND c <> 0 DO UPDATE SET c=23",
+      "INSERT INTO v VALUES(1,1,2) ON CONFLICT(a) WHERE b == 1 AND c != 0 DO UPDATE SET c=24",
+      "INSERT INTO v VALUES(1,1,2) ON CONFLICT(a) WHERE b = 1 AND c > 0 DO UPDATE SET c=25",
     ],
-    ["SELECT * FROM t ORDER BY rowid", "SELECT * FROM u ORDER BY rowid"],
+    ["SELECT * FROM t ORDER BY rowid", "SELECT * FROM u ORDER BY rowid", "SELECT * FROM v ORDER BY rowid"],
   ));
 
 // With recursive_triggers, REPLACE fires DELETE triggers. A BEFORE DELETE

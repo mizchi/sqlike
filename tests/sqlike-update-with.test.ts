@@ -263,6 +263,28 @@ const cases: Case[] = [
     ...base,
     sql: "INSERT INTO t VALUES(1,0,0,0) ON CONFLICT(id) DO UPDATE SET a=abs(-9223372036854775808),a=3 RETURNING *",
   },
+  // Nor is it planned: a CTE over the target named twice there, which SQLike
+  // rejects in an assignment it evaluates, does not stop the statement.
+  {
+    name: "an overridden assignment's subquery CTE is not planned",
+    ...base,
+    sql: "UPDATE t SET a=(WITH c AS (SELECT sum(a) AS v FROM t) SELECT (SELECT v FROM c WHERE t.id>0)+(SELECT v FROM c)),a=7 RETURNING *",
+  },
+  {
+    name: "an overridden assignment's statement CTE is not planned",
+    ...base,
+    sql: "WITH c AS (SELECT sum(a) AS v FROM t) UPDATE t SET a=(SELECT v FROM c WHERE t.id>0)+(SELECT v FROM c),a=7 RETURNING *",
+  },
+  {
+    name: "an overridden UPSERT assignment's CTE is not planned",
+    ...base,
+    sql: "INSERT INTO t VALUES(1,0,0,0) ON CONFLICT(id) DO UPDATE SET a=(WITH c AS (SELECT sum(a) AS v FROM t) SELECT (SELECT v FROM c WHERE t.id>0)+(SELECT v FROM c)),a=8 RETURNING *",
+  },
+  {
+    name: "a statement CTE's own WITH hides a statement CTE over the target",
+    ...base,
+    sql: "WITH d AS (SELECT sum(a) FROM t),c AS (WITH d AS (SELECT 7 AS x) SELECT max(x) AS x FROM d) UPDATE t SET a=(SELECT c.x+t.id FROM c CROSS JOIN (SELECT 1))+(SELECT x FROM c) RETURNING *",
+  },
   {
     name: "a CTE's own WITH hides a later statement CTE of that name",
     ...base,
@@ -377,6 +399,11 @@ const sameErrors: [string, RegExp][] = [
   ["WITH c AS (SELECT 1 AS v),c AS (SELECT 2 AS v) UPDATE t SET a=1", /^duplicate WITH table name: c$/],
   ["WITH t AS (SELECT * FROM t) UPDATE t SET a=(SELECT count(*) FROM t)", /^circular reference: t$/],
   ["WITH c AS (SELECT * FROM d),d AS (SELECT * FROM c) UPDATE t SET a=(SELECT count(*) FROM c)", /^circular reference: c$/],
+  // The first cycle in SQLite's walk of a SELECT: FROM, then the result
+  // columns, WHERE, ON, ORDER BY and LIMIT.
+  ["WITH a AS (SELECT * FROM b), b AS (SELECT * FROM a), c AS (SELECT * FROM d), d AS (SELECT * FROM c) UPDATE t SET a=(SELECT 1 FROM a WHERE (SELECT 1 FROM c))", /^circular reference: a$/],
+  ["WITH a AS (SELECT * FROM b), b AS (SELECT * FROM a), c AS (SELECT * FROM d), d AS (SELECT * FROM c) UPDATE t SET a=(SELECT 1 FROM (SELECT 1) JOIN (SELECT 1) ON (SELECT 1 FROM a) WHERE (SELECT 1 FROM c))", /^circular reference: c$/],
+  ["WITH a AS (SELECT * FROM b), b AS (SELECT * FROM a), c AS (SELECT * FROM d), d AS (SELECT * FROM c) UPDATE t SET a=(SELECT 1 ORDER BY (SELECT 1 FROM c) LIMIT (SELECT 1 FROM a))", /^circular reference: c$/],
   ["WITH c AS (SELECT 1 AS v) UPDATE t SET a=CASE WHEN id=2 THEN abs(-9223372036854775808) ELSE (SELECT v FROM c) END", /^integer overflow$/],
 ];
 

@@ -462,6 +462,18 @@ fn updated_row(
 }
 
 ///|
+/// The expressions of the assignments SQLite evaluates (`surviving_setters`),
+/// which are the ones statement-once planning sees.
+fn evaluated_setter_expressions(
+  table : Table,
+  setters : Array[(String, Expr)],
+) -> Array[Expr] raise SqlError {
+  surviving_setters(setters.map(p => (writable_column(table, p.0), p.1)), p => {
+    p.0
+  }).map(p => p.1)
+}
+
+///|
 /// The assignments SQLite evaluates: a later assignment to the same column
 /// replaces an earlier one, which is validated but never evaluated.
 fn[T] surviving_setters(setters : Array[T], column : (T) -> Int32) -> Array[T] {
@@ -646,7 +658,8 @@ fn insert_value_count(
 ///|
 /// A partial index is an UPSERT target only when the target's WHERE is the
 /// index's WHERE (sqlite3ExprCompare in sqlite3UpsertAnalyzeTarget): column
-/// names compare without case and the table's own qualifier is ignored.
+/// names compare without case, the table's own qualifier is ignored, and the
+/// two spellings of `=` and of `<>` are one operator.
 fn upsert_target_key(e : Expr, table : Table) -> String {
   fn normalize(j : Json) -> Json {
     match j {
@@ -661,6 +674,20 @@ fn upsert_target_key(e : Expr, table : Table) -> String {
             },
           ),
           Json::string(identifier(n)),
+        ])
+      // SQLite reads `==` as `=` and `!=` as `<>`.
+      Array([String("Binary"), String(op), left, right]) =>
+        Json::array([
+          Json::string("Binary"),
+          Json::string(
+            match op {
+              "==" => "="
+              "!=" => "<>"
+              _ => op
+            },
+          ),
+          normalize(left),
+          normalize(right),
         ])
       Array(items) => Json::array(items.map(normalize))
       Object(fields) => {
@@ -835,7 +862,7 @@ fn insert_rows(
       store,
       params,
       template + excluded,
-      stmt.updates.map(p => p.1) + [stmt.predicate],
+      evaluated_setter_expressions(table, stmt.updates) + [stmt.predicate],
       stmt.returning.map(p => p.expression),
       table.name,
       in_cache_budget(),

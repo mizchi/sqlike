@@ -25,13 +25,13 @@ SQLiteはCTEを、その名前を書いたFROMの位置で、そのFROMの列sco
 
 - 未使用のCTEは解決しない。存在しない表を読むCTEも、参照しなければエラーにならない。
 - CTEの前方参照と、RECURSIVEを省略した再帰形のCTEを本家と同様に扱う。
-- 重複名（`duplicate WITH table name: c`）と循環参照（`circular reference: c`）は本家と同じ文言で拒否する。
+- 重複名（`duplicate WITH table name: c`）と循環参照（`circular reference: c`）は本家と同じ文言で拒否する。循環が複数あるときは、本家がSELECTを辿る順（FROM、結果列、WHERE、ON、GROUP BY、HAVING、ORDER BY、LIMIT / OFFSET）で最初のものを報告する。以前はFROMを最後に調べ、別のCTEを名指すことがあった。
 - CTEが更新対象と同じ名前の場合、UPDATEの対象は実表のまま、subqueryの同名参照はCTEを読む。
 - 元のWITHは予約Call`$update-with`へ残し、一度だけ計算するCTEの判定に使う。名前で記録するため、AOT / binaryから復元した文でも同じ判定を行う。JSON AOTから復元した文は、SELECTごとに複製されたCTE本体をprepare時に名前で一つへ繋ぎ直す。catalogはquery part`cte`（再帰は`recursiveCte`）を記録し、AOTへSQL parserを含めない。CTEを除いたbaselineは`catalog capability disabled: query cte`で拒否する。
 
 ### 文で一度だけ計算するCTE
 
-SQLiteは、平坦化できないCTEが文の中で2回以上展開される場合や、RETURNINGから届く場合に、文で一度だけ計算した結果を使う。その時点は書込の途中にありうる。SQLikeは、CTEを読むSELECTがすべてその開始時に計算する形なら同じ時点で一度だけ計算し、そうでない形で文が変更する表を読むものを`unsupported subquery: c may read a changed table and be computed once`で書込前に拒否する。WHEREと、UPDATE FROMのSET値は書込前に確定するため対象外。条件と残る差は[文で一度だけ計算するCTE](cte-materialization.md)にまとめた。以前は、変更される表を読み2回以上参照されるか再帰であるCTEを、SETとRETURNINGから一律に拒否していた。
+SQLiteは、平坦化できないCTEが文の中で2回以上展開される場合や、RETURNINGから届く場合に、文で一度だけ計算した結果を使う。その時点は書込の途中にありうる。SQLikeは、CTEを読むSELECTがすべてその開始時に計算する形なら同じ時点で一度だけ計算し、そうでない形で文が変更する表を読むものを`unsupported subquery: c may read a changed table and be computed once`で書込前に拒否する。WHEREと、UPDATE FROMのSET値は書込前に確定するため対象外。同じ列への後の代入で置き換わるSET式（評価されない）も、通常のUPDATEとUPSERTでは判定に含めない。CTE本体の中のWITHが定義する名前は、文のCTEとして扱わない。条件と残る差は[文で一度だけ計算するCTE](cte-materialization.md)にまとめた。以前は、変更される表を読み2回以上参照されるか再帰であるCTEを、SETとRETURNINGから一律に拒否していた。
 
 入れ子のWITHが文のCTE名、またはCTE本体が読む名前を再定義する場合も拒否する。trigger本体のWITH（本家は構文エラー）と、trigger本体のUPDATE FROMは未対応のまま残す。CTEの列数不一致は両方で拒否するが、文言は本家の`table c has 1 values for 2 columns`と異なる。
 

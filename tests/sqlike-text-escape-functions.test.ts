@@ -68,7 +68,8 @@ test("unistr, unistr_quote, unhex and likelihood hints match native SQLite on si
 
 // SQLite 3.53.4 reads U+FFFE and U+FFFF as U+FFFD while unhex() scans its
 // separators and input; 3.54.1 reads them as themselves. SQLike rejects unhex()
-// wherever that changes whether an input character is a separator.
+// wherever the two readings give different results, and answers where they
+// agree. The oracles are compared only when they are that pair of versions.
 test("unhex rejects separators that the pinned SQLite versions read differently", async () => {
   const differing = [
     "SELECT hex(unhex('AB'||char(65535)||'CD',char(65533)))",
@@ -76,14 +77,27 @@ test("unhex rejects separators that the pinned SQLite versions read differently"
     "SELECT hex(unhex('AB'||char(65534)||'CD',char(65533)))",
     "SELECT hex(unhex('AB'||char(65534)||'CD',char(65535)))",
   ];
+  const agreeing = [
+    "SELECT hex(unhex('AA'||char(65534)||'GG',char(65533)))",
+    "SELECT hex(unhex('AB'||char(65535)||'C',char(65533)))",
+    "SELECT hex(unhex('AB'||char(65535)||'CD',char(65535)))",
+    "SELECT hex(unhex('AB'||char(65534)||'CD'))",
+    "SELECT hex(unhex('AB CD',char(65535)||' '))",
+  ];
   const native = new NodeDatabase(":memory:");
   const sqlite = await sqlite3InitModule();
   const official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));
   const db = new MoonDatabase();
   try {
+    const version = "SELECT sqlite_version()";
+    const pair = [nativeValues(native, version)[0]?.[0], official.values(version)[0]?.[0]].sort().join(" ");
     for (const sql of differing) {
-      assert.notDeepEqual(official.values(sql), nativeValues(native, sql), sql);
+      if (pair === "3.53.4 3.54.1") assert.notDeepEqual(official.values(sql), nativeValues(native, sql), sql);
       assert.throws(() => db.values(sql), message(/^unsupported SQL: unhex separator U\+FFFE \/ U\+FFFF differs across SQLite versions$/), sql);
+    }
+    for (const sql of agreeing) {
+      assert.deepEqual(official.values(sql), nativeValues(native, sql), sql);
+      assert.deepEqual(db.values(sql), official.values(sql), sql);
     }
   } finally {
     db.close();

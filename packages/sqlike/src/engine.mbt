@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 068c0ac678e1d70785937585bbdcb18e7e46b228e571eef0da92031ae4ee4ab2
+// Source SHA256: 8a34f0813b55a57b60abfac44b436370bbd00fcae53a5a954a9a92f5b50cb52d
 
 // Source: aggregate_filter.mbt
 
@@ -5764,41 +5764,51 @@ fn execute_recursive_cte(
   let arms = all_arms[start:].to_array()
   let template = prepare_cte(owner, name, query, ctx).template
   // The body's own WITH is seen by the seed, the recursive arms, LIMIT and
-  // OFFSET, as in a compound SELECT. It is bound once, when the first of them
-  // reads it, so that LIMIT 0 still stops before the seed. The recursive arms
-  // read the working row under the CTE's own name even where that WITH binds
-  // the same name, as in SQLite.
+  // OFFSET, as in a compound SELECT. LIMIT first, then OFFSET, binds only the
+  // CTEs it reads, each after the ones that CTE reads, so that LIMIT 0 stops
+  // before the others and the seed; the rest are bound before the seed, all
+  // in declaration order. The recursive arms read the working row under the
+  // CTE's own name even where that WITH binds the same name, as in SQLite.
   let ctes : Map[String, Relation] = Map(ctx.ctes.to_array())
   let body = { ..ctx, ctes, }
-  let bound = Ref(query.ctes.is_empty())
-  fn bind(e : Expr?) -> Unit raise SqlError {
-    if bound.val {
-      return
-    }
-    if e is Some(x) {
-      let names : Map[String, Bool] = Map([])
-      expression_source_names(x, names, shadow=true)
-      if !query.ctes.any(c => names.contains(identifier(c.0))) {
-        return
+  let bound = Array::make(query.ctes.length(), false)
+  fn bind_reads(names : Map[String, Bool]) -> Unit raise SqlError {
+    for i, c in query.ctes {
+      if bound[i] || !names.contains(identifier(c.0)) {
+        continue
       }
-    }
-    bound.val = true
-    for (n, selection) in query.ctes {
-      ctes[identifier(n)] = statement_cte(query, n, selection, body)
+      bound[i] = true
+      let reads : Map[String, Bool] = Map([])
+      selection_source_names(c.1, reads, shadow=true)
+      bind_reads(reads)
+      ctes[identifier(c.0)] = statement_cte(query, c.0, c.1, body)
     }
   }
 
+  fn bind(e : Expr) -> Unit raise SqlError {
+    if query.ctes.is_empty() {
+      return
+    }
+    let names : Map[String, Bool] = Map([])
+    expression_source_names(e, names, shadow=true)
+    bind_reads(names)
+  }
+
   // SQLite computes LIMIT, then OFFSET, before the seed; LIMIT 0 stops there.
-  bind(Some(query.limit))
+  bind(query.limit)
   let limit = apply_affinity(evaluate(query.limit, body), "integer")
   guard limit is Integer(count) else { fail("datatype mismatch: LIMIT/OFFSET") }
   if count == 0L {
     return { template, rows: [], }
   }
-  bind(Some(query.offset))
+  bind(query.offset)
   let offset = apply_affinity(evaluate(query.offset, body), "integer")
   guard offset is Integer(skip) else { fail("datatype mismatch: LIMIT/OFFSET") }
-  bind(None)
+  let every : Map[String, Bool] = Map([])
+  for c in query.ctes {
+    every[identifier(c.0)] = true
+  }
+  bind_reads(every)
   let core = {
     ..query,
     ctes: [],
@@ -8252,6 +8262,18 @@ fn updated_row(
 }
 
 ///|
+/// The expressions of the assignments SQLite evaluates (`surviving_setters`),
+/// which are the ones statement-once planning sees.
+fn evaluated_setter_expressions(
+  table : Table,
+  setters : Array[(String, Expr)],
+) -> Array[Expr] raise SqlError {
+  surviving_setters(setters.map(p => (writable_column(table, p.0), p.1)), p => {
+    p.0
+  }).map(p => p.1)
+}
+
+///|
 /// The assignments SQLite evaluates: a later assignment to the same column
 /// replaces an earlier one, which is validated but never evaluated.
 fn[T] surviving_setters(setters : Array[T], column : (T) -> Int32) -> Array[T] {
@@ -8436,7 +8458,8 @@ fn insert_value_count(
 ///|
 /// A partial index is an UPSERT target only when the target's WHERE is the
 /// index's WHERE (sqlite3ExprCompare in sqlite3UpsertAnalyzeTarget): column
-/// names compare without case and the table's own qualifier is ignored.
+/// names compare without case, the table's own qualifier is ignored, and the
+/// two spellings of `=` and of `<>` are one operator.
 fn upsert_target_key(e : Expr, table : Table) -> String {
   fn normalize(j : Json) -> Json {
     match j {
@@ -8451,6 +8474,20 @@ fn upsert_target_key(e : Expr, table : Table) -> String {
             },
           ),
           Json::string(identifier(n)),
+        ])
+      // SQLite reads `==` as `=` and `!=` as `<>`.
+      Array([String("Binary"), String(op), left, right]) =>
+        Json::array([
+          Json::string("Binary"),
+          Json::string(
+            match op {
+              "==" => "="
+              "!=" => "<>"
+              _ => op
+            },
+          ),
+          normalize(left),
+          normalize(right),
         ])
       Array(items) => Json::array(items.map(normalize))
       Object(fields) => {
@@ -8625,7 +8662,7 @@ fn insert_rows(
       store,
       params,
       template + excluded,
-      stmt.updates.map(p => p.1) + [stmt.predicate],
+      evaluated_setter_expressions(table, stmt.updates) + [stmt.predicate],
       stmt.returning.map(p => p.expression),
       table.name,
       in_cache_budget(),
@@ -22634,7 +22671,7 @@ fn prepare_update(
   let params : Array[Value] = Array::make(parameters, Null)
   let context = evaluation(store, params, alias_layout)
   let returning_context = evaluation(store, params, layout)
-  let resolved = surviving_setters(
+  let live = surviving_setters(
     validate_update(
       table,
       setters,
@@ -22644,7 +22681,8 @@ fn prepare_update(
       returning_context=Some(returning_context),
     ),
     p => p.0,
-  ).map(pair => {
+  )
+  let resolved = live.map(pair => {
     let (column, expression) = pair
     {
       column,
@@ -22657,7 +22695,7 @@ fn prepare_update(
     table.name,
     params,
     alias_layout,
-    [predicate] + setters.map(p => p.1),
+    [predicate] + live.map(p => p.1),
     returning.map(p => p.expression),
     before_writes=1,
     returning_row=Some(layout),
@@ -22911,7 +22949,8 @@ fn prepared_names(
         table.name,
         params,
         row + excluded,
-        insertion.updates.map(p => p.1) + [insertion.predicate],
+        evaluated_setter_expressions(table, insertion.updates) +
+        [insertion.predicate],
         insertion.returning.map(p => p.expression),
         before_writes=0,
       )
@@ -22964,7 +23003,7 @@ fn prepared_names(
           table.name,
           params,
           context.row,
-          [predicate] + setters.map(p => p.1),
+          [predicate] + evaluated_setter_expressions(table, setters),
           returning.map(p => p.expression),
           before_writes=1,
           returning_row=Some(layout),
@@ -24191,6 +24230,40 @@ fn select_relation_in(
     select, expressions, offsets, first_row, base,
   )
   let slots = order_name_slots(select, offsets, base)
+  // Each window with a subquery in its definition is a window of its own,
+  // read only by the result column or ORDER BY term that holds it.
+  let tagged = FEATURE_WINDOWS &&
+    (
+      expressions.any(e => has_subquery_window(e, base)) ||
+      select.orders.any(o => has_subquery_window(o.expression, base))
+    )
+  let (expressions, orders) = if tagged {
+    let next = Ref(0)
+    (
+      expressions.map(e => tag_subquery_windows(e, base, next)),
+      select.orders.map(o => {
+        ..o,
+        expression: tag_subquery_windows(o.expression, base, next),
+      }),
+    )
+  } else {
+    (expressions, select.orders)
+  }
+  let evaluated = if !tagged {
+    select
+  } else {
+    {
+      ..select,
+      projections: select.projections.mapi((i, p) => {
+        if p.expression is RowNumber(_) {
+          p
+        } else {
+          { ..p, expression: expressions[i], }
+        }
+      }),
+      orders,
+    }
+  }
   // Result columns with windows whose copy an ORDER BY term uses.
   let copied : Array[Int32] = []
   let contexts = if FEATURE_WINDOWS {
@@ -24209,7 +24282,7 @@ fn select_relation_in(
     // SQLite resolves an ORDER BY term that names a result column into a copy
     // of that column whose windows it does not link, and an alias inside an
     // ORDER BY expression the same way when no column has the name.
-    for k, o in select.orders {
+    for k, o in orders {
       let (j, slot) = references[k]
       if j >= 0 {
         if add(expressions[j], false) > 0 && !copied.contains(j) {
@@ -24235,7 +24308,7 @@ fn select_relation_in(
   }
   let output : Array[QueryRow] = []
   for ctx in contexts {
-    let projected = project(select.projections, ctx)
+    let projected = project(evaluated.projections, ctx)
     if FEATURE_WINDOWS {
       for pi, p in select.projections {
         if p.expression is RowNumber(_) {
@@ -24289,7 +24362,7 @@ fn select_relation_in(
     }
     let keys = if CAP_QUERY_ORDER_BY {
       query_order_keys(
-        select,
+        evaluated,
         if select.distinct {
           projected
         } else {
@@ -30988,8 +31061,10 @@ fn statement_unstable(
     grown = false
     for i, c in with_clause.ctes {
       if !unstable[i] {
+        // A name that a WITH inside the body binds there is not a statement
+        // CTE.
         let read : Map[String, Bool] = Map([])
-        selection_source_names(c.1, read)
+        selection_source_names(c.1, read, shadow=true)
         for name, _ in read {
           if names.get(name) is Some(j) && unstable[j] {
             unstable[i] = true
@@ -31082,35 +31157,50 @@ fn shared_ctes(
     total
   }
 
-  // inner[j][i]: expansions of CTE i in the body of CTE j.
-  let inner = bodies.mapi((j, body) => {
-    names.mapi((i, name) => {
-      if i == j {
-        0
-      } else {
-        selection_name_uses(body, name, skip=bodies)
-      }
-    })
-  })
   let direct = names.map(name => uses(early + late + returning, name))
+  // Nothing reaches a CTE the statement never names.
+  let used = direct.any(count => count > 0)
+  // inner[j][i]: expansions of CTE i in the body of CTE j.
+  let inner = if used {
+    bodies.mapi((j, body) => {
+      names.mapi((i, name) => {
+        if i == j {
+          0
+        } else {
+          selection_name_uses(body, name, skip=bodies)
+        }
+      })
+    })
+  } else {
+    []
+  }
   let counts = direct.copy()
-  for _ in 0..<n {
+  // Counts only grow and stop at two, so a round that changes none is final.
+  let mut changed = used
+  while changed {
+    changed = false
     for i in 0..<n {
       let mut total = direct[i]
       for j in 0..<n {
         total = at_most_two(total + counts[j] * inner[j][i])
       }
-      counts[i] = total
+      if total != counts[i] {
+        counts[i] = total
+        changed = true
+      }
     }
   }
   fn reach(items : Array[Expr]) -> Array[Bool] {
-    let reached = names.map(name => uses(items, name) > 0)
-    for _ in 0..<n {
+    let reached = names.map(name => used && uses(items, name) > 0)
+    let mut changed = reached.any(r => r)
+    while changed {
+      changed = false
       for j in 0..<n {
         if reached[j] {
           for i in 0..<n {
-            if inner[j][i] > 0 {
+            if inner[j][i] > 0 && !reached[i] {
               reached[i] = true
+              changed = true
             }
           }
         }
@@ -31338,25 +31428,42 @@ fn unhex_value(values : Array[Value]) -> Value raise SqlError {
   } else {
     []
   }
-  // Each separator once, and as SQLite 3.53.4 reads it: its UTF-8 reader
-  // turns U+FFFE and U+FFFF into U+FFFD, and 3.54.1 keeps them.
+  let result = unhex_decode(hex, pass, c => c)
+  // SQLite 3.53.4's UTF-8 reader turns U+FFFE and U+FFFF into U+FFFD in both
+  // arguments, and 3.54.1 keeps them; SQLike answers only where both agree.
+  let special = (c : Char) => c == '\u{FFFE}' || c == '\u{FFFF}'
+  if hex.any(special) || pass.any(special) {
+    let same = match (result, unhex_decode(hex, pass, unhex_read_353)) {
+      (Null, Null) => true
+      (Blob(a), Blob(b)) => a == b
+      _ => false
+    }
+    guard same else {
+      fail(
+        "unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions",
+      )
+    }
+  }
+  result
+}
+
+///|
+/// unhex() of `hex` with the separators in `pass`, each character of both
+/// read through `read`.
+fn unhex_decode(
+  hex : Array[Char],
+  pass : Array[Char],
+  read : (Char) -> Char,
+) -> Value {
   let separators : Map[Char, Bool] = Map([])
-  let read_as_353 : Map[Char, Bool] = Map([])
   for c in pass {
-    separators[c] = true
-    read_as_353[unhex_read_353(c)] = true
+    separators[read(c)] = true
   }
   let out = @buffer.Buffer()
   let mut i = 0
   while i < hex.length() && hex[i] != '\u{0}' {
     while unistr_hex_digit(hex[i]) is None {
-      let separator = separators.contains(hex[i])
-      guard separator == read_as_353.contains(unhex_read_353(hex[i])) else {
-        fail(
-          "unsupported SQL: unhex separator U+FFFE / U+FFFF differs across SQLite versions",
-        )
-      }
-      if !separator {
+      if !separators.contains(read(hex[i])) {
         return Null
       }
       i += 1
@@ -31819,7 +31926,7 @@ fn execute_update(
           table.name,
           params,
           template,
-          [predicate] + setters.map(p => p.1),
+          [predicate] + evaluated_setter_expressions(table, setters),
           returning.map(p => p.expression),
           before_writes=1,
           returning_row=Some(returning_layout),
@@ -31861,7 +31968,7 @@ fn execute_update(
       store,
       params,
       template,
-      [predicate] + setters.map(p => p.1),
+      [predicate] + evaluated_setter_expressions(table, setters),
       returning.map(p => p.expression),
       table.name,
       budget,
@@ -32136,7 +32243,6 @@ fn prepare_update_from(
   }
   let hash = if OPT_UPDATE_FROM_LOOKUP && lookup is None {
     update_from_hash(
-      source.predicate,
       source.predicate,
       evaluation(store, params, target_layout),
       source_layout,
@@ -32569,18 +32675,27 @@ fn update_from_candidates(
 /// can raise, because pairs outside the bucket are no longer evaluated.
 fn update_from_hash(
   predicate : Expr,
-  conjunct : Expr,
   target : Evaluation,
   source_layout : Environment,
   joined : Evaluation,
 ) -> UpdateFromHash? raise SqlError {
   guard update_from_pure(predicate) else { return None }
+  update_from_hash_conjunct(predicate, target, source_layout, joined)
+}
+
+///|
+/// The first conjunct of a pure WHERE that `update_from_hash` can hash.
+fn update_from_hash_conjunct(
+  conjunct : Expr,
+  target : Evaluation,
+  source_layout : Environment,
+  joined : Evaluation,
+) -> UpdateFromHash? raise SqlError {
   if conjunct is Binary("and", a, b) {
-    if update_from_hash(predicate, a, target, source_layout, joined)
-      is Some(hash) {
+    if update_from_hash_conjunct(a, target, source_layout, joined) is Some(hash) {
       return Some(hash)
     }
-    return update_from_hash(predicate, b, target, source_layout, joined)
+    return update_from_hash_conjunct(b, target, source_layout, joined)
   }
   guard conjunct is Binary(op, left, right) && (op == "=" || op == "==") else {
     return None
@@ -33244,6 +33359,15 @@ fn StatementCtes::selection(
   for c in select.ctes {
     guard c.0.has_prefix("\u{0}") || !self.reserved.contains(identifier(c.0)) else {
       fail("unsupported WITH UPDATE: a nested WITH redefines " + c.0)
+    }
+  }
+  // SQLite reports the first cycle its walk of the SELECT meets
+  // (selection_source_names), before the rewrite below visits the parts.
+  let walk : Map[String, Bool] = Map([])
+  selection_source_names(select, walk, shadow=true)
+  for name, _ in walk {
+    if self.index.get(name) is Some(i) {
+      self.check_cycle(i)
     }
   }
   let mut changed = false
@@ -34132,6 +34256,11 @@ fn Parser::window_frame(p : Parser) -> WindowFrame? raise SqlError {
 /// The frame type and EXCLUDE mode of a frame kind, or ("", "") for a kind
 /// this reader does not know.
 fn window_frame_kind(kind : String) -> (String, String) {
+  // A number after "\u{1}" only gives a window its own identity.
+  let kind = match kind.split("\u{1}").to_array() {
+    [k, _, ..] => k.to_owned()
+    _ => kind
+  }
   for base in ["rows", "range", "groups"] {
     if kind == base {
       return (base, "no others")
@@ -34649,6 +34778,56 @@ fn window_level_key(e : Expr, base : Evaluation, instance : Int32) -> String {
 }
 
 ///|
+/// Whether a window's PARTITION BY, ORDER BY or frame holds a subquery.
+fn subquery_window(e : Expr, base : Evaluation) -> Bool {
+  window_level_key(e, base, 0).has_prefix("$subquery:")
+}
+
+///|
+/// Whether an expression holds a window that `subquery_window` accepts.
+fn has_subquery_window(e : Expr, base : Evaluation) -> Bool {
+  let found = Ref(false)
+  walk_windows(e, w => if subquery_window(w, base) { found.val = true }, _ => ())
+  found.val
+}
+
+///|
+/// Gives each window with a subquery in its PARTITION BY, ORDER BY or frame
+/// an identity of its own, numbered from `next`. sqlite3ExprCompare never
+/// equates two such windows, so SQLite computes each one apart, however alike
+/// they are written, and each result column or ORDER BY term reads its own.
+/// The number follows "\u{1}" in the frame kind, which `window_frame_kind`
+/// ignores.
+fn tag_subquery_windows(e : Expr, base : Evaluation, next : Ref[Int32]) -> Expr {
+  fn go(x : Expr) -> Expr {
+    tag_subquery_windows(x, base, next)
+  }
+
+  match e {
+    Window(name, args, partitions, orders, frame) =>
+      if subquery_window(e, base) {
+        next.val += 1
+        Window(name, args, partitions, orders, {
+          ..frame,
+          kind: frame.kind + "\u{1}" + next.val.to_string(),
+        })
+      } else {
+        e
+      }
+    Unary(op, x) => Unary(op, go(x))
+    Cast(x, t) => Cast(go(x), t)
+    Collate(x, c) => Collate(go(x), c)
+    InSelect(x, s) => InSelect(go(x), s)
+    Binary(op, a, b) => Binary(op, go(a), go(b))
+    Call(name, args) => Call(name, args.map(go))
+    Between(a, b, c) => Between(go(a), go(b), go(c))
+    Case(b, arms, other) =>
+      Case(b.map(go), arms.map(arm => (go(arm.0), go(arm.1))), go(other))
+    _ => e
+  }
+}
+
+///|
 /// Whether an expression as JSON holds a subquery, which sqlite3ExprCompare
 /// treats as different from every other expression (EP_xIsSelect).
 fn json_has_subquery(j : Json) -> Bool {
@@ -34672,8 +34851,9 @@ fn json_has_subquery(j : Json) -> Bool {
 /// the subquery does the same with its own windows (sqlite3WindowRewrite).
 /// Each level is therefore a stable sort of the order the next level left,
 /// and the rows come out sorted by the first window. An unlinked copy of a
-/// first-level window is computed in the subquery and stored under
-/// `"$order:"` and its identity.
+/// first-level window, or of a window with a subquery, which the subquery
+/// never shares, is computed in the subquery and stored under `"$order:"` and
+/// its identity.
 fn compute_windows(
   instances : Array[(Expr, Bool)],
   contexts : Array[Evaluation],
@@ -34709,7 +34889,8 @@ fn compute_windows(
       continue
     }
     let identity = @json.to_json(e).stringify()
-    let storage = if main.any(m => m.1 == identity) {
+    let storage = if main.any(m => m.1 == identity) ||
+      (!linked && key.has_prefix("$subquery:")) {
       "$order:" + identity
     } else {
       identity

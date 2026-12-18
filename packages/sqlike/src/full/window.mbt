@@ -95,6 +95,11 @@ fn Parser::window_frame(p : Parser) -> WindowFrame? raise SqlError {
 /// The frame type and EXCLUDE mode of a frame kind, or ("", "") for a kind
 /// this reader does not know.
 fn window_frame_kind(kind : String) -> (String, String) {
+  // A number after "\u{1}" only gives a window its own identity.
+  let kind = match kind.split("\u{1}").to_array() {
+    [k, _, ..] => k.to_owned()
+    _ => kind
+  }
   for base in ["rows", "range", "groups"] {
     if kind == base {
       return (base, "no others")
@@ -612,6 +617,56 @@ fn window_level_key(e : Expr, base : Evaluation, instance : Int32) -> String {
 }
 
 ///|
+/// Whether a window's PARTITION BY, ORDER BY or frame holds a subquery.
+fn subquery_window(e : Expr, base : Evaluation) -> Bool {
+  window_level_key(e, base, 0).has_prefix("$subquery:")
+}
+
+///|
+/// Whether an expression holds a window that `subquery_window` accepts.
+fn has_subquery_window(e : Expr, base : Evaluation) -> Bool {
+  let found = Ref(false)
+  walk_windows(e, w => if subquery_window(w, base) { found.val = true }, _ => ())
+  found.val
+}
+
+///|
+/// Gives each window with a subquery in its PARTITION BY, ORDER BY or frame
+/// an identity of its own, numbered from `next`. sqlite3ExprCompare never
+/// equates two such windows, so SQLite computes each one apart, however alike
+/// they are written, and each result column or ORDER BY term reads its own.
+/// The number follows "\u{1}" in the frame kind, which `window_frame_kind`
+/// ignores.
+fn tag_subquery_windows(e : Expr, base : Evaluation, next : Ref[Int32]) -> Expr {
+  fn go(x : Expr) -> Expr {
+    tag_subquery_windows(x, base, next)
+  }
+
+  match e {
+    Window(name, args, partitions, orders, frame) =>
+      if subquery_window(e, base) {
+        next.val += 1
+        Window(name, args, partitions, orders, {
+          ..frame,
+          kind: frame.kind + "\u{1}" + next.val.to_string(),
+        })
+      } else {
+        e
+      }
+    Unary(op, x) => Unary(op, go(x))
+    Cast(x, t) => Cast(go(x), t)
+    Collate(x, c) => Collate(go(x), c)
+    InSelect(x, s) => InSelect(go(x), s)
+    Binary(op, a, b) => Binary(op, go(a), go(b))
+    Call(name, args) => Call(name, args.map(go))
+    Between(a, b, c) => Between(go(a), go(b), go(c))
+    Case(b, arms, other) =>
+      Case(b.map(go), arms.map(arm => (go(arm.0), go(arm.1))), go(other))
+    _ => e
+  }
+}
+
+///|
 /// Whether an expression as JSON holds a subquery, which sqlite3ExprCompare
 /// treats as different from every other expression (EP_xIsSelect).
 fn json_has_subquery(j : Json) -> Bool {
@@ -635,8 +690,9 @@ fn json_has_subquery(j : Json) -> Bool {
 /// the subquery does the same with its own windows (sqlite3WindowRewrite).
 /// Each level is therefore a stable sort of the order the next level left,
 /// and the rows come out sorted by the first window. An unlinked copy of a
-/// first-level window is computed in the subquery and stored under
-/// `"$order:"` and its identity.
+/// first-level window, or of a window with a subquery, which the subquery
+/// never shares, is computed in the subquery and stored under `"$order:"` and
+/// its identity.
 fn compute_windows(
   instances : Array[(Expr, Bool)],
   contexts : Array[Evaluation],
@@ -672,7 +728,8 @@ fn compute_windows(
       continue
     }
     let identity = @json.to_json(e).stringify()
-    let storage = if main.any(m => m.1 == identity) {
+    let storage = if main.any(m => m.1 == identity) ||
+      (!linked && key.has_prefix("$subquery:")) {
       "$order:" + identity
     } else {
       identity

@@ -24,7 +24,7 @@ SELECT a, (SELECT x FROM u LIMIT a) FROM t;  -- no such column: a
 - 以前はseedを最初のarmだけとし、他の全armを行ごとに評価していた。複数armのseedは資源上限で失敗し、UNIONとUNION ALLの混在や同じarmでの2回の参照は誤った値を返していた。
 - ORDER BY付きの再帰CTE（優先度queue）は従来どおり明示拒否する。
 - 本体のWITHは、seed・再帰arm・LIMIT / OFFSETのいずれからも見え、同名の表より優先する。再帰armのFROMで自身の名前が指すのは作業行で、本体のWITHが同じ名前を定義しても変わらない（seedからはそのWITHが見える。本家と同じ）。以前は再帰armとLIMIT / OFFSETから見えず、同名の表を読んで誤った値を返すか`no such table`になっていた。
-- LIMIT、次にOFFSETをseedより先に計算する。LIMIT 0ならOFFSET・seed・本体のWITHを評価しない。本体のWITHは、LIMIT / OFFSET・seedのうち最初に読むものの前に一度だけ評価する。
+- LIMIT、次にOFFSETをseedより先に計算する。LIMIT 0ならOFFSET・seed・本体のWITHを評価しない。本体のWITHのCTEは、LIMIT、次にOFFSETが読むものとそれが読むものだけをその前に評価し（LIMIT 0でseedだけが読むCTEのエラーは出ない）、残りをseedの前に評価する。どれも一度だけ評価する。
 
 ## LIMIT / OFFSET
 

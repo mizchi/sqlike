@@ -192,7 +192,6 @@ fn prepare_update_from(
   let hash = if OPT_UPDATE_FROM_LOOKUP && lookup is None {
     update_from_hash(
       source.predicate,
-      source.predicate,
       evaluation(store, params, target_layout),
       source_layout,
       joined,
@@ -624,18 +623,27 @@ fn update_from_candidates(
 /// can raise, because pairs outside the bucket are no longer evaluated.
 fn update_from_hash(
   predicate : Expr,
-  conjunct : Expr,
   target : Evaluation,
   source_layout : Environment,
   joined : Evaluation,
 ) -> UpdateFromHash? raise SqlError {
   guard update_from_pure(predicate) else { return None }
+  update_from_hash_conjunct(predicate, target, source_layout, joined)
+}
+
+///|
+/// The first conjunct of a pure WHERE that `update_from_hash` can hash.
+fn update_from_hash_conjunct(
+  conjunct : Expr,
+  target : Evaluation,
+  source_layout : Environment,
+  joined : Evaluation,
+) -> UpdateFromHash? raise SqlError {
   if conjunct is Binary("and", a, b) {
-    if update_from_hash(predicate, a, target, source_layout, joined)
-      is Some(hash) {
+    if update_from_hash_conjunct(a, target, source_layout, joined) is Some(hash) {
       return Some(hash)
     }
-    return update_from_hash(predicate, b, target, source_layout, joined)
+    return update_from_hash_conjunct(b, target, source_layout, joined)
   }
   guard conjunct is Binary(op, left, right) && (op == "=" || op == "==") else {
     return None

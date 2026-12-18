@@ -121,41 +121,51 @@ fn execute_recursive_cte(
   let arms = all_arms[start:].to_array()
   let template = prepare_cte(owner, name, query, ctx).template
   // The body's own WITH is seen by the seed, the recursive arms, LIMIT and
-  // OFFSET, as in a compound SELECT. It is bound once, when the first of them
-  // reads it, so that LIMIT 0 still stops before the seed. The recursive arms
-  // read the working row under the CTE's own name even where that WITH binds
-  // the same name, as in SQLite.
+  // OFFSET, as in a compound SELECT. LIMIT first, then OFFSET, binds only the
+  // CTEs it reads, each after the ones that CTE reads, so that LIMIT 0 stops
+  // before the others and the seed; the rest are bound before the seed, all
+  // in declaration order. The recursive arms read the working row under the
+  // CTE's own name even where that WITH binds the same name, as in SQLite.
   let ctes : Map[String, Relation] = Map(ctx.ctes.to_array())
   let body = { ..ctx, ctes, }
-  let bound = Ref(query.ctes.is_empty())
-  fn bind(e : Expr?) -> Unit raise SqlError {
-    if bound.val {
-      return
-    }
-    if e is Some(x) {
-      let names : Map[String, Bool] = Map([])
-      expression_source_names(x, names, shadow=true)
-      if !query.ctes.any(c => names.contains(identifier(c.0))) {
-        return
+  let bound = Array::make(query.ctes.length(), false)
+  fn bind_reads(names : Map[String, Bool]) -> Unit raise SqlError {
+    for i, c in query.ctes {
+      if bound[i] || !names.contains(identifier(c.0)) {
+        continue
       }
-    }
-    bound.val = true
-    for (n, selection) in query.ctes {
-      ctes[identifier(n)] = statement_cte(query, n, selection, body)
+      bound[i] = true
+      let reads : Map[String, Bool] = Map([])
+      selection_source_names(c.1, reads, shadow=true)
+      bind_reads(reads)
+      ctes[identifier(c.0)] = statement_cte(query, c.0, c.1, body)
     }
   }
 
+  fn bind(e : Expr) -> Unit raise SqlError {
+    if query.ctes.is_empty() {
+      return
+    }
+    let names : Map[String, Bool] = Map([])
+    expression_source_names(e, names, shadow=true)
+    bind_reads(names)
+  }
+
   // SQLite computes LIMIT, then OFFSET, before the seed; LIMIT 0 stops there.
-  bind(Some(query.limit))
+  bind(query.limit)
   let limit = apply_affinity(evaluate(query.limit, body), "integer")
   guard limit is Integer(count) else { fail("datatype mismatch: LIMIT/OFFSET") }
   if count == 0L {
     return { template, rows: [], }
   }
-  bind(Some(query.offset))
+  bind(query.offset)
   let offset = apply_affinity(evaluate(query.offset, body), "integer")
   guard offset is Integer(skip) else { fail("datatype mismatch: LIMIT/OFFSET") }
-  bind(None)
+  let every : Map[String, Bool] = Map([])
+  for c in query.ctes {
+    every[identifier(c.0)] = true
+  }
+  bind_reads(every)
   let core = {
     ..query,
     ctes: [],
