@@ -101,7 +101,7 @@ just ltx-moon /absolute/path/to/litestream
 - 512〜65,536 bytes のページ、table / index の leaf と interior を読む。WITHOUT ROWID は interior のレコードも含め、主キーを先頭にした物理列順を宣言順に戻す。
 - 1〜9 bytes の varint、signed rowid、各整数幅、REAL、TEXT / BLOB、overflow chain を読む。REAL affinity の整数格納や ALTER ADD 後の省略列も戻す。
 - UTF-8 / UTF-16LE / UTF-16BE を復号する。BINARY は DB の文字コードのバイト順、NOCASE / RTRIM は UTF-8 の collator を使い分ける。
-- freelist と auto-vacuum の pointer map を検査する。セル・freeblock の範囲と重なり、fragment 数、循環・共有ページ、レコード長、B-tree の高さと順序、index とテーブルの内容、未参照ページを確認する。
+- freelist と auto-vacuum の pointer map を検査する。セル・freeblock の範囲と重なり、fragment 数（SQLite の `checkTreePage` と同じくページ全体の合計をヘッダと照合する。解放セルの再利用で隣接した fragment は合計 4 bytes 以上になり得る）、循環・共有ページ、レコード長、B-tree の高さと順序、index とテーブルの内容、未参照ページを確認する。
 - sqlite_schema を元に列・制約・index / view を再構成し、AUTOINCREMENT の sqlite_sequence も読む。全候補を検証してから接続を置き換える。
 
 対応SQLの範囲を超えるschemaや、壊れた文字列・ページは明示的に拒否する。Infinityの物理画像往復は差分検査済みだが、同期Cellの非有限REALは別契約で拒否する。SQLiteの`quick_check`と検査項目が完全に同じという保証ではなく、SQLikeの同名PRAGMAは明示拒否する。任意のhot WAL / journal付きDBを復旧するreaderではなく、LTXを検証・適用して完成したcommitted image、または同等の完全なSQLiteファイルを入力とする。

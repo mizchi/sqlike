@@ -31,7 +31,7 @@ Archives are also available from [GitHub Releases](https://github.com/mizchi/sql
 
 In 0.2.0, the default entry is a baseline with CRUD, JOINs, indexes, FK and STRICT. Use `@mizchi/sqlike/full` for all implemented SQL features, including JSON, CTEs, triggers and window functions. [`@mizchi/sqlike/aot`](docs/native-aot.md) runs prepared named statements without the SQL parser on JS / Wasm GC; `/aot/native` offers a JS-only values fast path. [Build targets](docs/build-targets.md) cover MoonBit source output, custom builds and dependency checks. Choose one prebuilt engine per app to avoid duplicated runtimes.
 
-The baseline also supports integer/string `format` and `printf` conversions and unambiguous single-MIN/MAX representatives. Ambiguous aggregate outputs, empty format strings with different SQLite-version behavior, and unsupported conversions are rejected.
+The baseline also supports integer, string and floating-point `format` and `printf` conversions, `unistr`, `unistr_quote`, `unhex`, the `likely`/`unlikely`/`likelihood` hints and unambiguous single-MIN/MAX representatives. Ambiguous aggregate outputs, empty format strings with different SQLite-version behavior, and unsupported conversions are rejected.
 
 ### Upgrade from 0.1.2
 

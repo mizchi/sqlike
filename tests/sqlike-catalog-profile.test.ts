@@ -70,6 +70,8 @@ test("catalog-selected AOT and binary runtimes remove unused scalar and write im
         "sql__round",
         "math__rounding__value",
         "format__value",
+        "unistr__value",
+        "unhex__value",
         "database__prepare",
         "database__prepared__exec",
         "prepare__sql__metadata",
@@ -280,7 +282,7 @@ test("all core function families, trigger writes and transactions retain native 
       },
       {
         name: "scalar",
-        sql: "SELECT octet_length('😀'),quote('a'),unicode('é'),sign(-5),round(1.25,1),ceil(1.25),floor(-1.25),trunc(1.25),nullif(1,1),coalesce(NULL,2),ifnull(NULL,3),iif(1,4,5),if(0,4,5),changes(),last_insert_rowid(),typeof(1),hex('a'),length('😀'),lower('A'),upper('a'),abs(-5),1 IN(1,2),min(1,2),max(1,2),format('%d',42),printf('%s','x')",
+        sql: "SELECT octet_length('😀'),quote('a'),unicode('é'),sign(-5),round(1.25,1),ceil(1.25),floor(-1.25),trunc(1.25),nullif(1,1),coalesce(NULL,2),ifnull(NULL,3),iif(1,4,5),if(0,4,5),changes(),last_insert_rowid(),typeof(1),hex('a'),length('😀'),lower('A'),upper('a'),abs(-5),1 IN(1,2),min(1,2),max(1,2),format('%d',42),printf('%s','x'),unistr('\\u0041'),unistr_quote('a'),hex(unhex('4142')),likely(1),unlikely(2),likelihood(3,0.5)",
       },
       {
         name: "aggregate",
@@ -457,6 +459,9 @@ test("each core function family is independently selectable from catalog IR", as
     round: "SELECT round(1.25,1)",
     mathRounding: "SELECT ceil(1.25),ceiling(-1.25),floor(-1.25),trunc(1.25)",
     format: "SELECT format('%d',42),printf('%Q','a')",
+    unistr: "SELECT unistr('\\u00e9'),unistr_quote(unistr('a\\000a'))",
+    unhex: "SELECT unhex('41 42',' ')",
+    likelihood: "SELECT likely(1),unlikely(2),likelihood(3,0.25)",
     nullif: "SELECT nullif(1,1)",
     coalesce: "SELECT coalesce(NULL,1)",
     conditional: "SELECT iif(1,2,3)",

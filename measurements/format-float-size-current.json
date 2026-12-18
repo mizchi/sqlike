@@ -1,0 +1,85 @@
+{
+  "format": "sqlike-format-float-size@1",
+  "measuredAt": "2026-12-17T20:14:50.000Z",
+  "node": "v24.22.2",
+  "scope": "buildSqlikeRuntime default output (runtime.js / runtime.wasm) for a one-query catalog; Brotli quality 11",
+  "catalogs": {
+    "none": "SELECT length(?1)",
+    "integer": "SELECT format('%04d:%Q',?1,'a')",
+    "float": "SELECT format('%.3f|%g',?1,?1)"
+  },
+  "before": {
+    "commit": "2f47c91",
+    "note": "integer/string format only; float conversions rejected",
+    "runtimes": {
+      "aot/none": {
+        "jsBytes": 322815,
+        "jsBrotli": 63899,
+        "wasmBytes": 292834,
+        "wasmBrotli": 94230
+      },
+      "aot/integer": {
+        "jsBytes": 331863,
+        "jsBrotli": 65845,
+        "wasmBytes": 299301,
+        "wasmBrotli": 96355
+      },
+      "defined/none": {
+        "jsBytes": 316291,
+        "jsBrotli": 63485,
+        "wasmBytes": 283745,
+        "wasmBrotli": 92638
+      },
+      "defined/integer": {
+        "jsBytes": 325143,
+        "jsBrotli": 65194,
+        "wasmBytes": 289989,
+        "wasmBrotli": 94349
+      }
+    }
+  },
+  "after": {
+    "runtimes": {
+      "aot/none": {
+        "jsBytes": 322815,
+        "jsBrotli": 63899,
+        "wasmBytes": 292834,
+        "wasmBrotli": 94230
+      },
+      "aot/integer": {
+        "jsBytes": 343574,
+        "jsBrotli": 68268,
+        "wasmBytes": 305506,
+        "wasmBrotli": 98727
+      },
+      "aot/float": {
+        "jsBytes": 343574,
+        "jsBrotli": 68268,
+        "wasmBytes": 305506,
+        "wasmBrotli": 98727
+      },
+      "defined/none": {
+        "jsBytes": 316291,
+        "jsBrotli": 63485,
+        "wasmBytes": 283745,
+        "wasmBrotli": 92638
+      },
+      "defined/integer": {
+        "jsBytes": 336953,
+        "jsBrotli": 67733,
+        "wasmBytes": 296475,
+        "wasmBrotli": 96980
+      },
+      "defined/float": {
+        "jsBytes": 336953,
+        "jsBrotli": 67733,
+        "wasmBytes": 296475,
+        "wasmBrotli": 96980
+      }
+    }
+  },
+  "notes": [
+    "Without format the runtime is byte-identical to the baseline.",
+    "The float decoder is part of the format function group, so integer-only and float templates build the same runtime: the format string can be dynamic."
+  ]
+}

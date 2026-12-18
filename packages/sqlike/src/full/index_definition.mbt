@@ -60,8 +60,23 @@ priv struct IndexKey {
 
 ///|
 priv struct UniqueIndex {
+  /// The index object's name, or a NUL-prefixed key for a table constraint.
+  name : String
   parts : Array[IndexKey]
   predicate : Expr?
+}
+
+///|
+/// SQLite names the key columns, or the index when a key part is an expression.
+fn unique_failure(table : Table, index : UniqueIndex) -> String {
+  let detail = if index.parts.any(p => p.column < 0) {
+    "index '" + index.name.replace_all(old="'", new="''") + "'"
+  } else {
+    index.parts
+    .map(p => table.name + "." + table.columns[p.column].name)
+    .join(", ")
+  }
+  "UNIQUE constraint failed: " + detail
 }
 
 ///|
@@ -93,7 +108,8 @@ fn deterministic_index_expression(table : Table, e : Expr) -> Bool {
         "abs", "typeof", "hex", "length", "lower", "upper", "ifnull", "coalesce",
         "json_extract", "substr", "substring", "instr", "replace", "trim", "ltrim",
         "rtrim", "concat", "concat_ws", "octet_length", "nullif", "iif", "if", "unicode",
-        "char", "unhex", "sign", "round", "quote", "zeroblob", "in",
+        "char", "unhex", "sign", "round", "quote", "zeroblob", "in", "unistr", "unistr_quote",
+        "likely", "unlikely", "likelihood",
       ].contains(name) &&
       args.all(e => deterministic_index_expression(table, e))
     _ => false
@@ -216,7 +232,11 @@ fn object_index(
   object : SchemaObject,
   table : Table,
 ) -> UniqueIndex raise SqlError {
-  { parts: index_keys(table, object), predicate: object.index_predicate, }
+  {
+    name: object.name,
+    parts: index_keys(table, object),
+    predicate: object.index_predicate,
+  }
 }
 
 ///|
@@ -255,6 +275,46 @@ fn find_index_conflict(
         excluded != Some(row.id)
       })
     }
+  }
+  if index.parts.all(p => p.column >= 0) {
+    let fields = index.parts.map(p => {
+      column: p.column,
+      collation: p.collation,
+      descending: p.descending,
+    })
+    if unique_index_rows(store, table, index, fields) is Some(rows) {
+      // Equal keys are adjacent in the index order; skip only the excluded row.
+      let end = index_prefix_bound(store, rows, fields, key, true)
+      for i in index_prefix_bound(store, rows, fields, key, false)..<end {
+        if excluded != Some(rows[i].id) {
+          return Some(rows[i])
+        }
+      }
+      return None
+    }
+    // A first lookup scans without building per-row key arrays.
+    for row in table.rows {
+      if excluded == Some(row.id) {
+        continue
+      }
+      let mut equal = true
+      for i, part in index.parts {
+        if compare_stored(
+            store,
+            key[i],
+            row.values[part.column],
+            part.collation,
+          ) !=
+          0 {
+          equal = false
+          break
+        }
+      }
+      if equal && cached_index_member(store, table, index.predicate, row) {
+        return Some(row)
+      }
+    }
+    return None
   }
   for row in table.rows {
     if excluded == Some(row.id) {

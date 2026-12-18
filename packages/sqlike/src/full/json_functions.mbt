@@ -750,7 +750,10 @@ fn json_subtype(expr : Expr, ctx : Evaluation) -> Bool raise SqlError {
       }
       false
     }
-    Call("nullif", args) => json_subtype(args[0], ctx)
+    Call("nullif", args)
+    | Call("likely", args)
+    | Call("unlikely", args)
+    | Call("likelihood", args) => json_subtype(args[0], ctx)
     Call("iif", args) | Call("if", args) => {
       let mut index = 0
       while index + 1 < args.length() {

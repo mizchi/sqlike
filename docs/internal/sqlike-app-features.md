@@ -20,7 +20,7 @@
 | 移行 | テーブル名変更・列名変更・列削除。FK・index・view・triggerの参照と保存DDLを更新し、参照が残る列の削除は拒否 |
 | 集約 | group_concat / string_agg、COUNT / SUM等とgroup_concatのDISTINCT引数 |
 | window | PARTITION BY、lag / lead、row_number / rank / dense_rank / percent_rank / cume_dist / ntile、first_value / last_value / nth_value、集約の累積・移動frame |
-| 再帰CTE | WITH RECURSIVE、CTE列名、VALUES seed、行queue、UNION重複排除、LIMIT / OFFSET |
+| 再帰CTE | WITH RECURSIVE（形で判断し、キーワードは省略可）、CTE列名、VALUES seed、複数armのseed、行queue、UNION重複排除、LIMIT / OFFSET。CTEの前方参照と未使用CTEの扱いは[名前解決](cte-resolution.md) |
 
 新しいSELECT・DMLは動的JS / Wasm GC、AOT JS / Wasm GCから同じMoonBit実行器を使う。AOTではparserを配信しない。新しいoptional AST metadataを使わない既存programのJSON表現を維持する。DDLの移行は動的SQLまたはビルド時のschema更新で行い、AOTの固定schemaをその場で別schemaに読み替えない。
 
@@ -46,7 +46,7 @@ JSONはRFC JSONを基本に、入れ子・配列index・`[#-N]`・`[#]`、SQL NU
 
 日時の計算はホストのDateやローカルtimezoneに依存しないGregorian / UTC計算。現在時刻はhostが文ごとに注入する。TSのMoonDatabase / AotDatabaseは自動で設定し、MoonBit Connectionの利用側は`set_clock(milliseconds)`を呼ぶ。直接JS / Wasm APIでは`database_set_clock(db, millisecondsString)` / `aot_set_clock(db, millisecondsString)`を使う。時刻は保存画像に含めず、挿入した値は通常のデータとして保存する。同期する更新には確定した時刻をbindする方針を維持する。localtime / utcによるホストtimezone変換、timediffと全modifier組合せの互換性は未対応。
 
-windowはROWS / RANGE / GROUPSを扱い、offsetは非負整数の対応範囲に限定する。0.1.1では`aggregateFilter`を選ぶと集約FILTERも利用できる。named WINDOW、EXCLUDEなど全構文の互換性は未達。再帰CTEの優先queueを指定する内部ORDER BYも未対応で、黙って異なる探索順にはしない。再帰の結果・queueは100,000行上限。
+windowはROWS / RANGE / GROUPSを扱い、offsetは非負整数の対応範囲に限定する。0.1.1では`aggregateFilter`を選ぶと集約FILTERも利用できる。[named WINDOWとEXCLUDE](named-window.md)も扱う。全構文の互換性は未達。再帰CTEの優先queueを指定する内部ORDER BYも未対応で、黙って異なる探索順にはしない。再帰の結果・queueは100,000行上限。
 
 ## 任意の全文検索
 

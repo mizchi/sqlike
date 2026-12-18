@@ -150,7 +150,7 @@ SQLite側も約6〜11%変動しており、絶対時間の増分を機能追加�
 - [x] `mathRounding`を独立したcore関数群としてcatalogから自動収集し、不使用のAOT / definedから実装を除去する。未実行CASE・空tableでも必要な群を除外したcatalogをロード時に拒否する。
 - [x] 通常SQL / AOT / binaryのJS・Wasm計6経路でbind型切替を比較し、誤arityは空結果・書込の前に拒否する。
 
-小さい3演算・4関数名の追加であり、数学関数群全体の実装ではない。[format / printfの整数・文字列変換](format-functions.md)を独立した関数群で追加した。浮動小数点の書式、random / randomblob、三角・対数等の残りはS03として維持する。大きな書式処理や乱数源をこのcore群へ含めない。[回帰テスト](../../tests/sqlike-math-rounding.test.ts)、[catalog別の除去検査](../../tests/sqlike-catalog-profile.test.ts)。仕様は[SQLite math functions](https://www.sqlite.org/lang_mathfunc.html)と[ceilingFunc](https://github.com/sqlite/sqlite/blob/master/src/func.c)を参照する。
+小さい3演算・4関数名の追加であり、数学関数群全体の実装ではない。[format / printf](format-functions.md)を独立した関数群で追加し、浮動小数点の書式も本家の変換を移植して揃えた。[`unistr / unistr_quote`・`unhex`・`likely / unlikely / likelihood`](text-escape-functions.md)も関数群ごとに追加した。random / randomblob、三角・対数等の残りはS03として維持する。大きな書式処理や乱数源をこのcore群へ含めない。[回帰テスト](../../tests/sqlike-math-rounding.test.ts)、[catalog別の除去検査](../../tests/sqlike-catalog-profile.test.ts)。仕様は[SQLite math functions](https://www.sqlite.org/lang_mathfunc.html)と[ceilingFunc](https://github.com/sqlite/sqlite/blob/master/src/func.c)を参照する。
 
 ### アプリで使う機能を優先する順序
 
@@ -164,7 +164,7 @@ SQLite側も約6〜11%変動しており、絶対時間の増分を機能追加�
 - [x] **6. 式DEFAULT / CREATE TABLE AS SELECTの初期範囲** — 行ごとの不足列評価、CTASのmetadataと初期行、JSON / binary AOT、IndexedDB再開、SQLite画像 / LTXを比較。[対応・拒否範囲と測定](schema-expressions.md)。CTAS compound affinity等の後続はS06へ残す
 - [ ] **7. format / printf・日時等の追加関数** — consumerで必要な関数群から追加。書式処理・乱数・timezone・数学関数を一括でcoreへ入れない
 
-named WINDOW / EXCLUDE、triggerの残り、ATTACH / TEMP、管理コマンド、仮想tableは下記の不足として維持する。生成列等も、対応前にfeature tokenだけを公開しない。行値のsubquery operand・UPDATE SET・IN右辺のcompound等は未対応として残す。
+triggerの残り、ATTACH / TEMP、管理コマンド、仮想tableは下記の不足として維持する。生成列等も、対応前にfeature tokenだけを公開しない。行値のsubquery operand・IN右辺のcompound等は未対応として残す。UPDATE SETの行値代入は[先頭WITHのUPDATE](update-with.md)と合わせて追加した。
 
 ### 集約内ORDER BY（未リリース）
 
@@ -173,7 +173,7 @@ named WINDOW / EXCLUDE、triggerの残り、ATTACH / TEMP、管理コマンド�
 - [x] `aggregateOrderBy`をcatalogから収集。requiredFeatures bit 512を記録し、無効ビルド・旧binary readerは初期化前に拒否。未実行CASE・空表・viewでも検査する
 - [x] SQL / JSON AOT / binary定義のJS・Wasmで差分検証し、無効ビルドからsorterを除去する。AOTへSQL parserを含めない
 
-window関数への引数内ORDER BY、`count(* ORDER BY …)`、scalar関数のORDER BYは本家と同様に拒否する。単一引数・単一ソートキーでUSING / NATURALの統合列と別の修飾を混在させ、内部の式同一性を確定できない場合も準備時に明示拒否する。集約bare columnは後続で[単一MIN / MAXの一意な代表行](aggregate-representative.md)を追加した。named WINDOW、EXCLUDEと曖昧な代表行は含めない。
+window関数への引数内ORDER BY、`count(* ORDER BY …)`、scalar関数のORDER BYは本家と同様に拒否する。単一引数・単一ソートキーでUSING / NATURALの統合列と別の修飾を混在させ、内部の式同一性を確定できない場合も準備時に明示拒否する。集約bare columnは後続で[単一MIN / MAXの一意な代表行](aggregate-representative.md)を追加した。曖昧な代表行は含めない。named WINDOWとEXCLUDEは[別に追加](named-window.md)した。
 
 ### 残る導入単位
 
@@ -182,9 +182,9 @@ window関数への引数内ORDER BY、`count(* ORDER BY …)`、scalar関数のO
 | 段階 | 機能 | 導入先と条件 |
 | --- | --- | --- |
 | [x] S02 基本式 | GLOB、char、16進・桁区切り数値literal | 上記の範囲でcore / compilerへ導入。サロゲート値は明示拒否し、数値parserを事前定義runtimeへ含めない |
-| [ ] S03 scalar拡張 | format / printfの残り、random / randomblob、残る数学関数 | 書式処理・乱数源・数学関数群を別の任意実装にする。丸め・型・overflow、乱数源の注入と同期時の扱いを固定する |
-| [ ] S04 問い合わせの残り | WITH UPDATE・trigger本体のUPDATE FROM、row valueのsubquery / SET等の残り、CTE MATERIALIZED指定 | 行値の通常比較・BETWEEN・CASE・INは上記で追加。必要なIRだけcompilerから記録。名前解決、複数一致、順序、実体化と非決定関数の評価回数を検証する |
-| [ ] S05 集約・windowの残り | named WINDOW、EXCLUDE、代表行規則の残り | 引数内ORDER BYは上記で追加。window拡張は既存windowFunctions内。集約拡張は容量に応じて分離し、既存の小さい集約を維持する。tie・NULL・frame・代表行の規則を本家と比較する |
+| [ ] S03 scalar拡張 | format / printfの`%j / %J`（3.54.1のみ）、random / randomblob、残る数学関数 | 書式処理・乱数源・数学関数群を別の任意実装にする。丸め・型・overflow、乱数源の注入と同期時の扱いを固定する |
+| [ ] S04 問い合わせの残り | trigger本体のUPDATE FROM、row valueのsubquery operand等の残り、CTE MATERIALIZED指定 | 行値の通常比較・BETWEEN・CASE・INは上記で追加。[先頭WITHのUPDATEと行値SET](update-with.md)も追加し、[文で一度だけ計算するCTE](cte-materialization.md)は計算時点を揃えられる形だけ受理する。必要なIRだけcompilerから記録。名前解決、複数一致、順序、実体化と非決定関数の評価回数を検証する |
+| [ ] S05 集約・windowの残り | 代表行規則の残り | 引数内ORDER BYは上記で追加。[named WINDOWとEXCLUDE](named-window.md)は既存windowFunctions内に追加。window拡張は既存windowFunctions内。集約拡張は容量に応じて分離し、既存の小さい集約を維持する。tie・NULL・frame・代表行の規則を本家と比較する |
 | [ ] S06 schema | VIRTUALのREAL affinity / ALTER・STORED生成列、引用付きDEFAULT式、CTAS compound affinity等の後続、TEMP、ATTACH / DETACH | schema compilerとruntime評価を分離。生成列は保存形式・再開時の再計算・table_xinfo・制約を含めて設計する。複数DB名前空間は独立した拡張にする |
 | [ ] S07 trigger・競合 | BEFOREの書込、INSTEAD OF、RAISE(FAIL / ROLLBACK)、INSERT OR FAIL / ROLLBACK | 既存triggersに必要な追加能力を明示する。部分成功・文rollback・transaction rollbackを区別し、host transactionと同期journalの契約も検証する |
 | [ ] S08 JSON・日時の残り | JSON集約window・NULL label、json_each/treeの複合root等の残り、JSON5 / JSONB、timediff・timezone modifier | 通常JSONの小さい追加とtable-valued / JSONB / timezone実装を別に扱う。sqlJsonやdateTimeを選ぶだけで全拡張が入らない構成を目指す |

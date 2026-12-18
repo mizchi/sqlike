@@ -167,7 +167,7 @@ fn flush_row(
     fail("duplicate flush rowid")
   }
   check_row(store, table, row.values, [])
-  guard conflict_row(store, table, row.values, except, None) is None else {
+  guard conflict_row(store, table, row.values, except) is None else {
     fail("flush UNIQUE constraint failed")
   }
 }

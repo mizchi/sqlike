@@ -1,0 +1,87 @@
+{
+  "format": "sqlike-text-escape-functions-size@1",
+  "measuredAt": "2026-12-17T20:39:17.000Z",
+  "node": "v22.23.5",
+  "scope": "buildSqlikeRuntime default output (runtime.js / runtime.wasm) for a one-query catalog; Brotli quality 11",
+  "catalogs": {
+    "none": "SELECT length(?1)",
+    "unistr": "SELECT unistr(?1),unistr_quote(?1)",
+    "unhex": "SELECT unhex(?1,' ')",
+    "likelihood": "SELECT likely(?1),unlikely(?1),likelihood(?1,0.5)"
+  },
+  "before": {
+    "commit": "92bb4f6",
+    "note": "unistr, unistr_quote, unhex, likely, unlikely and likelihood rejected as unknown functions",
+    "runtimes": {
+      "aot/none": {
+        "jsBytes": 322815,
+        "jsBrotli": 63899,
+        "wasmBytes": 292834,
+        "wasmBrotli": 94230
+      },
+      "defined/none": {
+        "jsBytes": 316291,
+        "jsBrotli": 63485,
+        "wasmBytes": 283745,
+        "wasmBrotli": 92638
+      }
+    }
+  },
+  "after": {
+    "runtimes": {
+      "aot/none": {
+        "jsBytes": 323513,
+        "jsBrotli": 63912,
+        "wasmBytes": 293358,
+        "wasmBrotli": 94190
+      },
+      "aot/unistr": {
+        "jsBytes": 328653,
+        "jsBrotli": 64862,
+        "wasmBytes": 297164,
+        "wasmBrotli": 95644
+      },
+      "aot/unhex": {
+        "jsBytes": 325715,
+        "jsBrotli": 64197,
+        "wasmBytes": 294754,
+        "wasmBrotli": 94627
+      },
+      "aot/likelihood": {
+        "jsBytes": 323571,
+        "jsBrotli": 63959,
+        "wasmBytes": 293437,
+        "wasmBrotli": 94192
+      },
+      "defined/none": {
+        "jsBytes": 316989,
+        "jsBrotli": 63580,
+        "wasmBytes": 284269,
+        "wasmBrotli": 92723
+      },
+      "defined/unistr": {
+        "jsBytes": 321999,
+        "jsBrotli": 64553,
+        "wasmBytes": 288029,
+        "wasmBrotli": 93684
+      },
+      "defined/unhex": {
+        "jsBytes": 319191,
+        "jsBrotli": 63833,
+        "wasmBytes": 285680,
+        "wasmBrotli": 92551
+      },
+      "defined/likelihood": {
+        "jsBytes": 317047,
+        "jsBrotli": 63694,
+        "wasmBytes": 284348,
+        "wasmBrotli": 92606
+      }
+    }
+  },
+  "notes": [
+    "A runtime that uses none of the new groups grows by 698 JS / 524 Wasm bytes uncompressed (Brotli -40 to +95 bytes): the names are added to the arity table, the scalar dispatch with its capability-disabled rejection, and the deterministic-function lists, as for every other function group.",
+    "unistr__value and unhex__value are removed when unused; the likelihood literal check in prepare is dropped with its group.",
+    "The likelihood runtime is 58 JS / 79 Wasm bytes larger than the none runtime uncompressed in both modes (Brotli -117 to +114 bytes): its query calls likely, unlikely and likelihood instead of length()."
+  ]
+}

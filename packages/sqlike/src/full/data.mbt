@@ -71,7 +71,8 @@ fn execute_data_statement(
             plan
           }
         }
-        execute_update_from(store, plan, params, returning)
+        let (with_clause, _) = update_with_parts(predicate)
+        execute_update_from(store, plan, params, returning, with_clause)
       } else {
         execute_update(
           store, name, setters, predicate, returning, params, prepared_update,
@@ -122,6 +123,7 @@ fn execute_data_statement(
           returning.map(p => p.expression),
           table.name,
           budget,
+          before_writes=1,
         )
       }
       let row_context = (row : StoredRow) => {

@@ -19,6 +19,14 @@ priv struct Parser {
 }
 
 ///|
+/// The WITH clause of a SELECT or of an UPDATE, as written.
+priv struct ParsedWith {
+  ctes : Array[(String, Selection)]
+  recursive : Bool?
+  names : Array[(String, Array[String])]
+}
+
+///|
 fn sql_digit(c : Byte, hex : Bool) -> Int32 {
   if c >= b'0' && c <= b'9' {
     c.to_int() - 48
@@ -430,7 +438,7 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
     p.parameter = (index + 1).max(p.parameter)
     Parameter(index)
   } else if word == "(" {
-    let e = if p.peek() == "select" || p.peek() == "with" {
+    let e = if ["select", "with", "values"].contains(p.peek()) {
       ScalarSelect(p.selection())
     } else {
       let first = p.expression(1)
@@ -562,24 +570,24 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
         arguments[0] = Call("$filter", [arguments[0], predicate])
       }
       if p.take("over") {
-        p.expect("(")
-        let partitions : Array[Expr] = []
-        if p.take("partition") {
-          p.expect("by")
-          partitions.push(p.expression(1))
-          while p.take(",") {
-            partitions.push(p.expression(1))
+        let name = identifier(token.word)
+        if p.take("(") {
+          let spec = p.window_spec()
+          p.expect(")")
+          let frame = match spec.base {
+            Some(base) => window_reference(base, spec.frame, false)
+            None => spec.frame.unwrap_or(default_window_frame())
           }
-        }
-        let orders = if p.take("order") {
-          p.expect("by")
-          p.orderings()
+          Window(name, arguments, spec.partitions, spec.orders, frame)
         } else {
-          []
+          Window(
+            name,
+            arguments,
+            [],
+            [],
+            window_reference(p.window_name(), None, true),
+          )
         }
-        let frame = p.window_frame()
-        p.expect(")")
-        Window(identifier(token.word), arguments, partitions, orders, frame)
       } else {
         Call(identifier(token.word), arguments)
       }
@@ -634,7 +642,7 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
         Between(left, low, p.expression(prec + 1))
       } else if operator == "in" {
         p.expect("(")
-        if p.peek() == "select" || p.peek() == "with" {
+        if ["select", "with", "values"].contains(p.peek()) {
           let select = p.selection()
           p.expect(")")
           InSelect(left, select)
@@ -738,6 +746,10 @@ fn Parser::sources(
   let mut left = false
   let mut right = false
   let mut natural = false
+  // CROSS JOIN joins as JOIN does. It is kept as `right: Some(false)`, which
+  // every reader takes as not RIGHT, because SQLite runs a FROM subquery after
+  // it differently (`possibly_not_coroutine`).
+  let mut cross = false
   while true {
     let mut function_name : String? = None
     let arguments : Array[Expr] = []
@@ -780,7 +792,8 @@ fn Parser::sources(
           "where", "order", "group", "having", "limit", "join", "left", "inner",
           "cross", "using", "natural", "right", "full", "outer", "on", "returning",
           "union", "intersect", "except",
-        ].contains(p.peek())
+        ].contains(p.peek()) &&
+        !p.window_clause_ahead()
       ) {
       p.name()
     } else {
@@ -823,6 +836,8 @@ fn Parser::sources(
       left,
       right: if right {
         Some(true)
+      } else if cross {
+        Some(false)
       } else {
         None
       },
@@ -849,6 +864,7 @@ fn Parser::sources(
     })
     left = false
     right = false
+    cross = false
     natural = p.take("natural")
     if p.take(",") {
       guard !natural else { fail("NATURAL requires JOIN") }
@@ -870,7 +886,12 @@ fn Parser::sources(
       p.expect("join")
       continue
     }
-    if p.take("inner") || p.take("cross") {
+    if p.take("inner") {
+      p.expect("join")
+      continue
+    }
+    if p.take("cross") {
+      cross = true
       p.expect("join")
       continue
     }
@@ -881,34 +902,46 @@ fn Parser::sources(
 }
 
 ///|
+/// A WITH clause whose `with` keyword is already consumed. Its CTE bodies are
+/// parsed one level below the statement that owns them.
+fn Parser::with_clause(p : Parser) -> ParsedWith raise SqlError {
+  let ctes : Array[(String, Selection)] = []
+  let names : Array[(String, Array[String])] = []
+  let recursive = if p.take("recursive") { Some(true) } else { None }
+  while true {
+    let name = p.name()
+    if p.peek() == "(" {
+      names.push((name, p.names()))
+    }
+    p.expect("as")
+    p.expect("(")
+    let select = p.selection()
+    p.expect(")")
+    ctes.push((name, select))
+    if !p.take(",") {
+      break
+    }
+  }
+  { ctes, recursive, names, }
+}
+
+///|
 fn Parser::selection(
   p : Parser,
   arm~ : Bool = false,
+  with_clause~ : ParsedWith? = None,
 ) -> Selection raise SqlError {
   p.depth += 1
   guard p.depth <= 16 else { fail("SQL SELECT nesting limit") }
-  let ctes : Array[(String, Selection)] = []
-  let mut recursive : Bool? = None
-  let names : Array[(String, Array[String])] = []
-  if !arm && p.take("with") {
-    if p.take("recursive") {
-      recursive = Some(true)
+  let (ctes, recursive, names) = match with_clause {
+    Some(w) => (w.ctes, w.recursive, w.names)
+    None if !arm && p.take("with") => {
+      let w = p.with_clause()
+      (w.ctes, w.recursive, w.names)
     }
-    while true {
-      let name = p.name()
-      if p.peek() == "(" {
-        names.push((name, p.names()))
-      }
-      p.expect("as")
-      p.expect("(")
-      let select = p.selection()
-      p.expect(")")
-      ctes.push((name, select))
-      if !p.take(",") {
-        break
-      }
-    }
+    None => ([], None, [])
   }
+  let with_count = ctes.length()
   let is_values = p.take("values")
   if !is_values {
     p.expect("select")
@@ -943,6 +976,23 @@ fn Parser::selection(
     }
   }
   let having = if p.take("having") { p.expression(1) } else { yes() }
+  let windows = if !is_values && p.window_clause_ahead() {
+    guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
+    p.position += 1
+    p.window_definitions()
+  } else {
+    []
+  }
+  // Window functions in WHERE, GROUP BY or HAVING keep their reference, and
+  // prepare rejects them as misused, as SQLite does.
+  let projections = if FEATURE_WINDOWS {
+    projections.map(projection => {
+      ..projection,
+      expression: resolve_window_names(projection.expression, windows),
+    })
+  } else {
+    projections
+  }
   let compound : Array[(String, Selection)] = []
   if is_values {
     while p.take(",") {
@@ -995,7 +1045,15 @@ fn Parser::selection(
   }
   let orders = if !arm && p.take("order") {
     p.expect("by")
-    p.orderings()
+    let orders = p.orderings()
+    if FEATURE_WINDOWS && compound.is_empty() {
+      orders.map(o => {
+        ..o,
+        expression: resolve_window_names(o.expression, windows),
+      })
+    } else {
+      orders
+    }
   } else {
     []
   }
@@ -1010,7 +1068,7 @@ fn Parser::selection(
     Literal(Integer(0L))
   }
   p.depth -= 1
-  {
+  let parsed : Selection = {
     ctes,
     projections,
     sources,
@@ -1033,20 +1091,137 @@ fn Parser::selection(
       Some(names)
     },
   }
+  if CAP_QUERY_CTE {
+    resolve_with_clause(parsed, with_count)
+  } else {
+    parsed
+  }
 }
 
 ///|
+/// `SET (a, b) = …` assigns a row value: a list of the same width, or one
+/// subquery whose first row supplies every column (NULL when it has no row).
+/// Every `$row-column` of one assignment holds the same subquery node.
 fn Parser::setters(p : Parser) -> Array[(String, Expr)] raise SqlError {
   let result : Array[(String, Expr)] = []
   while true {
-    let name = p.name()
-    p.expect("=")
-    result.push((name, p.expression(1)))
+    if p.take("(") {
+      let names = [p.name()]
+      while p.take(",") {
+        names.push(p.name())
+      }
+      p.expect(")")
+      p.expect("=")
+      let value = p.expression(1)
+      let width = names.length()
+      match value {
+        Call("$row", fields) => {
+          guard fields.length() == width else {
+            fail(row_assignment_mismatch(width, fields.length()))
+          }
+          for i, name in names {
+            result.push((name, fields[i]))
+          }
+        }
+        ScalarSelect(_) =>
+          for i, name in names {
+            result.push(
+              (
+                name,
+                Call("$row-column", [
+                  value,
+                  Literal(Integer(i.to_int64())),
+                  Literal(Integer(width.to_int64())),
+                ]),
+              ),
+            )
+          }
+        _ => {
+          guard width == 1 else { fail(row_assignment_mismatch(width, 1)) }
+          result.push((names[0], value))
+        }
+      }
+    } else {
+      let name = p.name()
+      p.expect("=")
+      result.push((name, p.expression(1)))
+    }
     if !p.take(",") {
       break
     }
   }
   result
+}
+
+///|
+/// UPDATE after its keyword. An alias or a FROM goes in a `$update-from`
+/// marker. A statement WITH is given to the subqueries and the FROM that name
+/// its CTEs, and kept in a `$update-with` marker for prepare-time checks.
+fn Parser::update_statement(
+  p : Parser,
+  nested : Bool,
+  with_clause : ParsedWith?,
+) -> ParsedStatement raise SqlError {
+  let name = p.name()
+  let target_alias = if p.take("as") { p.name() } else { name }
+  p.expect("set")
+  let setters = p.setters()
+  let has_from = p.take("from")
+  let extended = has_from || target_alias != name
+  if extended {
+    guard FEATURE_UPDATE_FROM else { fail("feature disabled: updateFrom") }
+    // An alias alone keeps the ordinary UPDATE plan, also in a trigger body.
+    guard !(nested && has_from) else {
+      fail("unsupported UPDATE FROM in trigger body")
+    }
+  }
+  let ctes : Array[(String, Selection)] = []
+  let sources = if has_from { p.sources(ctes, update_from=true) } else { [] }
+  let condition = if p.take("where") { p.expression(1) } else { yes() }
+  let returning = if p.take("returning") { p.projections() } else { [] }
+  let source = { ..empty_selection(), ctes, sources, predicate: condition, }
+  let (setters, source, returning) = match with_clause {
+    Some(w) => {
+      guard CAP_QUERY_CTE else {
+        fail("catalog capability disabled: query cte")
+      }
+      let scope = statement_ctes(w)
+      (
+        setters.map(pair => (pair.0, scope.expr(pair.1))),
+        scope.selection(source),
+        returning.map(p => { ..p, expression: scope.expr(p.expression), }),
+      )
+    }
+    None => (setters, source, returning)
+  }
+  let predicate = if extended {
+    Call("$update-from", [Literal(Text(target_alias)), ScalarSelect(source)])
+  } else {
+    source.predicate
+  }
+  let predicate = match with_clause {
+    Some(w) =>
+      Call("$update-with", [
+        ScalarSelect({
+          ..empty_selection(),
+          ctes: w.ctes,
+          recursive: w.recursive,
+          cte_names: if w.names.is_empty() {
+            None
+          } else {
+            Some(w.names)
+          },
+        }),
+        predicate,
+      ])
+    None => predicate
+  }
+  Update(name, setters, predicate, returning)
+}
+
+///|
+fn row_assignment_mismatch(columns : Int32, values : Int32) -> String {
+  columns.to_string() + " columns assigned " + values.to_string() + " values"
 }
 
 ///|
@@ -1228,9 +1403,20 @@ fn parse_statement(
   nested~ : Bool = false,
 ) -> ParsedStatement raise SqlError {
   let word = p.peek()
-  let stmt : ParsedStatement = if word == "select" ||
-    word == "with" ||
-    word == "values" {
+  let stmt : ParsedStatement = if word == "with" {
+    p.position += 1
+    // CTE bodies keep the depth they have inside a SELECT's own WITH.
+    p.depth += 1
+    let with_clause = p.with_clause()
+    p.depth -= 1
+    if p.take("update") {
+      // SQLite's trigger grammar has no WITH before a body statement.
+      guard !nested else { fail("unsupported WITH UPDATE in trigger body") }
+      p.update_statement(nested, Some(with_clause))
+    } else {
+      Select(p.selection(with_clause=Some(with_clause)))
+    }
+  } else if word == "select" || word == "values" {
     Select(p.selection())
   } else if ["begin", "commit", "end", "rollback", "savepoint", "release"].contains(
       word,
@@ -1660,43 +1846,7 @@ fn parse_statement(
       selection,
     })
   } else if p.take("update") {
-    let name = p.name()
-    let target_alias = if p.take("as") { p.name() } else { name }
-    p.expect("set")
-    let setters = p.setters()
-    let has_from = p.take("from")
-    let extended = has_from || target_alias != name
-    if extended {
-      guard FEATURE_UPDATE_FROM else { fail("feature disabled: updateFrom") }
-      guard !nested else { fail("unsupported UPDATE FROM in trigger body") }
-    }
-    let ctes : Array[(String, Selection)] = []
-    let sources = if has_from { p.sources(ctes, update_from=true) } else { [] }
-    let condition = if p.take("where") { p.expression(1) } else { yes() }
-    let predicate = if extended {
-      Call("$update-from", [
-        Literal(Text(target_alias)),
-        ScalarSelect({
-          ctes,
-          sources,
-          predicate: condition,
-          projections: [],
-          groups: [],
-          having: yes(),
-          orders: [],
-          limit: Literal(Integer(-1L)),
-          offset: Literal(Integer(0L)),
-          distinct: false,
-          compound: None,
-          recursive: None,
-          cte_names: None,
-        }),
-      ])
-    } else {
-      condition
-    }
-    let returning = if p.take("returning") { p.projections() } else { [] }
-    Update(name, setters, predicate, returning)
+    p.update_statement(nested, None)
   } else if p.take("delete") {
     p.expect("from")
     let name = p.name()

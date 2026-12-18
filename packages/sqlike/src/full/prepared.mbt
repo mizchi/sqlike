@@ -58,7 +58,10 @@ priv struct PreparedProjection {
 /// this contains no Store/Table, live row, bindings or connection state.
 priv struct PreparedUpdatePlan {
   table_slot : Int32
+  /// RETURNING reads the target under its table name.
   layout : Environment
+  /// WHERE and SET read it under its target_alias, when it has one.
+  alias_layout : Environment
   columns : Array[String]
   setters : Array[PreparedSetter]
   integer_primary : Int32
@@ -103,35 +106,82 @@ fn prepare_update(
       layout
     }
   }
+  let (with_clause, inner) = update_with_parts(predicate)
   if FEATURE_UPDATE_FROM && update_from_expression(predicate) {
-    return prepare_update_from(
-      store, table, layout, setters, predicate, returning, parameters,
+    let prepared = prepare_update_from(
+      store, table, layout, setters, inner, returning, parameters,
     )
+    if with_clause is Some(w) {
+      // SET and WHERE are computed before the first write.
+      validate_statement_once(
+        store,
+        table.name,
+        Array::make(parameters, Null),
+        layout,
+        [],
+        returning.map(p => p.expression),
+        before_writes=0,
+        statement_with=Some(w),
+      )
+    }
+    return prepared
   }
-  let context = evaluation(store, Array::make(parameters, Null), layout)
-  let resolved = validate_update(table, setters, predicate, returning, context).map(pair => {
-      let (column, expression) = pair
-      {
-        column,
-        affinity: column_affinity(table, table.columns[column]),
-        expression: bind_expression(expression, context),
-      }
-    },
+  let (target_alias, predicate) = update_target(predicate)
+  let alias_layout = if target_alias == "" {
+    layout
+  } else {
+    layout.map(b => { ..b, qualifier: target_alias, })
+  }
+  let params : Array[Value] = Array::make(parameters, Null)
+  let context = evaluation(store, params, alias_layout)
+  let returning_context = evaluation(store, params, layout)
+  let live = surviving_setters(
+    validate_update(
+      table,
+      setters,
+      predicate,
+      returning,
+      context,
+      returning_context=Some(returning_context),
+    ),
+    p => p.0,
   )
-  let in_lists = statement_in_lists(
-    [predicate] + setters.map(p => p.1) + returning.map(p => p.expression),
+  let resolved = live.map(pair => {
+    let (column, expression) = pair
+    {
+      column,
+      affinity: column_affinity(table, table.columns[column]),
+      expression: bind_expression(expression, context),
+    }
+  })
+  validate_statement_once(
+    store,
+    table.name,
+    params,
+    alias_layout,
+    [predicate] + live.map(p => p.1),
+    returning.map(p => p.expression),
+    before_writes=1,
+    returning_row=Some(layout),
+    statement_with=with_clause,
+  )
+  let in_lists = update_in_lists(
+    [predicate] + setters.map(p => p.1),
     context,
+    returning.map(p => p.expression),
+    returning_context,
   )
-  let returning = bind_projection(returning, context)
+  let returning = bind_projection(returning, returning_context)
   (
     {
       table_slot: prepared_table_slot(store, table),
       layout,
+      alias_layout,
       columns: setters.map(p => p.0),
       setters: resolved,
       integer_primary: integer_primary(table),
       predicate: bind_expression(predicate, context),
-      access: bind_access(table, predicate, layout),
+      access: bind_access(table, predicate, alias_layout),
       returning,
       from_plan: None,
       in_lists,
@@ -149,6 +199,7 @@ fn validate_update(
   predicate : Expr,
   returning : Array[Projection],
   context : Evaluation,
+  returning_context~ : Evaluation? = None,
 ) -> Array[(Int32, Expr)] raise SqlError {
   prepare_expression(predicate, context, false, false)
   let resolved = setters.map(pair => {
@@ -157,7 +208,7 @@ fn validate_update(
     prepare_expression(expression, context, false, false)
     (column, expression)
   })
-  prepare_returning(returning, context)
+  prepare_returning(returning, returning_context.unwrap_or(context))
   resolved
 }
 
@@ -357,6 +408,16 @@ fn prepared_names(
         false,
       )
       prepare_returning(insertion.returning, evaluation(store, params, row))
+      validate_statement_once(
+        store,
+        table.name,
+        params,
+        row + excluded,
+        evaluated_setter_expressions(table, insertion.updates) +
+        [insertion.predicate],
+        insertion.returning.map(p => p.expression),
+        before_writes=0,
+      )
       project_template(insertion.returning, evaluation(store, params, row)).map(b => {
           b.name
         },
@@ -374,14 +435,45 @@ fn prepared_names(
       } else {
         let table = get_table(store, name)
         prepare_foreign_table(store, table)
+        let (with_clause, _) = update_with_parts(predicate)
+        let (target_alias, predicate) = update_target(predicate)
         let layout = row_environment(
           table,
           { id: 0L, values: Array::make(table.columns.length(), Null), },
           table.name,
         )
-        let context = evaluation(store, params, layout)
-        ignore(validate_update(table, setters, predicate, returning, context))
-        project_template(returning, context).map(b => b.name)
+        let returning_context = evaluation(store, params, layout)
+        let context = if target_alias == "" {
+          returning_context
+        } else {
+          evaluation(
+            store,
+            params,
+            layout.map(b => { ..b, qualifier: target_alias, }),
+          )
+        }
+        ignore(
+          validate_update(
+            table,
+            setters,
+            predicate,
+            returning,
+            context,
+            returning_context=Some(returning_context),
+          ),
+        )
+        validate_statement_once(
+          store,
+          table.name,
+          params,
+          context.row,
+          [predicate] + evaluated_setter_expressions(table, setters),
+          returning.map(p => p.expression),
+          before_writes=1,
+          returning_row=Some(layout),
+          statement_with=with_clause,
+        )
+        project_template(returning, returning_context).map(b => b.name)
       }
     }
     PreparedDelete(name, predicate, returning) => {
@@ -401,6 +493,15 @@ fn prepared_names(
       )
       prepare_expression(predicate, context, false, false)
       prepare_returning(returning, context)
+      validate_statement_once(
+        store,
+        table.name,
+        params,
+        context.row,
+        [predicate],
+        returning.map(p => p.expression),
+        before_writes=1,
+      )
       project_template(returning, context).map(b => b.name)
     }
   }

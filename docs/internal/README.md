@@ -48,6 +48,9 @@
 | [in-list-performance.md](in-list-performance.md) | 行値metadata・IN索引・slot集約のpaired速度と容量 |
 | [in-select-performance.md](in-select-performance.md) | 非相関IN SELECT（一般RHS・DML）の再利用、保持予算と計測 |
 | [dml-subquery-visibility.md](dml-subquery-visibility.md) | INSERT / UPDATE / DELETEのsubquery可視性と評価順 |
+| [insert-select-streaming.md](insert-select-streaming.md) | INSERT SELECTの逐次挿入、`last_insert_rowid()`と失敗の順序、拒否条件 |
+| [unique-conflict.md](unique-conflict.md) | UNIQUEの衝突検査の順序・文言・ON CONFLICT、索引のコピーによる範囲検索と構築の時期 |
+| [window-order.md](window-order.md) | windowを使うSELECTの出力順・値の計算順、ORDER BYが結果列を指す項のコピーと残る差 |
 | [sqlike-app-features.md](sqlike-app-features.md) | 一般的なアプリ向けの追加機能 |
 | [sqlike-development.md](sqlike-development.md) | SQLike の互換性と速度 |
 | [sqlike-feature-profiles.md](sqlike-feature-profiles.md) | 機能を選択するランタイム |

@@ -510,3 +510,52 @@ fn row_in_rows(
     Integer(0L)
   }
 }
+
+///|
+/// One column of a row-value SET subquery: the column of its first row, or
+/// NULL when it has none. The columns of one assignment hold the same subquery
+/// node, so a subquery evaluated once per statement is shared by all of them.
+fn row_column_value(
+  args : Array[Expr],
+  ctx : Evaluation,
+) -> Value raise SqlError {
+  guard CAP_EXPRESSION_SUBQUERY else {
+    fail("catalog capability disabled: expression subquery")
+  }
+  guard args
+    is [
+      ScalarSelect(select) as subquery,
+      Literal(Integer(i)),
+      Literal(Integer(n)),
+    ] &&
+    i >= 0L &&
+    i < n else {
+    fail("row value misused")
+  }
+  let relation = subquery_relation(subquery, select, ctx, false)
+  guard !relation.rows.is_empty() else { return Null }
+  let column = i.to_int()
+  guard column < relation.rows[0].length() else { fail("row value misused") }
+  relation.rows[0][column].value
+}
+
+///|
+/// A row-value SET subquery must produce exactly as many columns as it assigns.
+fn prepare_row_column(
+  args : Array[Expr],
+  ctx : Evaluation,
+) -> Unit raise SqlError {
+  guard CAP_EXPRESSION_SUBQUERY else {
+    fail("catalog capability disabled: expression subquery")
+  }
+  guard args is [ScalarSelect(select), Literal(Integer(i)), Literal(Integer(n))] &&
+    i >= 0L &&
+    i < n &&
+    n <= 32767L else {
+    fail("row value misused")
+  }
+  let width = selection_template(select, ctx.nested()).length()
+  guard width.to_int64() == n else {
+    fail(row_assignment_mismatch(n.to_int(), width))
+  }
+}

@@ -160,6 +160,8 @@ priv struct Store {
   // Derived, bounded execution state; excluded from images and compiled artifacts.
   primary_indexes : Map[String, PrimaryIndex]
   indexes : Map[String, CachedIndex]
+  // Uniqueness probes answered by a scan, per index not yet built.
+  index_probes : Map[String, Int32]
   declaration_sources : Map[String, Array[String]]
   generated_plans : Map[String, GeneratedPlan]
   mut dirty : DirtyState
@@ -353,6 +355,7 @@ pub fn database_open() -> Database {
       foreign_keys: true,
       deferred: false,
       indexes: Map([]),
+      index_probes: Map([]),
       primary_indexes: Map([]),
       declaration_sources: Map([]),
       generated_plans: Map([]),
@@ -411,6 +414,7 @@ fn copy_store(store : Store) -> Store {
     }),
     objects: store.objects.copy(),
     indexes: Map([]),
+    index_probes: Map([]),
     primary_indexes: Map(
       store.primary_indexes.to_array().map(pair => (pair.0, { ..pair.1, })),
     ),

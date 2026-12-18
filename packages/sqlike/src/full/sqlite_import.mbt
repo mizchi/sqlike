@@ -279,18 +279,7 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       }
       [object_index(object, table)]
     } else {
-      table.unique_keys.map(key => {
-        (
-          {
-            parts: key.map(column => {
-              column,
-              expression: Column("", table.columns[column].name),
-              collation: table.columns[column].collation,
-              descending: false,
-            }),
-            predicate: None,
-          } : UniqueIndex)
-      })
+      table.unique_keys.map(key => table_unique_index(table, key))
     }
     guard alternatives.any(index => {
       sqlite_index_matches(candidate, table, index, records)

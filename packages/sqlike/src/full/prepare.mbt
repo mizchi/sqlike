@@ -148,8 +148,25 @@ fn prepare_expression(
       }
     Window(name, args, partitions, orders, frame) => {
       guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
-      guard ["rows", "range", "groups"].contains(frame.kind) else {
+      if window_reference_parts(frame) is Some((target, _)) {
+        guard windows else { fail("misuse of window function: " + name) }
+        fail("no such window: " + target)
+      }
+      guard window_frame_kind(frame.kind).0 != "" else {
         fail("unsupported SQL window frame: " + frame.kind)
+      }
+      // The parser's sqlite3WindowAlloc() check, again for decoded IR.
+      guard window_frame_bounds_ordered(frame.start, frame.end) else {
+        fail("unsupported frame specification")
+      }
+      // sqlite3WindowUpdate(), before a built-in function's own frame.
+      guard window_frame_kind(frame.kind).0 != "range" ||
+        orders.length() == 1 ||
+        !(frame.start is (Preceding(_) | Following(_)) ||
+        frame.end is (Preceding(_) | Following(_))) else {
+        fail(
+          "RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression",
+        )
       }
       guard windows && window_arity(name, args.length()) else {
         fail("misuse of window function: " + name)
@@ -208,6 +225,10 @@ fn prepare_expression(
           )
         }
         validate_function_features(name)
+        if FEATURE_ROW_VALUES && name == "$row-column" {
+          prepare_row_column(args, ctx)
+          return
+        }
         if FEATURE_ROW_VALUES && name == "in" && args.any(row_value_expression) {
           let width = prepare_row_value(args[0], ctx, aggregates, windows)
           for i in 1..<args.length() {
@@ -270,6 +291,15 @@ fn prepare_expression(
           }
           guard valid else {
             fail("unsupported SQL function or arity: " + name)
+          }
+          // SQLite accepts only a floating-point literal token here. Without
+          // the group, scalar_call rejects the call, so the check is dropped.
+          if CAP_FUNCTION_LIKELIHOOD && name == "likelihood" {
+            guard args[1] is Literal(Real(p)) && p >= 0.0 && p <= 1.0 else {
+              fail(
+                "second argument to likelihood() must be a constant between 0.0 and 1.0",
+              )
+            }
           }
         }
         for i, arg in args {

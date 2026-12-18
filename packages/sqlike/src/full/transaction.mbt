@@ -36,6 +36,7 @@ fn restore_transaction(store : Store, state : Store) -> Unit {
   store.encoding = copy.encoding
   store.dirty = copy.dirty
   store.indexes.clear()
+  store.index_probes.clear()
   store.primary_indexes.clear()
 }
 

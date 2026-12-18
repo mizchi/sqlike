@@ -86,7 +86,7 @@ test "UPDATE FROM prepares reusable metadata and a unique source rowid lookup" {
     }),
   )
   let run = fn(params : Array[Value]) raise {
-    execute_update_from(db.store, plan, params, returning).map(row => {
+    execute_update_from(db.store, plan, params, returning, None).map(row => {
       row.map(b => b.value)
     })
   }
@@ -121,4 +121,53 @@ test "UPDATE FROM prepares reusable metadata and a unique source rowid lookup" {
     0,
   )
   assert_true(fallback.from_plan.unwrap().lookup is None)
+}
+
+///|
+test "UPDATE FROM hashes one pure column equality and keeps the rest unhashed" {
+  let db = database_open()
+  for
+    sql in [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY,k TEXT,n INTEGER)", "CREATE TABLE s(id INTEGER PRIMARY KEY,k TEXT COLLATE NOCASE,n INTEGER)",
+      "CREATE TABLE s2(k TEXT,w INTEGER)", "CREATE TABLE t2(id INTEGER PRIMARY KEY,tk TEXT,n INTEGER)",
+    ] {
+    assert_false(database_exec(db, sql, "[]", false).contains("error"))
+  }
+  fn hash(sql : String) -> UpdateFromHash? raise {
+    guard parse_statement(lex(sql))
+      is Update(name, setters, predicate, returning) else {
+      fail("update")
+    }
+    let (plan, _) = prepare_update(
+      db.store,
+      name,
+      setters,
+      predicate,
+      returning,
+      0,
+    )
+    plan.from_plan.unwrap().hash
+  }
+  guard hash("UPDATE t SET n=s.n FROM s WHERE s.n>0 AND s.k=t.k") is Some(found) else {
+    fail("hash")
+  }
+  assert_eq(found.source, 1)
+  assert_eq(found.collation, "nocase")
+  assert_eq(found.target_affinity, "")
+  guard hash("UPDATE t SET n=s.n FROM s WHERE t.n=s.k") is Some(numeric) else {
+    fail("numeric hash")
+  }
+  assert_eq(numeric.source_affinity, "numeric")
+  for
+    sql in [
+      // A rowid lookup, not a hash.
+      "UPDATE t SET n=s.n FROM s WHERE t.id=s.id",
+      // Operations that can raise keep every pair evaluated.
+       "UPDATE t SET n=s.n FROM s WHERE t.k=s.k AND s.k||''=s.k", "UPDATE t SET n=s.n FROM s WHERE t.k=s.k AND abs(s.n)>0",
+      // Merged USING columns and non-equalities are not keys.
+       "UPDATE t2 SET n=s2.w FROM s JOIN s2 USING(k) WHERE t2.tk=k", "UPDATE t SET n=s.n FROM s WHERE t.k<s.k",
+      "UPDATE t SET n=s.n FROM s WHERE t.k=t.k AND s.k=s.k",
+    ] {
+    assert_true(hash(sql) is None, msg=sql)
+  }
 }

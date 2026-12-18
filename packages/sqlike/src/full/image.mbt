@@ -71,7 +71,7 @@ fn validate_store_rows(
         }
       }
       check_row(store, table, row.values, [])
-      guard conflict_row(store, table, row.values, Some(row.id), None) is None else {
+      guard conflict_row(store, table, row.values, Some(row.id)) is None else {
         fail("invalid Moon SQL image UNIQUE constraint")
       }
     }

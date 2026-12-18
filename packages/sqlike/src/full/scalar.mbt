@@ -13,6 +13,9 @@ fn scalar_arity(name : String, count : Int32) -> Bool {
     "concat" => count >= 1
     "concat_ws" | "iif" | "if" => count >= 2
     "octet_length" | "quote" | "unicode" | "sign" => count == 1
+    "unistr" | "unistr_quote" | "likely" | "unlikely" => count == 1
+    "unhex" => count == 1 || count == 2
+    "likelihood" => count == 2
     "round" => count == 1 || count == 2
     "ceil" | "ceiling" | "floor" | "trunc" => count == 1
     _ => false
@@ -200,6 +203,31 @@ fn scalar_call(
         fail("catalog capability disabled: quote")
       }
       Text(sql_quote_value(values[0]))
+    }
+    "unistr" => {
+      guard CAP_FUNCTION_UNISTR else {
+        fail("catalog capability disabled: unistr")
+      }
+      unistr_value(values[0])
+    }
+    "unistr_quote" => {
+      guard CAP_FUNCTION_UNISTR else {
+        fail("catalog capability disabled: unistr")
+      }
+      Text(unistr_quote_value(values[0]))
+    }
+    "unhex" => {
+      guard CAP_FUNCTION_UNHEX else {
+        fail("catalog capability disabled: unhex")
+      }
+      unhex_value(values)
+    }
+    // Planner hints: SQLite returns the first argument unchanged.
+    "likely" | "unlikely" | "likelihood" => {
+      guard CAP_FUNCTION_LIKELIHOOD else {
+        fail("catalog capability disabled: likelihood")
+      }
+      values[0]
     }
     "round" => {
       guard CAP_FUNCTION_ROUND else {

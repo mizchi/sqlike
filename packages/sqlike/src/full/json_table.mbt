@@ -89,6 +89,9 @@ fn json_table_ambiguous(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("nullif", args)
+    | Call("likely", args)
+    | Call("unlikely", args)
+    | Call("likelihood", args)
     | Call("if", args)
     | Call("iif", args) => args.any(e => json_table_ambiguous(e, ctx))
     Case(_, arms, other) =>

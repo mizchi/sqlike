@@ -216,6 +216,7 @@ fn schema_changed(store : Store) -> Unit {
     store.generated_plans.clear()
   }
   store.indexes.clear()
+  store.index_probes.clear()
   store.primary_indexes.clear()
   dirty_snapshot(store)
   store.cookie += 1
@@ -241,9 +242,23 @@ fn index_rows_for_fields(
   }
   rows.sort_by((a, b) => compare_index_rows(store, fields, a, b))
   let rows = index_pages(rows)
-  // Bound retained row references. Additional indexes can always be rebuilt.
-  if store.indexes.length() >= 4 {
-    store.indexes.clear()
+  // Bound retained row references, dropping other tables' oldest indexes
+  // first: one table's UNIQUE checks must not evict each other on every row.
+  if store.indexes.length() >= 8 {
+    let entries = store.indexes.to_array()
+    for (key, index) in entries {
+      if index.cookie != store.cookie {
+        ignore(store.indexes.remove(key))
+      }
+    }
+    for (key, index) in entries {
+      if store.indexes.length() < 8 {
+        break
+      }
+      if index.table != table.name {
+        ignore(store.indexes.remove(key))
+      }
+    }
   }
   store.indexes[name] = {
     table: table.name,
@@ -302,4 +317,41 @@ fn index_prefix_bound(
     }
     order < 0 || (after_equal && order == 0)
   })
+}
+
+///|
+/// A uniqueness probe uses a built index of the table. Building sorts the
+/// table, so a large table is scanned by its first probes instead: once about
+/// log2(rows) scans have run, the index is built and later writes keep it.
+fn unique_index_rows(
+  store : Store,
+  table : Table,
+  index : UniqueIndex,
+  fields : Array[IndexField],
+) -> IndexRows? {
+  if store.indexes.get(index.name) is Some(cached) &&
+    cached.cookie == store.cookie &&
+    cached.fields == fields {
+    return Some(cached.rows)
+  }
+  let rows = table.rows.length()
+  let mut limit = 0
+  let mut n = rows
+  while n > 1 {
+    n = n / 2
+    limit += 1
+  }
+  let probes = store.index_probes.get(index.name).unwrap_or(0) + 1
+  if rows < 64 || probes < limit {
+    if store.index_probes.length() >= 64 {
+      store.index_probes.clear()
+    }
+    store.index_probes[index.name] = probes
+    return None
+  }
+  ignore(store.index_probes.remove(index.name))
+  // An index whose predicate cannot be evaluated for every row is scanned.
+  Some(index_rows_for_fields(store, table, index.name, fields, index.predicate)) catch {
+    _ => None
+  }
 }

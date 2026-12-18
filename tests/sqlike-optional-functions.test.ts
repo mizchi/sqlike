@@ -109,7 +109,12 @@ const cases: {
       queries: [{ name: "q", sql: `SELECT ${e} FROM t WHERE 0` }],
     },
   })),
-  ...["row_number() OVER (ORDER BY id)", "sum(id) OVER (ORDER BY id ROWS 1 PRECEDING)"].map(
+  ...[
+    "row_number() OVER (ORDER BY id)",
+    "sum(id) OVER (ORDER BY id ROWS 1 PRECEDING)",
+    "sum(id) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW)",
+    "sum(id) OVER w FROM t WINDOW w AS (ORDER BY id) --",
+  ].map(
     (e) => ({
       feature: "windowFunctions" as const,
       bit: 64,

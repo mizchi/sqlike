@@ -60,10 +60,11 @@ compound由来の列は各armのaffinityと値の可能な格納クラスから�
 
 非相関IN SELECTの実行単位cache、DMLのliteral / bind IN、JOIN・view・CTEを含む一般sourceのIN索引と保持予算を追加した。[範囲・再実行・予算・計測](in-select-performance.md)を参照。相関RHS・複雑なSELECT・書込中のIN SELECTは従来経路を使う。cache上限は保持を許可するpayloadの概算であり、RHSの実体化や全DBを含めたheap上限ではない。行値等値から専用PK hash索引への直接accessとNULL候補の残余走査は改善候補として残る。
 
+UPDATE SETの複数列代入は[先頭WITHのUPDATEと行値SET](update-with.md)で追加した。同じ幅のリストは任意機能を使わず、subquery形式は`rowValues`を必要とする。
+
 ## 明示拒否する残り
 
 - 行値を返すScalarSelectとの比較、行値の各要素に含むsubquery。SELECT右辺を使うINは上の対応範囲で利用できる。
-- `(a,b)=(SELECT …)`形式を含む、UPDATE SETの複数列代入。
 - IN右辺のトップレベルcompound SELECT、USING / NATURALを使うSELECT、starと他の式を混在させるprojection。復元できないmetadataを推測しない。
 - 行値全体へのCOLLATE、入れ子の行値、幅の違う比較・IN、scalar位置への行値。これらは本家が拒否する構文も含む。
 

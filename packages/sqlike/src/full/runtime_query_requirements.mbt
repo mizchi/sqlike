@@ -60,6 +60,9 @@ fn runtime_json_may_have_subtype(expr : Expr) -> Bool {
     | Call("iif", args)
     | Call("if", args)
     | Call("nullif", args)
+    | Call("likely", args)
+    | Call("unlikely", args)
+    | Call("likelihood", args)
     | Call("min", args)
     | Call("max", args) => args.any(runtime_json_may_have_subtype)
     Call(name, _) =>
@@ -97,7 +100,10 @@ fn runtime_json_unsupported_subtype(expr : Expr) -> Bool {
     | Call("ifnull", args)
     | Call("iif", args)
     | Call("if", args)
-    | Call("nullif", args) => args.any(runtime_json_unsupported_subtype)
+    | Call("nullif", args)
+    | Call("likely", args)
+    | Call("unlikely", args)
+    | Call("likelihood", args) => args.any(runtime_json_unsupported_subtype)
     Case(_, arms, other) =>
       arms.any(p => runtime_json_unsupported_subtype(p.1)) ||
       runtime_json_unsupported_subtype(other)
