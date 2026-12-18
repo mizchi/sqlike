@@ -141,7 +141,8 @@ const aliases = [
   "SELECT rowid, x FROM u",
   "DELETE FROM u WHERE x IN (SELECT v AS k FROM t WHERE k = 3)",
   "SELECT count(*) FROM u",
-  // TRUE and FALSE are AS names first, then columns, then literals.
+  // TRUE and FALSE name a FROM column first, then an AS name, and are literals
+  // only when neither exists; a bare ORDER BY term reads the AS name first.
   'SELECT 0 AS "true" WHERE true',
   'SELECT v AS "true", w FROM t WHERE true > 1 ORDER BY id',
   'SELECT v AS "true" FROM t ORDER BY true DESC, id',
