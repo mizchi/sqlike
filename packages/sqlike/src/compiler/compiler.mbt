@@ -5,6 +5,12 @@ pub fn compile_program(request : String) -> String {
 }
 
 ///|
+/// Parameter and result column types of each catalog query against its DDL.
+pub fn describe_program(request : String) -> String {
+  @sqlike.describe_program(request)
+}
+
+///|
 pub fn program_runtime_requirements(artifact : String) -> String {
   @sqlike.program_runtime_requirements(artifact)
 }

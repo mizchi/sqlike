@@ -51,7 +51,9 @@ fn cast_value(value : Value, target : String) -> Value raise SqlError {
       }
     "real" =>
       match cast_numeric(value) {
+        Integer(0L) if negative_number_text(value) => Real(negative_zero())
         Integer(n) => Real(n.to_double())
+        Real(0.0) if negative_number_text(value) => Real(negative_zero())
         Real(_) as v => v
         _ => Real(0.0)
       }

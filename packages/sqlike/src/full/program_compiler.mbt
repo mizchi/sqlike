@@ -14,49 +14,62 @@ priv struct ProgramInput {
 }
 
 ///|
+/// A database holding a catalog's schema: CREATE TABLE / INDEX / VIEW /
+/// TRIGGER only, with each trigger prepared.
+fn catalog_database(schema : Array[String]) -> Database raise SqlError {
+  let db = database_open()
+  for sql in schema {
+    let parser = lex(sql)
+    let statement = parse_statement(parser)
+    guard parser.parameter == 0 &&
+      (
+        statement is CreateTable(_, _) ||
+        statement is CreateTableAs(_, _, _) ||
+        statement is CreateObject(_, _)
+      ) else {
+      fail("schema catalog accepts CREATE TABLE/INDEX/VIEW/TRIGGER only")
+    }
+    if statement is CreateTableAs(_, select, _) {
+      validate_ctas_selection(db.store, select, true, 0)
+    }
+    ignore(execute_statement(db.store, statement, []))
+  }
+  for object in db.store.objects {
+    if object.kind == "trigger" {
+      prepare_trigger(db.store, get_table(db.store, object.table), object)
+    }
+  }
+  db
+}
+
+///|
+/// A catalog query: no DDL and no writable PRAGMA.
+fn catalog_statement(parsed : ParsedStatement) -> DataStatement raise SqlError {
+  match parsed {
+    Transaction(op, name) => PreparedTransaction(op, name)
+    Select(select) => PreparedSelect(select)
+    Pragma(name, table, None) => PreparedPragma(name, table)
+    Insert(insert) => PreparedInsert(insert)
+    Update(name, setters, predicate, returning) =>
+      PreparedUpdate(name, setters, predicate, returning)
+    Delete(name, predicate, returning) =>
+      PreparedDelete(name, predicate, returning)
+    _ => fail("runtime query catalog cannot contain DDL or writable PRAGMA")
+  }
+}
+
+///|
 pub fn compile_program(request : String) -> String {
   try {
     guard request.length() <= 1048576 else {
       fail("compiler input resource limit")
     }
     let input : ProgramInput = @json.from_json(@json.parse(request))
-    let db = database_open()
-    for sql in input.schema {
-      let parser = lex(sql)
-      let statement = parse_statement(parser)
-      guard parser.parameter == 0 &&
-        (
-          statement is CreateTable(_, _) ||
-          statement is CreateTableAs(_, _, _) ||
-          statement is CreateObject(_, _)
-        ) else {
-        fail("schema catalog accepts CREATE TABLE/INDEX/VIEW/TRIGGER only")
-      }
-      if statement is CreateTableAs(_, select, _) {
-        validate_ctas_selection(db.store, select, true, 0)
-      }
-      ignore(execute_statement(db.store, statement, []))
-    }
-    for object in db.store.objects {
-      if object.kind == "trigger" {
-        prepare_trigger(db.store, get_table(db.store, object.table), object)
-      }
-    }
+    let db = catalog_database(input.schema)
     let queries : Array[CompiledQuery] = []
     for query in input.queries {
       let parser = lex(query.sql)
-      let parsed = parse_statement(parser)
-      let statement = match parsed {
-        Transaction(op, name) => PreparedTransaction(op, name)
-        Select(select) => PreparedSelect(select)
-        Pragma(name, table, None) => PreparedPragma(name, table)
-        Insert(insert) => PreparedInsert(insert)
-        Update(name, setters, predicate, returning) =>
-          PreparedUpdate(name, setters, predicate, returning)
-        Delete(name, predicate, returning) =>
-          PreparedDelete(name, predicate, returning)
-        _ => fail("runtime query catalog cannot contain DDL or writable PRAGMA")
-      }
+      let statement = catalog_statement(parse_statement(parser))
       queries.push({
         name: query.name,
         parameters: parser.parameter,

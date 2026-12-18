@@ -170,6 +170,7 @@ fn bind_expression(
       } else {
         fail("catalog capability disabled: expression cast")
       }
+    Unary("-", x) if minus_literal(x) is Some(r) => BoundLiteral(Real(-r))
     Unary(op, e) => BoundUnary(op, bind_expression(e, context))
     Binary(op, left, right) => {
       if !comparison_operator(op) {

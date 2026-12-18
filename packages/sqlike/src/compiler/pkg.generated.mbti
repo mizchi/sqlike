@@ -16,6 +16,8 @@ pub fn binary_catalog_storage(@full.BinaryCatalog) -> Bytes
 
 pub fn compile_program(String) -> String
 
+pub fn describe_program(String) -> String
+
 pub fn pack_program_binary(String) -> @full.BinaryCatalog
 
 pub fn program_runtime_requirements(String) -> String

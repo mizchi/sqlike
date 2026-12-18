@@ -570,6 +570,25 @@ fn window_compare_frame(name : String, frame : WindowFrame) -> WindowFrame {
 /// whatever their spelling share a key.
 fn resolved_expression_json(j : Json, base : Evaluation) -> Json {
   match j {
+    // TRUE and FALSE that name a column are that column.
+    Array([String("TruthLiteral"), value]) => {
+      let name = if value is True { "true" } else { "false" }
+      let named = try (find_context(base, "", name) is Some(_)) catch {
+        _ => false
+      }
+      if named {
+        resolved_expression_json(
+          Json::array([
+            Json::string("Column"),
+            Json::string(""),
+            Json::string(name),
+          ]),
+          base,
+        )
+      } else {
+        j
+      }
+    }
     Array([String("Column"), String(q), String(n)]) => {
       // The bare name of a RIGHT / FULL JOIN USING column is the merged value,
       // not the column of either side.

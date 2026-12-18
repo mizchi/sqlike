@@ -52,6 +52,7 @@ fn evaluation(
     row_metadata: [],
     in_lists: [],
     in_selects: [],
+    result_names: [],
     depth: 0,
   }
 }

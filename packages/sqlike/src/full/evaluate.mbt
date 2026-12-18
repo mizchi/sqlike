@@ -38,6 +38,9 @@ priv struct Evaluation {
   row_metadata : Array[PreparedRowMetadata]
   in_lists : Array[InListFrame]
   in_selects : Array[InSelectFrame]
+  // The AS names WHERE, ON, GROUP BY and HAVING subqueries may reach, with
+  // the `outer.length()` of the SELECT that has them.
+  result_names : Array[(Int32, Array[String])]
 }
 
 ///|
@@ -246,6 +249,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
       Integer((ctx.position + 1).to_int64())
     }
+    Unary("-", x) if minus_literal(x) is Some(r) => Real(-r)
     Unary(op, e) => unary_value(op, evaluate(e, ctx))
     Binary(op, left, right) => {
       if FEATURE_ROW_VALUES &&
@@ -734,14 +738,19 @@ fn evaluate_call(
     "abs" => {
       guard CAP_FUNCTION_ABS else { fail("catalog capability disabled: abs") }
       guard values.length() == 1 else { fail("wrong number of arguments: abs") }
-      match numeric(values[0], false) {
+      match values[0] {
         Null => Null
         Integer(n) => {
           guard n != -9223372036854775808L else { fail("integer overflow") }
           Integer(n.abs())
         }
-        Real(n) => Real(n.abs())
-        _ => Real(0)
+        // A negative zero keeps its sign, as in SQLite's absFunc.
+        Real(n) => Real(if n < 0.0 { -n } else { n })
+        // TEXT and BLOB are read as REAL (sqlite3_value_double), as in SQLite.
+        value => {
+          let n = as_double(value)
+          Real(if n < 0.0 { -n } else { n })
+        }
       }
     }
     "in" => {
@@ -997,6 +1006,18 @@ fn aggregate_number(value : Value) -> Value {
 }
 
 ///|
+/// The REAL literal a minus folds into, as SQLite's parser and code generator
+/// do: a minus takes the place of a unary plus, and one on a REAL literal is
+/// the negative literal (-0.0 stays negative).
+fn minus_literal(e : Expr) -> Double? {
+  match e {
+    Literal(Real(r)) => Some(r)
+    Unary("+", x) => minus_literal(x)
+    _ => None
+  }
+}
+
+///|
 fn unary_value(op : String, value : Value) -> Value {
   if op == "not" {
     let t = truth(value)
@@ -1022,7 +1043,8 @@ fn unary_value(op : String, value : Value) -> Value {
         } else {
           Integer(-n)
         }
-      Real(n) => Real(-n)
+      // Any other minus is 0 - x, whose zero is positive.
+      Real(n) => Real(0.0 - n)
       _ => Integer(0L)
     }
   }

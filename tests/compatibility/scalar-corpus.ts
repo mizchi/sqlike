@@ -70,7 +70,33 @@ export function scalarCorpus(): string[] {
     queries.push(
       `SELECT octet_length(${text}),concat(${text}),concat(${text},NULL,'!'),concat_ws(':',${text},NULL,'!')`,
     );
+    queries.push(`SELECT abs(${text}),typeof(abs(${text}))`);
   }
+  // abs() reads TEXT and BLOB as REAL, so text of the smallest integer does
+  // not overflow. Read as REAL, a negative zero keeps its sign.
+  for (const v of [
+    "'12'",
+    "' -7 '",
+    "'-9223372036854775808'",
+    "'9223372036854775807'",
+    "'1e400'",
+    "'0x10'",
+    "x'2d33'",
+    "x''",
+    "-0.0",
+    "'-0'",
+    "' -0x'",
+    "'-.0'",
+    "x'2d30'",
+    "'-abc'",
+    // A NUL after the number ends it without changing its sign.
+    "('-0' || char(0))",
+    "('-0.0' || char(0) || 'x')",
+    "CAST('-0' || char(0) || '1' AS BLOB)",
+  ])
+    queries.push(
+      `SELECT abs(${v}),typeof(abs(${v})),CAST(${v} AS REAL),${v}*1.0,0.0-${v},${v}*1,round(${v}),printf('%f',${v})`,
+    );
   for (const a of [
     "NULL",
     "1",
@@ -95,6 +121,9 @@ export function scalarCorpus(): string[] {
     "SELECT iif(0,'bad',1,'yes','otherwise'),if(0,'bad'),iif(NULL,'bad','default')",
     "SELECT iif(1,'ok',abs(-9223372036854775808)),iif(0,abs(-9223372036854775808),'ok')",
     "SELECT iif(1,7,abs(-9223372036854775808),'bad'),iif(0,1,0,2,3)",
+    // A minus on a REAL literal folds into it; any other is 0 - x.
+    "SELECT -0.0,-(0.0),- -0.0,-(+0.0),-CAST('-0' AS REAL),-'0.0',-'-0.0'",
+    "SELECT -x,-(x+0.0),-abs(x),-CAST(x AS REAL),-(-x),x*-1.0 FROM (SELECT 0.0 AS x UNION ALL SELECT -0.0)",
   );
   for (const text of texts)
     for (const old of ["''", "'a'", "NULL", "concat(x'00')"])

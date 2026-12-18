@@ -256,12 +256,15 @@ fn select_relation_in(
   let depth = context.depth
   let mut metadata = prepared
   guard depth <= 16 else { fail("SQL query recursion limit") }
+  let parts = Ref(None)
+  let select = resolve_result_names(select, context, keep=parts)
   let output_template = if FEATURE_UPDATE_FROM && source_only {
     []
   } else {
     match prepared {
       Some(plan) => plan.output
-      None => selection_template(select, context)
+      None =>
+        selection_template(select, context, resolved=true, parts=parts.val)
     }
   }
   if prepared is None &&
@@ -275,6 +278,7 @@ fn select_relation_in(
       select,
       params.length(),
       output=Some(output_template),
+      resolved=true,
     )
     if CAP_QUERY_SOURCE &&
       !streamed &&
@@ -979,6 +983,419 @@ fn order_alias(select : Selection, name : String, base : Evaluation) -> Int32? {
 }
 
 ///|
+/// The AS names of a SELECT's result columns, lowercased, each with the
+/// result column it names: the first column of equal names (lookupName).
+fn result_aliases(select : Selection) -> Array[(String, Projection)] {
+  let aliases : Array[(String, Projection)] = []
+  for p in select.projections {
+    if p.explicit_label && !(p.expression is Star(_)) {
+      let key = identifier(p.label)
+      if !aliases.iter().any(a => a.0 == key) {
+        aliases.push((key, p))
+      }
+    }
+  }
+  aliases
+}
+
+///|
+/// The AS names a SELECT shows its WHERE, ON, GROUP BY and HAVING
+/// subqueries, keyed by the SELECT's nesting level (`Evaluation::nested`).
+fn result_name_scope(select : Selection, context : Evaluation) -> Evaluation {
+  if !select.projections.iter().any(p => p.explicit_label) {
+    return context
+  }
+  let names = result_aliases(select).map(a => a.0)
+  if names.is_empty() {
+    context
+  } else {
+    {
+      ..context,
+      result_names: [(context.outer.length(), names)] + context.result_names,
+    }
+  }
+}
+
+///|
+/// SQLite resolves a name in a subquery of WHERE, ON, GROUP BY or HAVING to
+/// the AS name of an enclosing SELECT when no FROM clause between has the
+/// name (lookupName). Such a name is rejected rather than read from a FROM
+/// clause further out.
+fn check_result_name_scope(
+  ctx : Evaluation,
+  name : String,
+) -> Unit raise SqlError {
+  if row_has_column(ctx.row, name) {
+    return
+  }
+  let depth = ctx.outer.length()
+  let mut found = depth
+  for i, row in ctx.outer {
+    if row_has_column(row, name) {
+      found = i
+      break
+    }
+  }
+  let key = identifier(name)
+  for entry in ctx.result_names {
+    let index = depth - 1 - entry.0
+    if index >= 0 && index < found && entry.1.contains(key) {
+      fail("unsupported SQL: result alias in subquery: " + name)
+    }
+  }
+}
+
+///|
+/// Whether `e`, outside its subqueries, names one of `aliases` unqualified.
+fn names_alias(e : Expr, aliases : Array[(String, Projection)]) -> Bool {
+  fn go(x : Expr) -> Bool {
+    names_alias(x, aliases)
+  }
+
+  match e {
+    Column("", name) => {
+      let key = identifier(name)
+      aliases.iter().any(a => a.0 == key)
+    }
+    TruthLiteral(v) => {
+      let key = if v { "true" } else { "false" }
+      aliases.iter().any(a => a.0 == key)
+    }
+    Unary(_, x) | Cast(x, _) | Collate(x, _) | InSelect(x, _) => go(x)
+    Binary(_, a, b) => go(a) || go(b)
+    Between(a, b, c) => go(a) || go(b) || go(c)
+    Call(_, args) => args.iter().any(go)
+    Case(base, arms, other) =>
+      base.map(go).unwrap_or(false) ||
+      arms.iter().any(arm => go(arm.0) || go(arm.1)) ||
+      go(other)
+    _ => false
+  }
+}
+
+///|
+/// The name of the first window function of `e` outside its subqueries.
+fn first_window_name(e : Expr) -> String? {
+  let name : Ref[String?] = { val: None, }
+  walk_windows(
+    e,
+    w => {
+      if name.val is None && w is Window(n, _, _, _, _) {
+        name.val = Some(n)
+      }
+    },
+    _ => (),
+  )
+  name.val
+}
+
+///|
+/// `e` with each unqualified name that no column of `row` has and an AS name
+/// has replaced by that result column, outside subqueries (lookupName). An
+/// expression without such a name is returned as it is, so that plans keyed
+/// by expression identity still find it. None of these clauses may read a
+/// window function through its AS name.
+fn substitute_aliases(
+  e : Expr,
+  aliases : Array[(String, Projection)],
+  row : Environment,
+) -> Expr raise SqlError {
+  fn go(x : Expr) -> Expr raise SqlError {
+    substitute_aliases(x, aliases, row)
+  }
+
+  fn aliased(name : String) -> Expr raise SqlError {
+    let key = identifier(name)
+    if row_has_column(row, name) {
+      return e
+    }
+    match aliases.iter().find_first(a => a.0 == key) {
+      Some((_, target)) => {
+        if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
+          fail("misuse of aliased window function " + target.label)
+        }
+        target.expression
+      }
+      None => e
+    }
+  }
+
+  if !names_alias(e, aliases) {
+    return e
+  }
+  match e {
+    Column("", name) => aliased(name)
+    // TRUE and FALSE are names first (sqlite3ExprIdToTrueFalse).
+    TruthLiteral(v) => aliased(if v { "true" } else { "false" })
+    Unary(op, x) => Unary(op, go(x))
+    Cast(x, t) => Cast(go(x), t)
+    Collate(x, c) => Collate(go(x), c)
+    InSelect(x, s) => InSelect(go(x), s)
+    Binary(op, a, b) => Binary(op, go(a), go(b))
+    Between(a, b, c) => Between(go(a), go(b), go(c))
+    Call(name, args) => {
+      let copied : Array[Expr] = []
+      for x in args {
+        copied.push(go(x))
+      }
+      Call(name, copied)
+    }
+    Case(base, arms, other) => {
+      let base = match base {
+        Some(x) => Some(go(x))
+        None => None
+      }
+      let copied : Array[(Expr, Expr)] = []
+      for arm in arms {
+        copied.push((go(arm.0), go(arm.1)))
+      }
+      Case(base, copied, go(other))
+    }
+    _ => e
+  }
+}
+
+///|
+/// `e` without the COLLATE clauses around it.
+fn skip_collations(e : Expr) -> Expr {
+  let mut bare = e
+  while bare is Collate(inner, _) {
+    bare = inner
+  }
+  bare
+}
+
+///|
+/// The expression the `slot`th result column of a SELECT computes, a column
+/// of `*` included.
+fn result_column_expression(
+  select : Selection,
+  offsets : Array[Int32],
+  row : Environment,
+  slot : Int32,
+) -> Expr {
+  let mut j = select.projections.length() - 1
+  while j > 0 && offsets[j] > slot {
+    j -= 1
+  }
+  match select.projections[j].expression {
+    Star(q) => {
+      let b = star_columns(q, row)[slot - offsets[j]]
+      if b.qualifier == "" || b.join_column is Some(MergedJoinColumn(_, _, _)) {
+        Column("", b.name)
+      } else {
+        Column(b.qualifier, b.name)
+      }
+    }
+    e => e
+  }
+}
+
+///|
+/// A SELECT with its result names resolved as SQLite resolves them before
+/// running it (resolveSelectStep): a GROUP BY term that is a column number
+/// (sqlite3ExprIsInteger, under COLLATE) becomes a copy of the result column
+/// it numbers with the term's outermost COLLATE (resolveOrderGroupBy), and an
+/// unqualified name in WHERE, ON, GROUP BY or HAVING that no FROM column of
+/// the SELECT has becomes a copy of the result column with that AS name
+/// (lookupName). Names in subqueries keep their spelling; one that would
+/// reach an AS name is rejected (`check_result_name_scope`).
+///
+/// A resolved SELECT must not be resolved again: a copied integer would read
+/// as a column number.
+fn resolve_result_names(
+  select : Selection,
+  context : Evaluation,
+  keep~ : Ref[SourceParts?] = Ref(None),
+) -> Selection raise SqlError {
+  let numbered = select.groups
+    .iter()
+    .any(g => order_integer(skip_collations(g)) is Some(_))
+  guard numbered || select.projections.iter().any(p => p.explicit_label) else {
+    return select
+  }
+  let aliases = result_aliases(select)
+  let joined = !aliases.is_empty() &&
+    select.sources
+    .iter()
+    .any(s => {
+      !(FEATURE_JSON_TABLE && json_table_source(s)) &&
+      names_alias(s.on, aliases)
+    })
+  let named = !aliases.is_empty() &&
+    (
+      joined ||
+      names_alias(select.predicate, aliases) ||
+      names_alias(select.having, aliases) ||
+      select.groups.iter().any(g => names_alias(g, aliases))
+    )
+  guard numbered || named else { return select }
+  let row = selection_source_context(select, context, conditions=false, keep~).row
+  fn copy(e : Expr) -> Expr raise SqlError {
+    substitute_aliases(e, aliases, row)
+  }
+
+  // An AS name of a window fails where resolveSelectStep meets it: after the
+  // result columns and the clauses it resolves first.
+  fn deferred(e : Expr, error : Ref[SqlError?]) -> Expr {
+    copy(e) catch {
+      failure => {
+        error.val = Some(failure)
+        e
+      }
+    }
+  }
+
+  // resolveSelectStep resolves HAVING, then WHERE, which holds ON after its
+  // own terms.
+  let having_error : Ref[SqlError?] = Ref(None)
+  let predicate_error : Ref[SqlError?] = Ref(None)
+  let on_errors : Array[Ref[SqlError?]] = []
+  let having = deferred(select.having, having_error)
+  let predicate = deferred(select.predicate, predicate_error)
+  let sources = if joined {
+    let sources : Array[Source] = []
+    for s in select.sources {
+      let error = Ref(None)
+      on_errors.push(error)
+      sources.push(
+        if FEATURE_JSON_TABLE && json_table_source(s) {
+          s
+        } else {
+          { ..s, on: deferred(s.on, error), }
+        },
+      )
+    }
+    sources
+  } else {
+    select.sources
+  }
+  let offsets = projection_offsets(select.projections, row)
+  let width = offsets[select.projections.length()]
+  // SQLite rejects a number outside 1..65535 as it meets the term, and one
+  // past the result columns once every term is resolved.
+  let mut early : String? = None
+  let mut late : String? = None
+  let mut before = select.groups.length()
+  let groups : Array[Expr] = []
+  let group_errors : Array[Ref[SqlError?]] = []
+  for i, g in select.groups {
+    group_errors.push(Ref(None))
+    // The terms after one out of 1..65535 are never resolved.
+    if early is Some(_) {
+      groups.push(g)
+      continue
+    }
+    guard order_integer(skip_collations(g)) is Some(n) else {
+      groups.push(deferred(g, group_errors[i]))
+      continue
+    }
+    let message = sql_ordinal(i + 1) +
+      " GROUP BY term out of range - should be between 1 and " +
+      width.to_string()
+    if n < 1L || n > 65535L {
+      if early is None {
+        early = Some(message)
+        before = i
+      }
+      groups.push(g)
+    } else if n > width.to_int64() {
+      if late is None {
+        late = Some(message)
+      }
+      groups.push(g)
+    } else {
+      let column = result_column_expression(
+        select,
+        offsets,
+        row,
+        n.to_int() - 1,
+      )
+      groups.push(
+        match g {
+          Collate(_, c) => Collate(column, c)
+          _ => column
+        },
+      )
+    }
+  }
+  let resolved = { ..select, sources, predicate, groups, having, }
+  let failure = match early {
+    Some(_) => early
+    None => late
+  }
+  let failed_on = on_errors.search_by(e => e.val is Some(_))
+  let copy_failed = having_error.val is Some(_) ||
+    predicate_error.val is Some(_) ||
+    failed_on is Some(_) ||
+    group_errors.iter().any(e => e.val is Some(_))
+  guard failure is Some(_) || copy_failed else { return resolved }
+  // The result columns, HAVING, WHERE, ON, ORDER BY and the GROUP BY terms
+  // SQLite resolves before a failing term or number fail first.
+  let base = selection_source_context(
+    resolved,
+    context,
+    conditions=false,
+    parts=keep.val,
+  )
+  let output = project_template(resolved.projections, base)
+  let scope = { ..result_name_scope(resolved, base), forbid_json_inputs: true, }
+  if having_error.val is Some(error) {
+    raise error
+  }
+  prepare_expression(resolved.having, scope, true, false)
+  if predicate_error.val is Some(error) {
+    raise error
+  }
+  prepare_expression(resolved.predicate, scope, false, false)
+  ignore(
+    selection_source_context(
+      resolved,
+      context,
+      conditions_before=failed_on,
+      parts=keep.val,
+    ),
+  )
+  if failed_on is Some(i) && on_errors[i].val is Some(error) {
+    raise error
+  }
+  if select.compound is None {
+    for k, o in select.orders {
+      if order_position(k, o, width) is None {
+        prepare_expression(
+          ordering_expression(o.expression),
+          { ..base, row: output + base.row, },
+          true,
+          true,
+        )
+      }
+    }
+  }
+  for i, g in groups {
+    if group_errors[i].val is Some(error) {
+      raise error
+    }
+    if i < before && order_integer(skip_collations(g)) is None {
+      prepare_group_term(g, result_name_scope(resolved, base))
+    }
+  }
+  match failure {
+    Some(message) => fail(message)
+    None => resolved
+  }
+}
+
+///|
+/// Resolve a GROUP BY term as resolveOrderGroupBy does: a window function is
+/// misused, an aggregate is allowed until every term is resolved.
+fn prepare_group_term(e : Expr, scope : Evaluation) -> Unit raise SqlError {
+  if FEATURE_WINDOWS && first_window_name(e) is Some(name) {
+    fail("misuse of window function " + name + "()")
+  }
+  prepare_expression(e, scope, true, false)
+}
+
+///|
 /// An ORDER BY term SQLite reads as a column number: an integer that fits in
 /// 32 bits under any unary signs (sqlite3ExprIsInteger).
 fn order_integer(e : Expr) -> Int64? {
@@ -1066,7 +1483,13 @@ fn order_references(
     while bare is Collate(inner, _) {
       bare = inner
     }
-    if bare is Column("", name) &&
+    // TRUE and FALSE are names here too (sqlite3ExprIdToTrueFalse).
+    let name = match bare {
+      Column("", name) => Some(name)
+      TruthLiteral(v) => Some(if v { "true" } else { "false" })
+      _ => None
+    }
+    if name is Some(name) &&
       names.iter().find_first(entry => entry.0 == identifier(name))
       is Some((_, j, slot)) {
       references.push((j, slot))
@@ -1147,57 +1570,91 @@ fn select_rows(
 }
 
 ///|
+/// What `selection_source_context` builds from a SELECT's CTEs and FROM
+/// sources: the CTE templates and each source's empty row. Resolving the
+/// result names does not change them, so the scope of the resolved SELECT
+/// reuses them rather than prepare every view and CTE again.
+priv struct SourceParts {
+  ctes : Map[String, Relation]
+  rights : Array[Environment]
+}
+
+///|
 /// Validate source scopes without evaluating rows or retaining source data.
+/// `parts`, kept (`keep`) from the same SELECT and context, replaces the CTE
+/// and source templates; the ON conditions are still checked.
 fn selection_source_context(
   select : Selection,
   context : Evaluation,
+  conditions~ : Bool = true,
+  conditions_before~ : Int32? = None,
+  parts~ : SourceParts? = None,
+  keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Evaluation raise SqlError {
   guard context.depth <= 16 else { fail("SQL query recursion limit") }
-  let ctes : Map[String, Relation] = if CAP_QUERY_CTE {
-    Map(context.ctes.to_array())
-  } else {
-    context.ctes
-  }
-  if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      set_cte(
-        ctes,
-        name,
-        prepare_cte(select, name, selection, { ..context, ctes, }),
-      )
+  let ctes : Map[String, Relation] = match parts {
+    Some(parts) => parts.ctes
+    None if CAP_QUERY_CTE => {
+      let ctes = Map(context.ctes.to_array())
+      for (name, selection) in select.ctes {
+        set_cte(
+          ctes,
+          name,
+          prepare_cte(select, name, selection, { ..context, ctes, }),
+        )
+      }
+      ctes
     }
+    None => context.ctes
   }
-  if FEATURE_JSON_TABLE {
+  if FEATURE_JSON_TABLE && parts is None {
     json_table_joins(select.sources)
   }
+  let rights : Array[Environment] = []
   let mut row : Environment = []
   if CAP_QUERY_SOURCE {
-    for source in select.sources {
+    for i, source in select.sources {
       if source.right == Some(true) && !FEATURE_OUTER_JOIN {
         fail("feature disabled: rightFullJoin")
       }
-      if FEATURE_JSON_TABLE && json_table_source(source) {
+      if FEATURE_JSON_TABLE && json_table_source(source) && parts is None {
         prepare_json_table(source, { ..context, ctes, row, })
       }
-      let right = empty_source(
-        context.store,
-        source,
-        ctes,
-        context.params,
-        context.depth,
-      )
+      let right = match parts {
+        Some(parts) => parts.rights[i]
+        None =>
+          empty_source(
+            context.store,
+            source,
+            ctes,
+            context.params,
+            context.depth,
+          )
+      }
+      rights.push(right)
       let condition = if FEATURE_JSON_TABLE && json_table_source(source) {
         let (_, _, _, condition) = json_table_parts(source)
         condition
       } else {
         source.on
       }
-      prepare_expression(
-        condition,
-        { ..context, ctes, row: row + right, forbid_json_inputs: true, },
-        false,
-        false,
-      )
+      let checked = match conditions_before {
+        Some(n) => i < n
+        None => true
+      }
+      if conditions && checked {
+        prepare_expression(
+          condition,
+          {
+            ..result_name_scope(select, context),
+            ctes,
+            row: row + right,
+            forbid_json_inputs: true,
+          },
+          false,
+          false,
+        )
+      }
       row = if CAP_QUERY_JOIN {
         using_row(source, row, right, using_pairs(source, row, right))
       } else {
@@ -1205,6 +1662,7 @@ fn selection_source_context(
       }
     }
   }
+  keep.val = Some({ ctes, rights, })
   { ..context, ctes, row, }
 }
 
@@ -1214,30 +1672,47 @@ fn selection_template(
   select : Selection,
   context : Evaluation,
   source_only~ : Bool = false,
+  resolved~ : Bool = false,
+  parts~ : SourceParts? = None,
 ) -> Environment raise SqlError {
-  let base = selection_source_context(select, context)
+  let keep = Ref(parts)
+  let select = if resolved {
+    select
+  } else {
+    resolve_result_names(select, context, keep~)
+  }
+  let only_sources = FEATURE_UPDATE_FROM && source_only
+  let base = selection_source_context(
+    select,
+    context,
+    conditions=only_sources,
+    parts=keep.val,
+    keep~,
+  )
   let ctes = base.ctes
   let row = base.row
-  if FEATURE_UPDATE_FROM && source_only {
+  if only_sources {
     return row
   }
-  validate_aggregate_output(select, base)
-  prepare_expression(
-    select.predicate,
-    { ..base, forbid_json_inputs: true, },
-    false,
-    false,
-  )
-  for e in select.groups {
-    prepare_expression(e, base, false, false)
-  }
+  // resolveSelectStep resolves the result columns, HAVING, WHERE, ORDER BY
+  // and GROUP BY in turn; the aggregate output is checked once every name is.
+  let named = result_name_scope(select, base)
+  let mut output = project_template(select.projections, base)
+  let projected = output
   prepare_expression(
     select.having,
-    { ..base, forbid_json_inputs: true, },
+    { ..named, forbid_json_inputs: true, },
     true,
     false,
   )
-  let mut output = project_template(select.projections, base)
+  prepare_expression(
+    select.predicate,
+    { ..named, forbid_json_inputs: true, },
+    false,
+    false,
+  )
+  // SQLite resolves ON as terms of WHERE, after its own.
+  ignore(selection_source_context(select, context, parts=keep.val))
   if CAP_QUERY_COMPOUND && select.compound is Some(arms) {
     let templates = [output]
     for (op, arm) in arms {
@@ -1274,6 +1749,17 @@ fn selection_template(
       }
     }
   }
+  // resolveOrderGroupBy resolves every term, aggregates allowed, before
+  // rejecting one with an aggregate.
+  for e in select.groups {
+    prepare_group_term(e, named)
+  }
+  for e in select.groups {
+    if aggregate(e) {
+      fail("aggregate functions are not allowed in the GROUP BY clause")
+    }
+  }
+  validate_aggregate_output(select, base, projected)
   if CAP_QUERY_LIMIT_OFFSET {
     let scope = limit_scope(select, context, base)
     prepare_expression(select.limit, scope, false, false)
@@ -1292,7 +1778,8 @@ fn limit_scope(
   context : Evaluation,
   base : Evaluation,
 ) -> Evaluation raise SqlError {
-  let scope = { ..base, row: [], outer: [], }
+  // LIMIT and OFFSET see no enclosing query, nor its AS names.
+  let scope = { ..base, row: [], outer: [], result_names: [], }
   guard CAP_QUERY_CTE &&
     !select.ctes.is_empty() &&
     (has_subquery(select.limit) || has_subquery(select.offset)) else {
