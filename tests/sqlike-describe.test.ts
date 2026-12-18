@@ -132,6 +132,9 @@ const reads = [
   'SELECT true, false, true + 0, "true", (SELECT true) FROM tf',
   "SELECT v - v, v * 0, v + v, v / v, v * 2, v - 1, v * id, -v, v + 1e999, v * 1e999, v % 0.5, id % 0.5, id % 2.0, id % -1.5 FROM u",
   "SELECT total(v), sum(v), avg(v), sum(w), total(w), total(id) FROM u",
+  "SELECT (v + 0) * 0, (1e999 + 0) * 0, (1e999 + 0) * 2, -(-1e999) - 1e999, abs(-1e999) - 1e999, (SELECT 1e999) * 0 FROM u",
+  "SELECT total(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END), sum(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END), avg(id + 1e999 - 1e999) FROM u",
+  "SELECT sum(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END) OVER (), total(v) OVER () FROM u",
   "SELECT k FROM (SELECT id AS k FROM t) FULL JOIN (SELECT t_id AS k FROM u) USING (k)",
   "SELECT iif(b, 1, n > 0, 'x'), iif(b, 1, n > 0, 'x', 2.5), iif(b, s), iif(b, s, z) FROM t",
 ];
@@ -369,12 +372,36 @@ test("types of TRUE columns, NaN, %, FULL JOIN USING and iif", () => {
   ]);
 });
 
+test("declared counts an infinity written anywhere in the expression", () => {
+  const q = described(
+    catalog([
+      "SELECT (1e999 + 0) * 0, (1e999 + 0) * 2, -(-1e999) - 1e999, abs(-1e999) - 1e999, (SELECT 1e999) * 0, v * 0 FROM u",
+      "SELECT total(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END), total(v) FROM u",
+      "SELECT sum(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END) OVER (), total(v) OVER () FROM u",
+      // `declared` assumes REAL arithmetic does not overflow to infinity.
+      "SELECT (1e308 * 2) - (1e308 * 2)",
+    ]),
+  );
+  assert.deepEqual(
+    q.map((x) => x.rowType),
+    [
+      "[number | null, number, number | null, number | null, number | null, number]",
+      "[number | null, number]",
+      "[number | null, number]",
+      "[number]",
+    ],
+  );
+});
+
 test("parameters of INSERT SELECT arms and UPDATE FROM", () => {
   const q = described(
     catalog([
       "INSERT INTO u(t_id, v, w) SELECT *, ? FROM (SELECT 1, 2.5) UNION ALL SELECT 3, ?, ?",
       "UPDATE u SET w = ? FROM t WHERE t.id = u.t_id AND t.s = ?",
       "UPDATE u SET v = t.r + ? FROM t AS q, t WHERE t.id = q.id AND q.n > ?",
+      // An AS name in ON, and ON of UPDATE FROM, which cannot read the target.
+      "INSERT INTO u(t_id, v) SELECT q.*, ?1 AS k FROM (SELECT 1) AS q JOIN t ON k",
+      'UPDATE u SET w = \'x\' FROM t JOIN tf ON tf."true" = ? AND tf."false" = ? WHERE t.id = u.id',
     ]),
   );
   assert.deepEqual(
@@ -383,6 +410,8 @@ test("parameters of INSERT SELECT arms and UPDATE FROM", () => {
       ["string", "number | bigint", "string"],
       ["string", "string"],
       ["bigint | number | string | Uint8Array | null", "bigint | number"],
+      ["number | bigint"],
+      ["string", "bigint | number"],
     ],
   );
 });

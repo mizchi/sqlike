@@ -18,9 +18,9 @@ SELECT v, (SELECT x FROM m WHERE m.id = t.v) FROM t GROUP BY v;
 - **範囲外の番号**: 1〜65535の外は項を読んだ時点で、結果列の数を超えるものはGROUP BYの全項を解決した後で、`1st GROUP BY term out of range - should be between 1 and N`。結果列・HAVING・WHERE・ORDER BY・それより前のGROUP BYの項のエラーが先に出る。1〜65535の外の番号より後の項は解決しない（`GROUP BY 0, r`はwindowのAS名`r`より先に範囲外になる）。
 - **AS名**: 修飾のない名前がそのSELECTのFROMのどの列（rowidを含む）にもなければ、明示したAS名（大文字小文字を区別しない。同名なら最初の列）の結果列のコピーにする。FROMの列が優先し、外側のSELECTの列よりはAS名が優先する。`t.k`のような修飾名はAS名に一致しない。WHERE・ON・GROUP BY・HAVINGのどこでも、式の中でも読む。結果列の中からは読まない（`no such column`）。`TRUE`・`FALSE`も名前として同じ順に読み、AS名にも列にもなければ真偽値になる（`sqlite3ExprIdToTrueFalse`。`SELECT 0 AS "true" WHERE true`は0行）。
 - **エラー**: GROUP BYの項（列番号・AS名のコピーを含む）は順に解決し、window関数はその項で`misuse of window function row_number()`、未知の名前は`no such column`にする。集約関数は全項を解決した後で`aggregate functions are not allowed in the GROUP BY clause`にする（`resolveOrderGroupBy`。`GROUP BY count(*), 0`は範囲外が先）。WHERE・ON・GROUP BY・HAVINGがAS名でwindow関数を読めば`misuse of aliased window function r`。WHEREのAS名が集約関数を指す形は、本家の`misuse of aggregate: count()`に対してSQLikeは`misuse of aggregate function: count`で拒否する。
-- **順序**: 本家と同じく結果列・HAVING・WHERE・ORDER BY・GROUP BYの順に名前を解決し、集約の結果列の検査（bare column・代表行）はその後に行う。`SELECT g AS k, count(*) FROM t GROUP BY t.k`は`no such column: t.k`になる。未対応の関数を読む形（`SELECT id, max(random()) FROM t`）は、以前の`bare column`でなく未対応関数のエラーで拒否する。
+- **順序**: 本家と同じく結果列・HAVING・WHERE・ON・ORDER BY・GROUP BYの順に名前を解決し（本家はONをWHEREの後ろの項として解決する。以前のSQLikeはONを最初に検査していた）、集約の結果列の検査（bare column・代表行）はその後に行う。GROUP BYの項はその中で順に検査する（`GROUP BY nosuch, r`は`no such column: nosuch`、`GROUP BY r, nosuch`は`misuse of aliased window function r`）。`SELECT g AS k, count(*) FROM t GROUP BY t.k`は`no such column: t.k`になる。未対応の関数を読む形（`SELECT id, max(random()) FROM t`）は、以前の`bare column`でなく未対応関数のエラーで拒否する。
 
-ORDER BYのAS名・列番号・式の中のAS名は以前から本家と同じく解決している（[window-order.md](window-order.md)）。
+ORDER BYのAS名・列番号・式の中のAS名は以前から本家と同じく解決している（[window-order.md](window-order.md)）。ORDER BYの単独の名前は、COLLATEの下（`ORDER BY c COLLATE BINARY`）でも`TRUE` / `FALSE`（`ORDER BY true`）でも、FROMの列より先にAS名の結果列を読む。以前は集約するSELECTでこれを`bare column`で拒否し、`SELECT n AS "true" FROM f ORDER BY true`は列`"true"`で並べていた。LIMIT・OFFSETは囲むSELECTの列もAS名も読まない（`LIMIT (SELECT k)`は`no such column: k`、AS名`"true"`があっても`LIMIT (SELECT true)`は真偽値）。
 
 ## 集約の結果列
 
@@ -28,7 +28,7 @@ ORDER BYのAS名・列番号・式の中のAS名は以前から本家と同じ�
 
 - GROUP BYの項の一番外のCOLLATEは外して比べる。`GROUP BY g COLLATE BINARY`はgroupの全行でgが同じ値なので結果列`g`を受理し、`GROUP BY g COLLATE NOCASE`はNOCASEの列`g`のGROUP BYと同じく最初の行の値を返す。
 - 列は解決した表で比べる。`SELECT t.g … GROUP BY g`と`SELECT g … GROUP BY t.g`は同じkeyになる。
-- 外側のSELECTの列はgroupごとに一つの値なので、bare columnとして拒否しない（`(SELECT count(*) + t.v FROM m)`）。
+- 外側のSELECTの列はgroupごとに一つの値なので、bare columnとして拒否しない（`(SELECT count(*) + t.v FROM m)`）。外側の列を名指す`TRUE` / `FALSE`も同じ。
 
 ### subquery
 
@@ -36,13 +36,13 @@ ORDER BYのAS名・列番号・式の中のAS名は以前から本家と同じ�
 
 SQLikeは、このSELECTのFROMの列のうちGROUP BYの項が名指す列（COLLATEの下の列を含む）だけを読めるscopeで、subqueryを検証する。通れば受理し、従来の集約と同じく各groupの最初の行で評価する。読めない列に触れるsubqueryは`unsupported SQL: subquery in aggregate output`で拒否する。MIN / MAXのあるSELECTは代表行の同点検査がsubqueryの読む列を見ないため、このSELECTの列を読まないsubqueryだけを受理する。結果列・HAVING・ORDER BYのscalar subquery・EXISTS・IN SELECTに同じ規則を使う。
 
-- `GROUP BY true`は列`"true"`があればその列のkeyになる。
+- `GROUP BY true`は列`"true"`があればその列のkeyになり、`GROUP BY f."true"`と同じkeyとして比べる。
 - RIGHT / FULL JOIN USINGの列は、修飾のない名前（両側を合わせた値）と修飾名（片側の値）が同じgroupの中で異なりうる。両方をGROUP BYに書いたときだけ、subqueryからどちらの名前でも読める。INNER / LEFT JOINでは同じ値なので、どちらか一方で足りる。
 - ORDER BYは、FROMの列にない名前をそのORDER BYが名指すAS名の結果列として読む（`ORDER BY k + 1`、`ORDER BY (SELECT k)`）。結果列がGROUP BYの項からなる式（集約・windowなし）なら受理する。集約の結果列を読むsubquery（`ORDER BY (SELECT c)`、`c`は`count(*)`）とMIN / MAXのあるSELECTのものは拒否する。
 
 ### 外側の集約
 
-本家は、引数がそのsubqueryの列を読まず外側のSELECTの列だけを読む集約関数を、その外側のSELECTの集約にする（`sqlite3ReferencesSrcList`）。`SELECT (SELECT sum(t.w)) FROM t`は全行の合計の1行を返す。SQLikeは以前、これをsubqueryの1行の集約として行ごとに計算していた（値も行数も異なる）。現在はsubqueryの結果列・HAVING・ORDER BYにこの形の集約があれば`unsupported SQL: outer aggregate in subquery`で拒否する。引数の中のsubqueryも、それが読む列を数える（`sum(t.w + (SELECT 0))`は外側の集約）。`TRUE`・`FALSE`も列を名指せば数える（`sum(true)`）。
+本家は、引数がそのsubqueryの列を読まず外側のSELECTの列だけを読む集約関数を、その外側のSELECTの集約にする（`sqlite3ReferencesSrcList`）。`SELECT (SELECT sum(t.w)) FROM t`は全行の合計の1行を返す。SQLikeは以前、これをsubqueryの1行の集約として行ごとに計算していた（値も行数も異なる）。現在はsubqueryの結果列・HAVING・ORDER BYにこの形の集約があれば`unsupported SQL: outer aggregate in subquery`で拒否する。引数の中のsubqueryも、それが読む列を数える（`sum(t.w + (SELECT 0))`は外側の集約）。`TRUE`・`FALSE`も列を名指せば数える（`sum(true)`）。判定ではsubqueryを、このSELECTの行を読めなくして一度検証し、失敗したときだけ外側の行も変えて検証する。中の集約の結果列の検査は通常の準備で済んでいるので、判定の検証では繰り返さない。入れ子の集約のsubqueryは段ごとに定数回の検証で済み、本家の入れ子の上限（5段ほど）までの準備はmainの3倍以内である。
 
 ## 残る差
 

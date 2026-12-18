@@ -26,7 +26,7 @@
 
 NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表のPRIMARY KEY列。rowid表の他のPRIMARY KEY列はNULLを許す（本家と同じ）。`a INTEGER PRIMARY KEY DESC`はrowidの別名ではなく、`PRIMARY KEY(a DESC)`は別名になる。
 
-`declared`は整数演算の桁あふれを仮定せず、読むREALの値は有限とする。`sound`では整数の`+ - * /`がREALになりうる。無限大に出会いうる算術（`inf - inf`、`inf * 0`、`inf / inf`、REALの`sum` / `total` / `avg`）はNaNになり、本家はNULLを返すので、`sound`ではNULL可にする。REAL / TEXT / BLOBは無限大を読みうる（`'1e999'`）。`declared`でも無限大のリテラル（`v * 1e999`）は数える。
+`declared`は整数演算の桁あふれを仮定せず、読むREALの値は有限とする。`sound`では整数の`+ - * /`がREALになりうる。無限大に出会いうる算術（`inf - inf`、`inf * 0`、`inf / inf`、REALの`sum` / `total` / `avg`）はNaNになり、本家はNULLを返すので、`sound`ではNULL可にする。REAL / TEXT / BLOBは無限大を読みうる（`'1e999'`）。`declared`はREALの算術が無限大へ桁あふれしないとも仮定するが、式に書いた無限大のリテラルは式のどこにあっても数える（`(1e999 + 0) * 0`、`total(CASE … THEN 1e999 ELSE -1e999 END)`はNULL可）。
 
 ## 本家で確かめた規則
 
@@ -43,7 +43,7 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 ## パラメータ
 
-比較（`=`、`<`、`IS`、LIKE、IN、BETWEEN、CASEの基準式）の相手、INSERTのVALUES / SELECTの列（`*`を展開した位置で、compoundの全armについて）、UPDATEのSETの列の型を和集合で取る。UPDATE … FROMのSET / WHEREは対象表（別名の下）とFROMを結合したscopeで型付けする。`IS`の相手とNULL可の列への書込み、INTEGER PRIMARY KEYへのINSERTはNULLを許す。LIMIT / OFFSETはI。文脈のないパラメータは全型・NULL可。同じ名前・番号のパラメータは一つにまとめる。`bindType`はIとRに`bigint | number`を許す（JSのnumberはREAL、bigintはINTEGERでbindされ、列・比較が変換する）。
+比較（`=`、`<`、`IS`、LIKE、IN、BETWEEN、CASEの基準式）の相手、INSERTのVALUES / SELECTの列（`*`を展開した位置で、compoundの全armについて）、UPDATEのSETの列の型を和集合で取る。UPDATE … FROMのSET / WHEREは対象表（別名の下）とFROMを結合したscopeで、FROMのONは対象表を含まないFROMのscopeで型付けする（本家もONから対象表を読めない）。INSERT SELECTの列の位置は、ONが結果列のAS名を読んでも変わらない。`IS`の相手とNULL可の列への書込み、INTEGER PRIMARY KEYへのINSERTはNULLを許す。LIMIT / OFFSETはI。文脈のないパラメータは全型・NULL可。同じ名前・番号のパラメータは一つにまとめる。`bindType`はIとRに`bigint | number`を許す（JSのnumberはREAL、bigintはINTEGERでbindされ、列・比較が変換する）。
 
 ## 検証
 
@@ -51,7 +51,7 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 - 精度: 両モードの`rowType` / `paramsType` / パラメータ名・番号・`kind`と出所をgoldenで固定。
 - 出所: 69文（列・view・CTE・subquery・compound・RIGHT / FULL JOINのUSING・json_each / json_tree・sqlite_schema・RETURNING）で、本家の`columns()`の名前・表・列・宣言型と一致。
-- 健全性: 57の読取りと4つのRETURNINGを、空の表、宣言に従うデータ（`declared`）、全列に全storage class・int64の両端・数値らしい文字列・無限大を入れたデータ（`sound`）で実行し、本家とSQLikeの6経路（通常SQL・portable AOT・binary defined × JS / Wasm）が返す全ての値が記述した型に入ることを確かめる。本家がエラーにする文（`abs`の桁あふれ、JSONへのBLOB）は敵対データでだけ除く。宣言モードの記述を敵対データへ当てると155件の違反を検出することも確認した。
+- 健全性: 60の読取りと4つのRETURNINGを、空の表、宣言に従うデータ（`declared`）、全列に全storage class・int64の両端・数値らしい文字列・無限大を入れたデータ（`sound`）で実行し、本家とSQLikeの6経路（通常SQL・portable AOT・binary defined × JS / Wasm）が返す全ての値が記述した型に入ることを確かめる。本家がエラーにする文（`abs`の桁あふれ、JSONへのBLOB）は敵対データでだけ除く。宣言モードの記述を敵対データへ当てると184件の違反を検出することも確認した。
 - `tests/npm-packages.test.ts`: tarballの`@mizchi/sqlike/compiler`から`describeCatalog`を呼ぶ。
 
 ### 見つかったengineの差

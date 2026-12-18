@@ -44,7 +44,7 @@ SQLite stores any value in a column that is not STRICT, converting it only by th
 | no type | any | any |
 | STRICT column | its type (ANY: any) | its type (ANY: any) |
 
-`declared` trusts the declared types and assumes that integer arithmetic does not overflow and that the REAL values it reads are finite. `sound` assumes only what SQLite enforces: STRICT types, NOT NULL, the INTEGER PRIMARY KEY and affinity conversions; integer `+ - * /` may give REAL on overflow, and arithmetic that can meet an infinity (`inf - inf`, `inf * 0`, `inf / inf`, and `sum`, `total`, `avg` of REAL values) may give NaN, which SQLite returns as NULL.
+`declared` trusts the declared types and assumes that integer arithmetic does not overflow, that the REAL values it reads are finite and that REAL arithmetic does not overflow to an infinity; an infinity written in the query (`1e999`) still counts wherever it appears, so `(1e999 + 0) * 0` and `total(CASE … THEN 1e999 ELSE -1e999 END)` may be NULL. `sound` assumes only what SQLite enforces: STRICT types, NOT NULL, the INTEGER PRIMARY KEY and affinity conversions; integer `+ - * /` may give REAL on overflow, and arithmetic that can meet an infinity (`inf - inf`, `inf * 0`, `inf / inf`, and `sum`, `total`, `avg` of REAL values) may give NaN, which SQLite returns as NULL.
 
 ```ts
 describeCatalog(source, { types: 'sound' });

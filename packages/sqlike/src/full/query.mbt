@@ -1235,17 +1235,34 @@ fn resolve_result_names(
     substitute_aliases(e, aliases, row)
   }
 
-  // resolveSelectStep resolves HAVING, then WHERE, which holds ON.
-  let having = copy(select.having)
-  let predicate = copy(select.predicate)
+  // An AS name of a window fails where resolveSelectStep meets it: after the
+  // result columns and the clauses it resolves first.
+  fn deferred(e : Expr, error : Ref[SqlError?]) -> Expr {
+    copy(e) catch {
+      failure => {
+        error.val = Some(failure)
+        e
+      }
+    }
+  }
+
+  // resolveSelectStep resolves HAVING, then WHERE, which holds ON after its
+  // own terms.
+  let having_error : Ref[SqlError?] = Ref(None)
+  let predicate_error : Ref[SqlError?] = Ref(None)
+  let on_errors : Array[Ref[SqlError?]] = []
+  let having = deferred(select.having, having_error)
+  let predicate = deferred(select.predicate, predicate_error)
   let sources = if joined {
     let sources : Array[Source] = []
     for s in select.sources {
+      let error = Ref(None)
+      on_errors.push(error)
       sources.push(
         if FEATURE_JSON_TABLE && json_table_source(s) {
           s
         } else {
-          { ..s, on: copy(s.on), }
+          { ..s, on: deferred(s.on, error), }
         },
       )
     }
@@ -1261,14 +1278,16 @@ fn resolve_result_names(
   let mut late : String? = None
   let mut before = select.groups.length()
   let groups : Array[Expr] = []
+  let group_errors : Array[Ref[SqlError?]] = []
   for i, g in select.groups {
+    group_errors.push(Ref(None))
     // The terms after one out of 1..65535 are never resolved.
     if early is Some(_) {
       groups.push(g)
       continue
     }
     guard order_integer(skip_collations(g)) is Some(n) else {
-      groups.push(copy(g))
+      groups.push(deferred(g, group_errors[i]))
       continue
     }
     let message = sql_ordinal(i + 1) +
@@ -1305,37 +1324,63 @@ fn resolve_result_names(
     Some(_) => early
     None => late
   }
-  match failure {
-    Some(message) => {
-      // The result columns, HAVING, WHERE, ORDER BY and the GROUP BY terms
-      // SQLite resolves before the number fail first.
-      let base = selection_source_context(resolved, context, parts=keep.val)
-      let output = project_template(resolved.projections, base)
-      let scope = {
-        ..result_name_scope(resolved, base),
-        forbid_json_inputs: true,
+  let failed_on = on_errors.search_by(e => e.val is Some(_))
+  let copy_failed = having_error.val is Some(_) ||
+    predicate_error.val is Some(_) ||
+    failed_on is Some(_) ||
+    group_errors.iter().any(e => e.val is Some(_))
+  guard failure is Some(_) || copy_failed else { return resolved }
+  // The result columns, HAVING, WHERE, ON, ORDER BY and the GROUP BY terms
+  // SQLite resolves before a failing term or number fail first.
+  let base = selection_source_context(
+    resolved,
+    context,
+    conditions=false,
+    parts=keep.val,
+  )
+  let output = project_template(resolved.projections, base)
+  let scope = { ..result_name_scope(resolved, base), forbid_json_inputs: true, }
+  if having_error.val is Some(error) {
+    raise error
+  }
+  prepare_expression(resolved.having, scope, true, false)
+  if predicate_error.val is Some(error) {
+    raise error
+  }
+  prepare_expression(resolved.predicate, scope, false, false)
+  ignore(
+    selection_source_context(
+      resolved,
+      context,
+      conditions_before=failed_on,
+      parts=keep.val,
+    ),
+  )
+  if failed_on is Some(i) && on_errors[i].val is Some(error) {
+    raise error
+  }
+  if select.compound is None {
+    for k, o in select.orders {
+      if order_position(k, o, width) is None {
+        prepare_expression(
+          ordering_expression(o.expression),
+          { ..base, row: output + base.row, },
+          true,
+          true,
+        )
       }
-      prepare_expression(resolved.having, scope, true, false)
-      prepare_expression(resolved.predicate, scope, false, false)
-      if select.compound is None {
-        for k, o in select.orders {
-          if order_position(k, o, width) is None {
-            prepare_expression(
-              ordering_expression(o.expression),
-              { ..base, row: output + base.row, },
-              true,
-              true,
-            )
-          }
-        }
-      }
-      for i, g in groups {
-        if i < before && order_integer(skip_collations(g)) is None {
-          prepare_group_term(g, result_name_scope(resolved, base))
-        }
-      }
-      fail(message)
     }
+  }
+  for i, g in groups {
+    if group_errors[i].val is Some(error) {
+      raise error
+    }
+    if i < before && order_integer(skip_collations(g)) is None {
+      prepare_group_term(g, result_name_scope(resolved, base))
+    }
+  }
+  match failure {
+    Some(message) => fail(message)
     None => resolved
   }
 }
@@ -1438,7 +1483,13 @@ fn order_references(
     while bare is Collate(inner, _) {
       bare = inner
     }
-    if bare is Column("", name) &&
+    // TRUE and FALSE are names here too (sqlite3ExprIdToTrueFalse).
+    let name = match bare {
+      Column("", name) => Some(name)
+      TruthLiteral(v) => Some(if v { "true" } else { "false" })
+      _ => None
+    }
+    if name is Some(name) &&
       names.iter().find_first(entry => entry.0 == identifier(name))
       is Some((_, j, slot)) {
       references.push((j, slot))
@@ -1536,6 +1587,7 @@ fn selection_source_context(
   select : Selection,
   context : Evaluation,
   conditions~ : Bool = true,
+  conditions_before~ : Int32? = None,
   parts~ : SourceParts? = None,
   keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Evaluation raise SqlError {
@@ -1586,7 +1638,11 @@ fn selection_source_context(
       } else {
         source.on
       }
-      if conditions {
+      let checked = match conditions_before {
+        Some(n) => i < n
+        None => true
+      }
+      if conditions && checked {
         prepare_expression(
           condition,
           {
@@ -1625,10 +1681,17 @@ fn selection_template(
   } else {
     resolve_result_names(select, context, keep~)
   }
-  let base = selection_source_context(select, context, parts=keep.val)
+  let only_sources = FEATURE_UPDATE_FROM && source_only
+  let base = selection_source_context(
+    select,
+    context,
+    conditions=only_sources,
+    parts=keep.val,
+    keep~,
+  )
   let ctes = base.ctes
   let row = base.row
-  if FEATURE_UPDATE_FROM && source_only {
+  if only_sources {
     return row
   }
   // resolveSelectStep resolves the result columns, HAVING, WHERE, ORDER BY
@@ -1648,6 +1711,8 @@ fn selection_template(
     false,
     false,
   )
+  // SQLite resolves ON as terms of WHERE, after its own.
+  ignore(selection_source_context(select, context, parts=keep.val))
   if CAP_QUERY_COMPOUND && select.compound is Some(arms) {
     let templates = [output]
     for (op, arm) in arms {
@@ -1713,7 +1778,8 @@ fn limit_scope(
   context : Evaluation,
   base : Evaluation,
 ) -> Evaluation raise SqlError {
-  let scope = { ..base, row: [], outer: [], }
+  // LIMIT and OFFSET see no enclosing query, nor its AS names.
+  let scope = { ..base, row: [], outer: [], result_names: [], }
   guard CAP_QUERY_CTE &&
     !select.ctes.is_empty() &&
     (has_subquery(select.limit) || has_subquery(select.offset)) else {

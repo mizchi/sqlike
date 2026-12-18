@@ -148,6 +148,14 @@ const aliases = [
   'SELECT v AS "true" FROM t ORDER BY true DESC, id',
   'SELECT v AS "false", count(*) FROM t GROUP BY false',
   'SELECT v FROM t WHERE EXISTS (SELECT 1 WHERE true) ORDER BY id',
+  'SELECT n AS "true" FROM f ORDER BY true DESC',
+  'SELECT n AS "true", count(*) FROM f GROUP BY n ORDER BY true COLLATE BINARY DESC',
+  // An ORDER BY AS name under COLLATE is still the AS name.
+  "SELECT count(*) AS c FROM t ORDER BY c COLLATE BINARY",
+  "SELECT g AS k, count(*) AS c FROM t GROUP BY g ORDER BY c COLLATE BINARY, k",
+  // LIMIT and OFFSET see no AS name of an enclosing query.
+  'SELECT 1 AS "true" WHERE EXISTS (SELECT 1 LIMIT (SELECT true))',
+  'SELECT n FROM f WHERE EXISTS (SELECT 1 LIMIT 1 OFFSET (SELECT true))',
   "SELECT * FROM c4",
   "SELECT v, id FROM c3 WHERE v > 1 ORDER BY id",
 ];
@@ -208,6 +216,9 @@ const subqueries = [
   "SELECT v + 1 AS v FROM t GROUP BY v ORDER BY (SELECT v) DESC",
   // A column named TRUE, and USING columns, as GROUP BY keys.
   "SELECT true, (SELECT true), count(*) FROM f GROUP BY true",
+  'SELECT true, count(*) FROM f GROUP BY f."true"',
+  'SELECT f."true", count(*) FROM f GROUP BY true',
+  "SELECT (SELECT count(*) + true FROM m) FROM f",
   "SELECT k, (SELECT k), (SELECT l.k), count(*) FROM l JOIN q USING(k) GROUP BY k",
   "SELECT k, (SELECT l.k), count(*) FROM l LEFT JOIN q USING(k) GROUP BY k",
   "SELECT (SELECT k), (SELECT l.k), count(*) FROM l FULL JOIN q USING(k) GROUP BY k, l.k",
@@ -235,6 +246,22 @@ const failures: [string, RegExp][] = [
   // GROUP BY terms resolve in turn, aggregates allowed until the last; one
   // out of 1..65535 stops them.
   ["SELECT row_number() OVER () AS r FROM t GROUP BY 0, r", /^1st GROUP BY term out of range - should be between 1 and 1$/],
+  // Errors come in SQLite's order of terms and clauses.
+  ["SELECT row_number() OVER () AS r FROM t GROUP BY nosuch, r", /^no such column: nosuch$/],
+  ["SELECT row_number() OVER () AS r FROM t GROUP BY r, nosuch", /^misuse of aliased window function r$/],
+  ["SELECT row_number() OVER () AS r, count(*) FROM t WHERE nosuch GROUP BY v HAVING r > 0", /^misuse of aliased window function r$/],
+  ["SELECT row_number() OVER () AS r, count(*) FROM t WHERE nosuch GROUP BY r", /^no such column: nosuch$/],
+  ["SELECT row_number() OVER () AS r, count(*) FROM t JOIN t AS b ON r GROUP BY nosuch", /^misuse of aliased window function r$/],
+  ["SELECT 1 AS k WHERE EXISTS (SELECT 1 LIMIT (SELECT k))", /^no such column: k$/],
+  // ON is resolved as a WHERE term, after WHERE's own.
+  ["SELECT nosuch0 FROM t JOIN m ON nosuch1", /^no such column: nosuch0$/],
+  ["SELECT count(*) FROM t JOIN m ON nosuch1 WHERE nosuch2", /^no such column: nosuch2$/],
+  ["SELECT count(*) FROM t JOIN m ON nosuch1 GROUP BY v HAVING nosuch2", /^no such column: nosuch2$/],
+  ["SELECT count(*) FROM t JOIN m ON nosuch1 ORDER BY nosuch2", /^no such column: nosuch1$/],
+  ["SELECT row_number() OVER () AS r FROM t JOIN m ON r WHERE nosuch", /^no such column: nosuch$/],
+  ["SELECT row_number() OVER () AS r FROM t JOIN m ON nosuch WHERE r", /^misuse of aliased window function r$/],
+  ["SELECT row_number() OVER () AS r FROM t JOIN m ON nosuch JOIN u ON r", /^no such column: nosuch$/],
+  ["SELECT row_number() OVER () AS r FROM t JOIN m ON r JOIN u ON nosuch", /^misuse of aliased window function r$/],
   ["SELECT count(*) FROM t GROUP BY row_number() OVER (), 0", /^misuse of window function row_number\(\)$/],
   ["SELECT v FROM t GROUP BY count(*), 0", /^2nd GROUP BY term out of range - should be between 1 and 1$/],
   ["SELECT v FROM t GROUP BY count(*), 5", /^2nd GROUP BY term out of range - should be between 1 and 1$/],

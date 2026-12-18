@@ -490,17 +490,47 @@ fn Typing::infinite(self : Typing, e : Expr, t : SqlType) -> Bool {
   if self.sound {
     (t.mask & TYPE_INFINITE) != 0 && !finite_literal(e)
   } else {
-    infinite_literal(e)
+    contains_infinite_literal(e)
   }
 }
 
 ///|
-fn infinite_literal(e : Expr) -> Bool {
+/// Whether `e` spells an infinite REAL literal anywhere in it. `declared`
+/// reads columns and parameters as finite and REAL arithmetic as not
+/// overflowing, but a written 1e999 is infinite in any mode.
+fn contains_infinite_literal(e : Expr) -> Bool {
   match e {
     Literal(Real(r)) => !finite(r)
-    Unary("-", x) | Unary("+", x) => infinite_literal(x)
+    Unary(_, x) | Collate(x, _) | Cast(x, _) => contains_infinite_literal(x)
+    Binary(_, a, b) =>
+      contains_infinite_literal(a) || contains_infinite_literal(b)
+    Between(a, b, c) =>
+      contains_infinite_literal(a) ||
+      contains_infinite_literal(b) ||
+      contains_infinite_literal(c)
+    Call(_, args) | Window(_, args, _, _, _) =>
+      args.iter().any(contains_infinite_literal)
+    Case(operand, branches, otherwise) =>
+      (match operand {
+        Some(x) => contains_infinite_literal(x)
+        None => false
+      }) ||
+      branches
+      .iter()
+      .any(b => contains_infinite_literal(b.0) || contains_infinite_literal(b.1)) ||
+      contains_infinite_literal(otherwise)
+    ScalarSelect(s) => selection_has_infinite_literal(s)
     _ => false
   }
+}
+
+///|
+fn selection_has_infinite_literal(s : Selection) -> Bool {
+  s.projections.iter().any(p => contains_infinite_literal(p.expression)) ||
+  (match s.compound {
+    Some(parts) => parts.iter().any(p => selection_has_infinite_literal(p.1))
+    None => false
+  })
 }
 
 ///|
@@ -819,9 +849,13 @@ fn Typing::aggregate_call(
     None => TYPE_INTEGER
   }
   // A sum of REAL values that overflows both ways is NaN, which reads NULL.
-  let nan = self.sound &&
-    (name == "sum" || name == "total" || name == "avg") &&
-    (x & TYPE_INFINITE) != 0
+  // `declared` assumes finite values, except where 1e999 is written.
+  let nan = (name == "sum" || name == "total" || name == "avg") &&
+    (if self.sound {
+      (x & TYPE_INFINITE) != 0
+    } else {
+      args.iter().any(contains_infinite_literal)
+    })
   let nulls = if empty || filtered || nan || (x & TYPE_NULL) != 0 {
     TYPE_NULL
   } else {
@@ -1176,9 +1210,10 @@ fn Typing::note_inserted(
     }
   }
   let stars = arms.any(arm => arm.projections.any(p => p.expression is Star(_)))
-  // The arms see the CTEs of the first.
+  // The arms see the CTEs of the first. Only the layout of each FROM row is
+  // needed, not its ON clauses, which may name an AS name.
   let first = if stars {
-    selection_source_context(select, ctx) catch {
+    selection_source_context(select, ctx, conditions=false) catch {
       _ => return
     }
   } else {
@@ -1190,7 +1225,11 @@ fn Typing::note_inserted(
     } else if i == 0 {
       first.row
     } else {
-      selection_source_context(arm, { ..ctx, ctes: first.ctes, }).row catch {
+      selection_source_context(
+        arm,
+        { ..ctx, ctes: first.ctes, },
+        conditions=false,
+      ).row catch {
         _ => continue
       }
     }
@@ -1282,6 +1321,12 @@ fn Typing::statement(
           row: row.map(b => { ..b, qualifier, }) + base.row,
         }
         self.setters(table, setters, joined)
+        // ON reads the FROM sources, as in SELECT, not the UPDATE target.
+        for from in source.sources {
+          if !(FEATURE_JSON_TABLE && json_table_source(from)) {
+            self.observe(from.on, base, scope)
+          }
+        }
         self.observe(source.predicate, joined, scope)
         return ("update", self.projections(returning, returning_context))
       }

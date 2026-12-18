@@ -96,9 +96,12 @@ fn validate_group_output(
       let name = if value { "true" } else { "false" }
       match group_order_alias(scope, name) {
         Some(target) => validate_group_output(target, { ..scope, aliases: [], })
+        // A column of the name reads like one: an enclosing query's holds one
+        // value for every group.
         None =>
           if !scope.representative &&
-            find_context(scope.context, "", name) is Some(_) {
+            find_context(scope.context, "", name) is Some(_) &&
+            !outer_column(scope.context, "", name) {
             fail("unsupported SQL: bare column in aggregate output")
           }
       }
@@ -174,6 +177,28 @@ fn outer_column(context : Evaluation, q : String, n : String) -> Bool {
 }
 
 ///|
+/// How many probes are running. A probe prepares a subquery again, in a scope
+/// with some rows unreadable, only to learn whether it reads them. Ordinary
+/// preparation has already checked that subquery, so the SELECTs inside a
+/// probe skip their aggregate-output checks, whose own probes would otherwise
+/// repeat at every level of nesting.
+let output_probes : Ref[Int32] = Ref(0)
+
+///|
+/// Whether `select`, a subquery of `context`, fails to prepare there.
+fn probe_fails(select : Selection, context : Evaluation) -> Bool {
+  output_probes.val += 1
+  let failed = try {
+    ignore(selection_template(select, context.nested()))
+    false
+  } catch {
+    _ => true
+  }
+  output_probes.val -= 1
+  failed
+}
+
+///|
 /// A subquery of aggregate output reads a group's first row, which SQLite
 /// fills in for every column (the MIN/MAX row when there is one). Accept one
 /// that reads only GROUP BY columns of this SELECT, whose values that row
@@ -182,13 +207,7 @@ fn validate_group_subquery(
   select : Selection,
   scope : GroupOutputScope,
 ) -> Unit raise SqlError {
-  let keyed = try {
-    ignore(selection_template(select, scope.keyed.nested()))
-    true
-  } catch {
-    _ => false
-  }
-  if !keyed {
+  if probe_fails(select, scope.keyed) {
     ignore(selection_template(select, scope.named.nested()))
     fail("unsupported SQL: subquery in aggregate output")
   }
@@ -224,24 +243,21 @@ fn aggregate_references(
     }
   }
 
-  fn fails(s : Selection, ctx : Evaluation) -> Bool {
-    try {
-      ignore(selection_template(s, ctx.nested()))
-      false
-    } catch {
-      _ => true
-    }
-  }
-
   fn subquery(s : Selection) -> Unit {
-    // One that does not prepare fails with its own error elsewhere.
-    if fails(s, context) {
+    // Once the aggregate reads this SELECT it is this SELECT's.
+    if own.val {
       return
     }
-    if fails(s, { ..context, row: unreadable_row(context.row), }) {
-      own.val = true
-    }
-    if fails(s, { ..context, outer: context.outer.map(unreadable_row), }) {
+    if probe_fails(s, { ..context, row: unreadable_row(context.row), }) {
+      // It reads this SELECT unless it fails on its own, with its own error
+      // elsewhere.
+      if !probe_fails(s, context) {
+        own.val = true
+      }
+    } else if probe_fails(s, {
+        ..context,
+        outer: context.outer.map(unreadable_row),
+      }) {
       other.val = true
     }
   }
@@ -367,6 +383,9 @@ fn validate_aggregate_output(
   context : Evaluation,
   output : Environment,
 ) -> Unit raise SqlError {
+  if output_probes.val > 0 {
+    return
+  }
   if !context.outer.is_empty() &&
     (
       CAP_FUNCTION_AGGREGATES ||
@@ -504,8 +523,27 @@ fn validate_grouped_selection(
       )
     }),
   }
-  for o in select.orders {
-    if o.expression is Column("", name) {
+  // A term that names a result column, by AS name (under COLLATE, TRUE and
+  // FALSE included), number or equal expression, sorts by that column
+  // (`order_references`, as `query_order_keys` evaluates it).
+  let references = if select.compound is None {
+    order_references(
+      select,
+      select.projections.map(p => p.expression),
+      offsets,
+      context.row,
+      context,
+    )
+  } else {
+    select.orders.map(_ => (-1, -1))
+  }
+  for k, o in select.orders {
+    let j = references[k].0
+    if j >= 0 {
+      validate_group_output(select.projections[j].expression, scope)
+      continue
+    }
+    if select.compound is Some(_) && o.expression is Column("", name) {
       let aliases = select.projections.filter(p => {
         identifier(p.label) == identifier(name)
       })
