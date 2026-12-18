@@ -50,13 +50,20 @@ fn compound_relation(
 ) -> Relation raise SqlError {
   let output = selection_template(select, context)
   let ctes : Map[String, Relation] = Map(context.ctes.to_array())
+  // An EXISTS ignores the compound's ORDER BY, so its arms take no copy of
+  // it. The first arm's FROM subqueries are bound here.
+  let arm_orders = compound_arm_orders(
+    select,
+    output.length(),
+    !existence && !select.orders.is_empty(),
+  )
   if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      ctes[identifier(name)] = statement_cte(select, name, selection, {
-        ..context,
-        ctes,
-      })
-    }
+    bind_select_ctes(
+      select,
+      ctes,
+      context,
+      select_judge(select, arm_orders[0] is Some(_), false, existence),
+    )
   }
   let ctx = { ..context, ctes, }
   let core = {
@@ -67,7 +74,13 @@ fn compound_relation(
     limit: Literal(Integer(-1L)),
     offset: Literal(Integer(0L)),
   }
-  let mut rows = select_relation_in(core, ctx, false).rows
+  let mut rows = select_relation_in(
+      core,
+      ctx,
+      false,
+      group_order=arm_orders[0],
+      noop=existence,
+    ).rows
   fn same(a : Environment, b : Environment) -> Bool {
     a.length() == b.length() &&
     a
@@ -78,8 +91,15 @@ fn compound_relation(
     .all(v => v)
   }
   if select.compound is Some(arms) {
-    for (op, arm) in arms {
-      let right = select_relation_in(arm, ctx, false).rows
+    for k, pair in arms {
+      let (op, arm) = pair
+      let right = select_relation_in(
+          arm,
+          ctx,
+          false,
+          group_order=arm_orders[k + 1],
+          noop=existence,
+        ).rows
       if op == "union all" {
         rows = rows + right
       } else {
@@ -178,6 +198,52 @@ fn compound_relation(
     },
     template: output,
   }
+}
+
+///|
+/// The DESC flags of the ORDER BY copy each arm of a compound takes, in arm
+/// order (multiSelectOrderBy), when `ordered`. Below an operator other than
+/// UNION ALL the copy goes on with each result column no term names,
+/// ascending, and the arms below it take that longer copy, all ascending
+/// when the compound has no ORDER BY: SQLite then drops their FROM
+/// subqueries' ORDER BY as under one. The other arms take none.
+fn compound_arm_orders(
+  select : Selection,
+  width : Int32,
+  ordered : Bool,
+) -> Array[Array[Bool]?] raise SqlError {
+  let arms = select.compound.unwrap_or([])
+  let (flags, extended) = if ordered {
+    let named = select.orders.map(o => {
+      compound_order_index(select, ordering_expression(o.expression), width)
+    })
+    let flags = select.orders.map(o => o.descending)
+    (
+      flags,
+      flags +
+      Array::makei(width, i => i)
+      .filter(i => !named.contains(i))
+      .map(_ => false),
+    )
+  } else {
+    ([], Array::make(width, false))
+  }
+  Array::makei(arms.length() + 1, k => {
+    let from = if k == 0 { 0 } else { k - 1 }
+    let mut distinct = false
+    for j = from; j < arms.length(); j = j + 1 {
+      if arms[j].0 != "union all" {
+        distinct = true
+      }
+    }
+    if distinct {
+      Some(extended)
+    } else if ordered {
+      Some(flags)
+    } else {
+      None
+    }
+  })
 }
 
 ///|

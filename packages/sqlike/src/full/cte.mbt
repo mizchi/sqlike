@@ -84,12 +84,13 @@ fn execute_cte(
   name : String,
   query : Selection,
   ctx : Evaluation,
+  scope~ : OrderJudge? = None,
 ) -> Relation raise SqlError {
   if !CAP_QUERY_RECURSIVE_CTE || !recursive_cte(owner, name, query) {
     return cte_names(
       owner,
       name,
-      select_relation_in(query, { ..ctx, depth: ctx.depth + 1, }, false),
+      select_relation_in(query, { ..ctx, depth: ctx.depth + 1, }, false, scope~),
     )
   }
   execute_recursive_cte(owner, name, query, ctx)

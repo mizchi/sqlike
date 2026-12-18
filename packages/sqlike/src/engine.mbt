@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 9ab6a3b3734fbe36c2361237cd04972ae9ee88f79fad876783bf000a2669b004
+// Source SHA256: 9605ec57302d82ef273f68ee23b6a21a933445e8fffcc853e58b5f1b982ab45c
 
 // Source: aggregate_filter.mbt
 
@@ -5034,13 +5034,20 @@ fn compound_relation(
 ) -> Relation raise SqlError {
   let output = selection_template(select, context)
   let ctes : Map[String, Relation] = Map(context.ctes.to_array())
+  // An EXISTS ignores the compound's ORDER BY, so its arms take no copy of
+  // it. The first arm's FROM subqueries are bound here.
+  let arm_orders = compound_arm_orders(
+    select,
+    output.length(),
+    !existence && !select.orders.is_empty(),
+  )
   if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      ctes[identifier(name)] = statement_cte(select, name, selection, {
-        ..context,
-        ctes,
-      })
-    }
+    bind_select_ctes(
+      select,
+      ctes,
+      context,
+      select_judge(select, arm_orders[0] is Some(_), false, existence),
+    )
   }
   let ctx = { ..context, ctes, }
   let core = {
@@ -5051,7 +5058,13 @@ fn compound_relation(
     limit: Literal(Integer(-1L)),
     offset: Literal(Integer(0L)),
   }
-  let mut rows = select_relation_in(core, ctx, false).rows
+  let mut rows = select_relation_in(
+      core,
+      ctx,
+      false,
+      group_order=arm_orders[0],
+      noop=existence,
+    ).rows
   fn same(a : Environment, b : Environment) -> Bool {
     a.length() == b.length() &&
     a
@@ -5062,8 +5075,15 @@ fn compound_relation(
     .all(v => v)
   }
   if select.compound is Some(arms) {
-    for (op, arm) in arms {
-      let right = select_relation_in(arm, ctx, false).rows
+    for k, pair in arms {
+      let (op, arm) = pair
+      let right = select_relation_in(
+          arm,
+          ctx,
+          false,
+          group_order=arm_orders[k + 1],
+          noop=existence,
+        ).rows
       if op == "union all" {
         rows = rows + right
       } else {
@@ -5162,6 +5182,52 @@ fn compound_relation(
     },
     template: output,
   }
+}
+
+///|
+/// The DESC flags of the ORDER BY copy each arm of a compound takes, in arm
+/// order (multiSelectOrderBy), when `ordered`. Below an operator other than
+/// UNION ALL the copy goes on with each result column no term names,
+/// ascending, and the arms below it take that longer copy, all ascending
+/// when the compound has no ORDER BY: SQLite then drops their FROM
+/// subqueries' ORDER BY as under one. The other arms take none.
+fn compound_arm_orders(
+  select : Selection,
+  width : Int32,
+  ordered : Bool,
+) -> Array[Array[Bool]?] raise SqlError {
+  let arms = select.compound.unwrap_or([])
+  let (flags, extended) = if ordered {
+    let named = select.orders.map(o => {
+      compound_order_index(select, ordering_expression(o.expression), width)
+    })
+    let flags = select.orders.map(o => o.descending)
+    (
+      flags,
+      flags +
+      Array::makei(width, i => i)
+      .filter(i => !named.contains(i))
+      .map(_ => false),
+    )
+  } else {
+    ([], Array::make(width, false))
+  }
+  Array::makei(arms.length() + 1, k => {
+    let from = if k == 0 { 0 } else { k - 1 }
+    let mut distinct = false
+    for j = from; j < arms.length(); j = j + 1 {
+      if arms[j].0 != "union all" {
+        distinct = true
+      }
+    }
+    if distinct {
+      Some(extended)
+    } else if ordered {
+      Some(flags)
+    } else {
+      None
+    }
+  })
 }
 
 ///|
@@ -5727,12 +5793,13 @@ fn execute_cte(
   name : String,
   query : Selection,
   ctx : Evaluation,
+  scope~ : OrderJudge? = None,
 ) -> Relation raise SqlError {
   if !CAP_QUERY_RECURSIVE_CTE || !recursive_cte(owner, name, query) {
     return cte_names(
       owner,
       name,
-      select_relation_in(query, { ..ctx, depth: ctx.depth + 1, }, false),
+      select_relation_in(query, { ..ctx, depth: ctx.depth + 1, }, false, scope~),
     )
   }
   execute_recursive_cte(owner, name, query, ctx)
@@ -15242,12 +15309,12 @@ fn stream_compound_rows(
   ignore(selection_template(select, context))
   let ctes : Map[String, Relation] = Map(context.ctes.to_array())
   if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      ctes[identifier(name)] = statement_cte(select, name, selection, {
-        ..context,
-        ctes,
-      })
-    }
+    bind_select_ctes(
+      select,
+      ctes,
+      context,
+      select_judge(select, !select.orders.is_empty(), false, false),
+    )
   }
   let ctx = { ..context, ctes, }
   stream.limit(select, ctx)
@@ -23736,10 +23803,22 @@ fn source_rows(
   params : Array[Value],
   ctes : Map[String, Relation],
   depth : Int32,
+  judge~ : OrderJudge? = None,
 ) -> Array[Environment] raise SqlError {
   guard depth <= 16 else { fail("SQL view/CTE recursion limit") }
   let name = source.name
   if ctes.get(identifier(name)) is Some(relation) {
+    if judge is Some(judge) {
+      if judge_drops(judge) &&
+        ctes.get(unordered_cte_key(name)) is Some(unordered) {
+        return source_column_rows(unordered.rows)
+      }
+      if judge.noop &&
+        flatten_allows(judge, source, true) &&
+        ctes.get(flattened_cte_key(name)) is Some(unordered) {
+        return source_column_rows(unordered.rows)
+      }
+    }
     return source_column_rows(relation.rows)
   }
   if identifier(name) == "sqlite_schema" || identifier(name) == "sqlite_master" {
@@ -23758,8 +23837,13 @@ fn source_rows(
         views.push(source)
       }
       defer (if tracked { ignore(views.pop()) })
+      // A view reads as a FROM subquery of its body.
+      let (evaluated, scope) = match judge {
+        Some(judge) => derived_order(judge, selection, source)
+        None => (selection, None)
+      }
       return source_column_rows(
-        select_rows(store, selection, params, depth + 1),
+        select_rows(store, evaluated, params, depth + 1, scope~),
       )
     }
   }
@@ -23896,6 +23980,9 @@ fn select_relation_in(
   prepared~ : PreparedSelection? = None,
   source_only~ : Bool = false,
   each~ : SelectStream? = None,
+  group_order~ : Array[Bool]? = None,
+  scope~ : OrderJudge? = None,
+  noop~ : Bool = false,
 ) -> Relation raise SqlError {
   // A streamed INSERT SELECT takes each row as it is computed
   // (`stream_selection_rows`), so no plan may produce the rows at once.
@@ -24019,13 +24106,20 @@ fn select_relation_in(
   } else {
     context.ctes
   }
+  // An EXISTS ignores its ORDER BY (IgnorableOrderby), as does an arm of
+  // an EXISTS compound (`noop`).
+  let judge = match scope {
+    Some(judge) => judge
+    None =>
+      select_judge(
+        select,
+        !existence && (!select.orders.is_empty() || group_order is Some(_)),
+        FEATURE_UPDATE_FROM && source_only,
+        existence || noop,
+      )
+  }
   if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      ctes[identifier(name)] = statement_cte(select, name, selection, {
-        ..context,
-        ctes,
-      })
-    }
+    bind_select_ctes(select, ctes, context, judge)
   }
   let json_budget : JsonTableBudget? = if FEATURE_JSON_TABLE &&
     select.sources.any(json_table_source) {
@@ -24052,9 +24146,14 @@ fn select_relation_in(
           input = joined.rows
           template = joined.template
         } else {
-          input = source_rows(store, source, params, ctes, depth).map(row => {
-            row.map(b => { ..b, qualifier: source.qualifier, })
-          })
+          input = source_rows(
+            store,
+            source,
+            params,
+            ctes,
+            depth,
+            judge=Some(judge),
+          ).map(row => row.map(b => { ..b, qualifier: source.qualifier, }))
           guard input.length() <= 100000 else {
             fail("SQL result resource limit")
           }
@@ -24079,9 +24178,14 @@ fn select_relation_in(
         if source.right == Some(true) && !FEATURE_OUTER_JOIN {
           fail("feature disabled: rightFullJoin")
         }
-        let right = source_rows(store, source, params, ctes, depth).map(row => {
-          row.map(b => { ..b, qualifier: source.qualifier, })
-        })
+        let right = source_rows(
+          store,
+          source,
+          params,
+          ctes,
+          depth,
+          judge=Some(judge),
+        ).map(row => row.map(b => { ..b, qualifier: source.qualifier, }))
         let empty = empty_source(store, source, ctes, params, depth)
         prepare_expression(
           source.on,
@@ -24149,12 +24253,57 @@ fn select_relation_in(
   input = input.filter(row => {
     truth(evaluate(select.predicate, { ..base, row, })) == 1
   })
+  // Legacy catalogs store a top-level row_number() as RowNumber; it is the
+  // window row_number() OVER (ORDER BY …) in its place.
+  let expressions = select.projections.map(p => {
+    if FEATURE_WINDOWS && p.expression is RowNumber(orders) {
+      Window("row_number", [], [], orders, default_window_frame())
+    } else {
+      p.expression
+    }
+  })
+  // Each window with a subquery in its definition is a window of its own,
+  // read only by the result column or ORDER BY term that holds it.
+  let tagged = FEATURE_WINDOWS &&
+    (
+      expressions.any(e => has_subquery_window(e, base)) ||
+      select.orders.any(o => has_subquery_window(o.expression, base))
+    )
+  let (expressions, orders) = if tagged {
+    let next = Ref(0)
+    (
+      expressions.map(e => tag_subquery_windows(e, base, next)),
+      select.orders.map(o => {
+        ..o,
+        expression: tag_subquery_windows(o.expression, base, next),
+      }),
+    )
+  } else {
+    (expressions, select.orders)
+  }
+  let evaluated = if !tagged {
+    select
+  } else {
+    {
+      ..select,
+      projections: select.projections.mapi((i, p) => {
+        if p.expression is RowNumber(_) {
+          p
+        } else {
+          { ..p, expression: expressions[i], }
+        }
+      }),
+      orders,
+    }
+  }
   let groups : Array[Array[Environment]] = []
   if CAP_QUERY_GROUP_BY && !select.groups.is_empty() {
     let collations = select.groups.map(e => expression_collation(e, base))
-    // Groups keep first-appearance order. Keys compare like `compare_stored`:
-    // integral REAL joins INTEGER, NOCASE / RTRIM fold text, NULLs are equal.
+    // Keys compare like `compare_stored`: integral REAL joins INTEGER,
+    // NOCASE / RTRIM fold text, NULLs are equal.
     let keys : Map[String, Int32] = Map([])
+    let firsts : Array[Array[Value]] = []
+    let found : Array[Array[Environment]] = []
     for row in input {
       let values = select.groups.map(e => evaluate(e, { ..base, row, }))
       let key = Json::array(
@@ -24163,12 +24312,42 @@ fn select_relation_in(
         }),
       ).stringify()
       match keys.get(key) {
-        Some(found) => groups[found].push(row)
+        Some(at) => found[at].push(row)
         None => {
-          keys[key] = groups.length()
-          groups.push([row])
+          keys[key] = found.length()
+          found.push([row])
+          firsts.push(values)
         }
       }
+    }
+    // SQLite sorts the rows by the GROUP BY key, ascending in the key's
+    // collation, and reads each group off the sorter; the rows of a group
+    // keep their input order. An EXISTS reads only how many groups there are.
+    let ordering = if existence || found.length() < 2 {
+      []
+    } else {
+      group_by_ordering(select, expressions, orders, group_order, base)
+    }
+    let positions = found.mapi((i, _) => i)
+    if !ordering.is_empty() {
+      positions.sort_by((a, b) => {
+        for j, o in ordering {
+          let c = ordering_compare(
+            store,
+            o,
+            firsts[a][j],
+            firsts[b][j],
+            collations[j],
+          )
+          if c != 0 {
+            return c
+          }
+        }
+        a - b
+      })
+    }
+    for i in positions {
+      groups.push(found[i])
     }
   } else if select.projections.any(p => aggregate(p.expression)) {
     groups.push(input)
@@ -24219,93 +24398,19 @@ fn select_relation_in(
     }
     return { rows, template: output_template, }
   }
-  // Legacy catalogs store a top-level row_number() as RowNumber; it is the
-  // window row_number() OVER (ORDER BY …) in its place.
-  let expressions = select.projections.map(p => {
-    if FEATURE_WINDOWS && p.expression is RowNumber(orders) {
-      Window("row_number", [], [], orders, default_window_frame())
-    } else {
-      p.expression
-    }
-  })
   let first_row = if contexts.is_empty() { base.row } else { contexts[0].row }
   let offsets = projection_offsets(select.projections, first_row)
   let references = order_references(
     select, expressions, offsets, first_row, base,
   )
   let slots = order_name_slots(select, offsets, base)
-  // Each window with a subquery in its definition is a window of its own,
-  // read only by the result column or ORDER BY term that holds it.
-  let tagged = FEATURE_WINDOWS &&
-    (
-      expressions.any(e => has_subquery_window(e, base)) ||
-      select.orders.any(o => has_subquery_window(o.expression, base))
-    )
-  let (expressions, orders) = if tagged {
-    let next = Ref(0)
-    (
-      expressions.map(e => tag_subquery_windows(e, base, next)),
-      select.orders.map(o => {
-        ..o,
-        expression: tag_subquery_windows(o.expression, base, next),
-      }),
-    )
-  } else {
-    (expressions, select.orders)
-  }
-  let evaluated = if !tagged {
-    select
-  } else {
-    {
-      ..select,
-      projections: select.projections.mapi((i, p) => {
-        if p.expression is RowNumber(_) {
-          p
-        } else {
-          { ..p, expression: expressions[i], }
-        }
-      }),
-      orders,
-    }
-  }
   // Result columns with windows whose copy an ORDER BY term uses.
-  let copied : Array[Int32] = []
+  let (instances, copied) = if FEATURE_WINDOWS {
+    window_instances(select, expressions, orders, references, base)
+  } else {
+    ([], [])
+  }
   let contexts = if FEATURE_WINDOWS {
-    let instances : Array[(Expr, Bool)] = []
-    fn add(e : Expr, linked : Bool) -> Int32 {
-      let found : Array[Expr] = []
-      collect_windows(e, found)
-      for w in found {
-        instances.push((w, linked))
-      }
-      found.length()
-    }
-    for e in expressions {
-      ignore(add(e, true))
-    }
-    // SQLite resolves an ORDER BY term that names a result column into a copy
-    // of that column whose windows it does not link, and an alias inside an
-    // ORDER BY expression the same way when no column has the name.
-    for k, o in orders {
-      let (j, slot) = references[k]
-      if j >= 0 {
-        if add(expressions[j], false) > 0 && !copied.contains(j) {
-          copied.push(j)
-        }
-      } else if slot < 0 {
-        walk_windows(
-          ordering_expression(o.expression),
-          w => instances.push((w, true)),
-          name => {
-            if order_alias(select, name, base) is Some(j) &&
-              add(expressions[j], false) > 0 &&
-              !copied.contains(j) {
-              copied.push(j)
-            }
-          },
-        )
-      }
-    }
     compute_windows(instances, contexts, base)
   } else {
     contexts
@@ -24506,6 +24611,102 @@ fn projection_offsets(
 }
 
 ///|
+/// The order SQLite's GROUP BY sorter gives a select's groups: each key
+/// ascending, unless the ORDER BY the sorter matches has as many terms as
+/// GROUP BY, when each key takes the DESC of its term at the same place,
+/// whatever the term is (sqlite3Select). A select with windows matches the
+/// sort of its deepest window level, an empty one ascending; a compound arm
+/// matches the ORDER BY copy SQLite gives it (`group_order`).
+fn group_by_ordering(
+  select : Selection,
+  expressions : Array[Expr],
+  orders : Array[Ordering],
+  group_order : Array[Bool]?,
+  base : Evaluation,
+) -> Array[Ordering] raise SqlError {
+  let instances = if FEATURE_WINDOWS {
+    let offsets = projection_offsets(select.projections, base.row)
+    let references = order_references(
+      select,
+      expressions,
+      offsets,
+      base.row,
+      base,
+    )
+    window_instances(select, expressions, orders, references, base).0
+  } else {
+    []
+  }
+  let descending : Array[Bool] = if !instances.is_empty() {
+    match innermost_window_sort(instances, base) {
+      Some(sort) => sort.map(o => o.descending)
+      None => []
+    }
+  } else {
+    match group_order {
+      Some(flags) => flags
+      None => select.orders.map(o => o.descending)
+    }
+  }
+  let copy = descending.length() == select.groups.length()
+  select.groups.mapi((j, e) => {
+    expression: e,
+    descending: copy && descending[j],
+  })
+}
+
+///|
+/// The windows a select computes: each window of its result columns, linked
+/// to its column, and the unlinked copies its ORDER BY terms read. Also the
+/// result columns whose copy an ORDER BY term uses.
+fn window_instances(
+  select : Selection,
+  expressions : Array[Expr],
+  orders : Array[Ordering],
+  references : Array[(Int32, Int32)],
+  base : Evaluation,
+) -> (Array[(Expr, Bool)], Array[Int32]) {
+  let instances : Array[(Expr, Bool)] = []
+  let copied : Array[Int32] = []
+  fn add(e : Expr, linked : Bool) -> Int32 {
+    let found : Array[Expr] = []
+    collect_windows(e, found)
+    for w in found {
+      instances.push((w, linked))
+    }
+    found.length()
+  }
+
+  for e in expressions {
+    ignore(add(e, true))
+  }
+  // SQLite resolves an ORDER BY term that names a result column into a copy
+  // of that column whose windows it does not link, and an alias inside an
+  // ORDER BY expression the same way when no column has the name.
+  for k, o in orders {
+    let (j, slot) = references[k]
+    if j >= 0 {
+      if add(expressions[j], false) > 0 && !copied.contains(j) {
+        copied.push(j)
+      }
+    } else if slot < 0 {
+      walk_windows(
+        ordering_expression(o.expression),
+        w => instances.push((w, true)),
+        name => {
+          if order_alias(select, name, base) is Some(j) &&
+            add(expressions[j], false) > 0 &&
+            !copied.contains(j) {
+            copied.push(j)
+          }
+        },
+      )
+    }
+  }
+  (instances, copied)
+}
+
+///|
 /// The projection an ORDER BY alias inside an expression names: SQLite uses
 /// an AS name there only when no column has the name (lookupName).
 fn order_alias(select : Selection, name : String, base : Evaluation) -> Int32? {
@@ -24677,12 +24878,14 @@ fn select_rows(
   params : Array[Value],
   depth : Int32,
   prepared~ : PreparedSelection? = None,
+  scope~ : OrderJudge? = None,
 ) -> Array[Environment] raise SqlError {
   select_relation_in(
     select,
     { ..evaluation(store, params, []), depth, },
     false,
     prepared~,
+    scope~,
   ).rows
 }
 
@@ -24897,6 +25100,284 @@ fn subquery_metadata_selection(select : Selection) -> Selection {
     }
   }
   current
+}
+
+///|
+/// What sqlite3Select knows of a select when it decides whether the ORDER BY
+/// of a FROM subquery, view or CTE it scans does anything. A FROM subquery or
+/// view that SQLite flattens into the select runs its own FROM items under
+/// what the select knows (`flatten_judge`).
+priv struct OrderJudge {
+  // The select has ORDER BY, or a compound arm the copy of one.
+  ordered : Bool
+  // FROM items.
+  sources : Int32
+  // SF_OrderByReqd: a window, an aggregate other than count(), min() and
+  // max(), or UPDATE FROM's FROM keeps the ORDER BY below.
+  keep : Bool
+  aggregate : Bool
+  windows : Bool
+  distinct : Bool
+  // A RIGHT or FULL JOIN in the select.
+  right_join : Bool
+  // The flattened item stands to the right of a LEFT JOIN.
+  left : Bool
+  // SF_NoopOrderBy: the select's order does not matter, as in an EXISTS.
+  // SQLite discards the ORDER BY of a FROM item it flattens into it.
+  noop : Bool
+}
+
+///|
+fn select_judge(
+  select : Selection,
+  ordered : Bool,
+  source_only : Bool,
+  noop : Bool,
+) -> OrderJudge {
+  let windows = selection_windows(select)
+  let terms = select.projections.map(p => p.expression) +
+    [select.having] +
+    select.orders.map(o => o.expression)
+  {
+    ordered,
+    sources: select.sources.length(),
+    keep: windows || terms.any(order_aggregate) || source_only,
+    aggregate: selection_aggregate(select),
+    windows,
+    distinct: select.distinct,
+    right_join: select.sources.any(s => s.right == Some(true)),
+    left: false,
+    noop,
+  }
+}
+
+///|
+/// Whether SQLite drops the ORDER BY of a FROM item of the select `judge`
+/// describes: the select has ORDER BY or more than one FROM item, and
+/// nothing keeps the ORDER BY.
+fn judge_drops(judge : OrderJudge) -> Bool {
+  !judge.keep && (judge.ordered || judge.sources > 1)
+}
+
+///|
+/// Whether a FROM subquery, view or CTE body has an ORDER BY SQLite may drop:
+/// one without LIMIT on a SELECT, or on a compound whose last arm, that holds
+/// it, is no aggregate. SQLite passes over an aggregate before it looks.
+fn order_droppable(body : Selection) -> Bool {
+  guard !body.orders.is_empty() && body.limit is Literal(Integer(-1L)) else {
+    return false
+  }
+  let last = match body.compound {
+    Some(arms) if !arms.is_empty() => arms[arms.length() - 1].1
+    _ => body
+  }
+  !selection_aggregate(last)
+}
+
+///|
+/// The judge a FROM subquery or view runs its FROM item under when SQLite
+/// flattens it into the select `judge` describes (flattenSubquery): a plain
+/// SELECT of one FROM item, without DISTINCT, aggregates, windows, LIMIT or
+/// OFFSET, in a select without windows or RIGHT and FULL joins, not to the
+/// right of a LEFT JOIN in a DISTINCT select, and without an ORDER BY when
+/// the select has one or aggregates. The select takes its ORDER BY.
+fn flatten_judge(
+  judge : OrderJudge,
+  body : Selection,
+  source : Source,
+) -> OrderJudge? {
+  guard flattenable_body(body) &&
+    flatten_allows(judge, source, !body.orders.is_empty()) else {
+    return None
+  }
+  Some({
+    ..judge,
+    ordered: judge.ordered || (!body.orders.is_empty() && !judge.noop),
+    left: judge.left || source.left,
+  })
+}
+
+///|
+/// The restrictions of flattenSubquery on the subquery `flatten_judge` names.
+fn flattenable_body(body : Selection) -> Bool {
+  body.compound is None &&
+  !body.distinct &&
+  body.sources.length() == 1 &&
+  body.limit is Literal(Integer(-1L)) &&
+  body.offset is Literal(Integer(0L)) &&
+  !selection_aggregate(body) &&
+  !selection_windows(body)
+}
+
+///|
+/// The restrictions of flattenSubquery on the select `flatten_judge` names,
+/// for a subquery at `source`, `ordered` when it has ORDER BY.
+fn flatten_allows(judge : OrderJudge, source : Source, ordered : Bool) -> Bool {
+  !judge.windows &&
+  !judge.right_join &&
+  !(ordered && (judge.ordered || judge.aggregate)) &&
+  (!(judge.left || source.left) || !judge.distinct)
+}
+
+///|
+/// A FROM subquery body as the select `judge` describes runs it, and the
+/// judge of its own FROM item when SQLite flattens it.
+fn derived_order(
+  judge : OrderJudge,
+  body : Selection,
+  source : Source,
+) -> (Selection, OrderJudge?) {
+  let drops = judge_drops(judge) ||
+    (judge.noop && flatten_judge(judge, body, source) is Some(_))
+  let evaluated = if drops && order_droppable(body) {
+    { ..body, orders: [], }
+  } else {
+    body
+  }
+  (evaluated, flatten_judge(judge, evaluated, source))
+}
+
+///|
+/// Where a WITH CTE is bound without its ORDER BY, for a reference whose
+/// select drops it. NUL cannot occur in user SQL identifiers.
+fn unordered_cte_key(name : String) -> String {
+  "\u{0}unordered:" + identifier(name)
+}
+
+///|
+/// Where a WITH CTE whose body SQLite may flatten is bound without its ORDER
+/// BY, for a reference whose select discards it (`OrderJudge::noop`).
+fn flattened_cte_key(name : String) -> String {
+  "\u{0}flattened:" + identifier(name)
+}
+
+///|
+/// Binds a select's WITH CTEs and FROM subqueries in `ctes`, in order. A FROM
+/// subquery runs as `derived_order` gives it. A WITH CTE whose ORDER BY a
+/// reference may drop is also bound without it, under `unordered_cte_key`,
+/// for each reference to choose (`source_rows`); SQLite decides per
+/// reference.
+fn bind_select_ctes(
+  select : Selection,
+  ctes : Map[String, Relation],
+  context : Evaluation,
+  judge : OrderJudge,
+) -> Unit raise SqlError {
+  for (name, selection) in select.ctes {
+    let key = identifier(name)
+    let ctx = { ..context, ctes, }
+    if name.has_prefix("\u{0}derived:") {
+      let (evaluated, scope) = match
+        select.sources.search_by(s => s.name == name) {
+        Some(i) => derived_order(judge, selection, select.sources[i])
+        None => (selection, None)
+      }
+      ctes[key] = statement_cte(
+        select,
+        name,
+        selection,
+        ctx,
+        evaluated=Some(evaluated),
+        scope~,
+      )
+      continue
+    }
+    let relation = statement_cte(select, name, selection, ctx)
+    let unordered = if order_droppable(selection) &&
+      !(CAP_QUERY_RECURSIVE_CTE && recursive_cte(select, name, selection)) &&
+      (
+        !CAP_EXPRESSION_SUBQUERY ||
+        cte_once_frame(context.store, selection) is None
+      ) &&
+      (
+        (
+          (judge_drops(judge) || judge.noop) &&
+          select.sources.any(s => identifier(s.name) == key)
+        ) ||
+        cte_read_beyond_from(select, key)
+      ) {
+      Some(execute_cte(select, name, { ..selection, orders: [], }, ctx))
+    } else {
+      None
+    }
+    ctes[key] = relation
+    match unordered {
+      Some(r) => ctes[unordered_cte_key(name)] = r
+      None => ctes.remove(unordered_cte_key(name))
+    }
+    match unordered {
+      Some(r) if flattenable_body(selection) =>
+        ctes[flattened_cte_key(name)] = r
+      _ => ctes.remove(flattened_cte_key(name))
+    }
+  }
+}
+
+///|
+/// Whether a select may read its CTE `key` other than as one of its own FROM
+/// items: in a FROM subquery, another CTE, an expression, an ON term or a
+/// compound arm. Names an inner WITH binds count too.
+fn cte_read_beyond_from(select : Selection, key : String) -> Bool {
+  let names : Map[String, Bool] = Map([])
+  selection_source_names({ ..select, ctes: [], sources: [], }, names)
+  for source in select.sources {
+    expression_source_names(source.on, names)
+  }
+  for c in select.ctes {
+    if identifier(c.0) != key {
+      selection_source_names(c.1, names)
+    }
+  }
+  names.contains(key)
+}
+
+///|
+fn selection_aggregate(select : Selection) -> Bool {
+  !select.groups.is_empty() ||
+  select.projections.any(p => aggregate(p.expression)) ||
+  aggregate(select.having) ||
+  select.orders.any(o => aggregate(o.expression))
+}
+
+///|
+fn selection_windows(select : Selection) -> Bool {
+  guard FEATURE_WINDOWS else { return false }
+  let found = Ref(false)
+  for p in select.projections {
+    if p.expression is RowNumber(_) {
+      found.val = true
+    }
+    walk_windows(p.expression, _ => found.val = true, _ => ())
+  }
+  for o in select.orders {
+    walk_windows(o.expression, _ => found.val = true, _ => ())
+  }
+  found.val
+}
+
+///|
+/// Whether `e` holds an aggregate whose result may follow its input order:
+/// any but count(), min() and max() (SQLITE_FUNC_ANYORDER), with or without
+/// DISTINCT or FILTER.
+fn order_aggregate(e : Expr) -> Bool {
+  match e {
+    Call(name, args) =>
+      (
+        aggregate_name(name, args.length()) &&
+        !["count", "min", "max"].contains(name)
+      ) ||
+      args.any(order_aggregate)
+    Binary(_, a, b) => order_aggregate(a) || order_aggregate(b)
+    InSelect(e, _) => order_aggregate(e)
+    Between(e, a, b) =>
+      order_aggregate(e) || order_aggregate(a) || order_aggregate(b)
+    Case(base, arms, otherwise) =>
+      base.map(order_aggregate).unwrap_or(false) ||
+      arms.any(arm => order_aggregate(arm.0) || order_aggregate(arm.1)) ||
+      order_aggregate(otherwise)
+    Unary(_, e) | Collate(e, _) | Cast(e, _) => order_aggregate(e)
+    _ => false
+  }
 }
 
 // Source: query_plan.mbt
@@ -31256,18 +31737,23 @@ fn statement_cte(
   name : String,
   body : Selection,
   ctx : Evaluation,
+  evaluated~ : Selection? = None,
+  scope~ : OrderJudge? = None,
 ) -> Relation raise SqlError {
+  // `evaluated` is the body as its reference runs it (`derived_order`); the
+  // once frame stays the body's.
+  let query = evaluated.unwrap_or(body)
   if CAP_EXPRESSION_SUBQUERY && cte_once_frame(ctx.store, body) is Some(frame) {
     match frame.relation {
       Some(relation) => return relation
       None => {
-        let relation = execute_cte(owner, name, body, ctx)
+        let relation = execute_cte(owner, name, query, ctx, scope~)
         frame.relation = Some(relation)
         return relation
       }
     }
   }
-  execute_cte(owner, name, body, ctx)
+  execute_cte(owner, name, query, ctx, scope~)
 }
 
 // Source: text_escape.mbt
@@ -34873,57 +35359,12 @@ fn compute_windows(
   contexts : Array[Evaluation],
   base : Evaluation,
 ) -> Array[Evaluation] raise SqlError {
-  let keys = instances.mapi((i, instance) => {
-    window_level_key(instance.0, base, i)
-  })
-  let mut main_key : String? = None
-  for i, instance in instances {
-    if instance.1 && instance.0 is Window(_, _, _, _, _) {
-      main_key = Some(keys[i])
-      break
-    }
-  }
-  guard main_key is Some(main_key) else { return contexts }
-  let main : Array[(Expr, String)] = []
-  for i, instance in instances {
-    let (e, linked) = instance
-    guard linked && e is Window(_, _, _, _, _) else { continue }
-    let identity = @json.to_json(e).stringify()
-    if keys[i] == main_key && !main.any(m => m.1 == identity) {
-      main.push((e, identity))
-    }
-  }
-  let levels : Array[(String, Array[(Expr, String)])] = [(main_key, main)]
-  let stored : Array[String] = main.map(m => m.1)
-  for i, instance in instances {
-    let (e, linked) = instance
-    guard e is Window(_, _, _, _, _) else { continue }
-    let key = keys[i]
-    if linked && key == main_key {
-      continue
-    }
-    let identity = @json.to_json(e).stringify()
-    let storage = if main.any(m => m.1 == identity) ||
-      (!linked && key.has_prefix("$subquery:")) {
-      "$order:" + identity
-    } else {
-      identity
-    }
-    if stored.contains(storage) {
-      continue
-    }
-    stored.push(storage)
-    match levels[1:].iter().find_first(level => level.0 == key) {
-      Some(level) => level.1.push((e, storage))
-      None => levels.push((key, [(e, storage)]))
-    }
-  }
+  guard window_levels(instances, base) is Some(levels) else { return contexts }
   let mut rows = contexts
   for i = levels.length() - 1; i >= 0; i = i - 1 {
     let members = levels[i].1
     guard members[0].0 is Window(_, _, partitions, orders, _) else { continue }
-    let sort = partitions.map(e => { expression: e, descending: false, }) +
-      orders
+    let sort = window_level_sort(partitions, orders)
     let collations = sort.map(o => {
       expression_collation(ordering_expression(o.expression), base)
     })
@@ -34974,6 +35415,92 @@ fn compute_windows(
     }
   }
   rows
+}
+
+///|
+/// The ORDER BY of the subquery that computes a level's windows: its
+/// PARTITION BY ascending, then its ORDER BY (sqlite3WindowRewrite).
+fn window_level_sort(
+  partitions : Array[Expr],
+  orders : Array[Ordering],
+) -> Array[Ordering] {
+  partitions.map(e => { expression: e, descending: false, }) + orders
+}
+
+///|
+/// The ORDER BY of the innermost subquery of the window rewrite, which holds
+/// the FROM, WHERE, GROUP BY and HAVING: the sort of the level computed
+/// first. None when there is no window or that sort is empty.
+fn innermost_window_sort(
+  instances : Array[(Expr, Bool)],
+  base : Evaluation,
+) -> Array[Ordering]? {
+  guard window_levels(instances, base) is Some(levels) &&
+    levels[levels.length() - 1].1[0].0 is Window(_, _, partitions, orders, _) else {
+    return None
+  }
+  let sort = window_level_sort(partitions, orders)
+  if sort.is_empty() {
+    None
+  } else {
+    Some(sort)
+  }
+}
+
+///|
+/// The window levels, outermost (the first linked window's) first, each with
+/// its members and where each member's values are stored. None when no
+/// window is linked.
+fn window_levels(
+  instances : Array[(Expr, Bool)],
+  base : Evaluation,
+) -> Array[(String, Array[(Expr, String)])]? {
+  let keys = instances.mapi((i, instance) => {
+    window_level_key(instance.0, base, i)
+  })
+  let mut main_key : String? = None
+  for i, instance in instances {
+    if instance.1 && instance.0 is Window(_, _, _, _, _) {
+      main_key = Some(keys[i])
+      break
+    }
+  }
+  guard main_key is Some(main_key) else { return None }
+  let main : Array[(Expr, String)] = []
+  for i, instance in instances {
+    let (e, linked) = instance
+    guard linked && e is Window(_, _, _, _, _) else { continue }
+    let identity = @json.to_json(e).stringify()
+    if keys[i] == main_key && !main.any(m => m.1 == identity) {
+      main.push((e, identity))
+    }
+  }
+  let levels : Array[(String, Array[(Expr, String)])] = [(main_key, main)]
+  let stored : Array[String] = main.map(m => m.1)
+  for i, instance in instances {
+    let (e, linked) = instance
+    guard e is Window(_, _, _, _, _) else { continue }
+    let key = keys[i]
+    if linked && key == main_key {
+      continue
+    }
+    let identity = @json.to_json(e).stringify()
+    let storage = if main.any(m => m.1 == identity) ||
+      (!linked && key.has_prefix("$subquery:")) {
+      "$order:" + identity
+    } else {
+      identity
+    }
+    if stored.contains(storage) {
+      continue
+    }
+    stored.push(storage)
+    match levels[1:].iter().find_first(level => level.0 == key) {
+      Some(level) => level.1.push((e, storage))
+      None => levels.push((key, [(e, storage)]))
+    }
+  }
+  Some(levels)
 }
 
 ///|

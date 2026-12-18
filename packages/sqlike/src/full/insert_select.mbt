@@ -522,12 +522,12 @@ fn stream_compound_rows(
   ignore(selection_template(select, context))
   let ctes : Map[String, Relation] = Map(context.ctes.to_array())
   if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      ctes[identifier(name)] = statement_cte(select, name, selection, {
-        ..context,
-        ctes,
-      })
-    }
+    bind_select_ctes(
+      select,
+      ctes,
+      context,
+      select_judge(select, !select.orders.is_empty(), false, false),
+    )
   }
   let ctx = { ..context, ctes, }
   stream.limit(select, ctx)

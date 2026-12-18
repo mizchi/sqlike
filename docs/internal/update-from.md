@@ -79,7 +79,7 @@ FROM subquery・集約・view・JOINの実体化結果も、全行がprepare時�
 
 SET値は従来どおり全対象行について書き込み前に確定する。SQLiteもUPDATE FROMではrowidとSET値を一時表へ集めてから書き込むため、この保持は互換性のために残す。更新待ちの各行は、対象行の参照とSET値だけを持つ。trigger・FKの動作がない表では、通常UPDATEと同じく書き込み時に対象を探し直さず、最初に読んだ行を使う。triggerやFKの動作がある場合は、元の物理キーで探し直す。
 
-集約subqueryで使う一般のGROUP BYも、group keyの線形探索をhashへ置き換えた。keyは上と同じ正規化で、NULLは一つのgroupにまとめる。groupの出力順は最初に現れた順のまま。
+集約subqueryで使う一般のGROUP BYも、group keyの線形探索をhashへ置き換えた。keyは上と同じ正規化で、NULLは一つのgroupにまとめる。groupは本家と同じくkeyの順に並べる（[GROUP BYの出力順](group-order.md)）。
 
 ### 一般結合の前後比較
 
