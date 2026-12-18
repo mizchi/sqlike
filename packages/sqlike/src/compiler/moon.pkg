@@ -7,6 +7,7 @@ options(
     "js": {
       "exports": [
         "compile_program",
+        "describe_program",
         "program_runtime_requirements",
         "pack_program_binary",
         "binary_catalog_schema",
@@ -19,6 +20,7 @@ options(
     "wasm-gc": {
       "exports": [
         "compile_program",
+        "describe_program",
         "program_runtime_requirements",
         "pack_program_binary",
         "binary_catalog_schema",

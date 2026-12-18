@@ -70,7 +70,29 @@ export function scalarCorpus(): string[] {
     queries.push(
       `SELECT octet_length(${text}),concat(${text}),concat(${text},NULL,'!'),concat_ws(':',${text},NULL,'!')`,
     );
+    queries.push(`SELECT abs(${text}),typeof(abs(${text}))`);
   }
+  // abs() reads TEXT and BLOB as REAL, so text of the smallest integer does
+  // not overflow. Read as REAL, a negative zero keeps its sign.
+  for (const v of [
+    "'12'",
+    "' -7 '",
+    "'-9223372036854775808'",
+    "'9223372036854775807'",
+    "'1e400'",
+    "'0x10'",
+    "x'2d33'",
+    "x''",
+    "-0.0",
+    "'-0'",
+    "' -0x'",
+    "'-.0'",
+    "x'2d30'",
+    "'-abc'",
+  ])
+    queries.push(
+      `SELECT abs(${v}),typeof(abs(${v})),CAST(${v} AS REAL),${v}*1.0,0.0-${v},${v}*1,round(${v}),printf('%f',${v})`,
+    );
   for (const a of [
     "NULL",
     "1",

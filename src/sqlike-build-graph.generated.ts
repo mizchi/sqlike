@@ -309,6 +309,7 @@ export const sqlikeBuildGraph = {
         "prepare.mbt",
         "program_compiler.mbt",
         "query.mbt",
+        "result_types.mbt",
         "result_writer.mbt",
         "runtime_query_requirements.mbt",
         "runtime_usage_compiler.mbt",

@@ -4,6 +4,7 @@
 - [Predefined SQL, IndexedDB and SQLite export (Japanese)](prepared.md)
 - [Catalog-selected runtime builds (Japanese)](catalog-build.md)
 - [Generate AOT engines from SQL files with Vite](vite-aot.md)
+- [Infer query types from the schema](describe-types.md)
 - [Baseline/full/AOT and MoonBit/JS/Wasm builds (Japanese)](build-targets.md)
 - [Drizzle and migrations (Japanese)](drizzle.md)
 - [Precompiled Drizzle queries (Japanese)](drizzle-prepared.md)

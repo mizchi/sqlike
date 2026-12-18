@@ -82,6 +82,8 @@ await db.close();
 
 Reopening restores IndexedDB data. `DefinedDatabase.memory(catalog)` disables persistence; `withStore(catalog, store)` accepts another provider. A mismatched saved schema ID is rejected; migration is application-managed. Query execution still retains row data in memory.
 
+`describeCatalog(source, { types })` infers each query's parameter and result column types from the DDL: `declared` (default) trusts declared column types, `sound` assumes only what SQLite enforces. [Query types](https://github.com/mizchi/sqlike/blob/main/docs/describe-types.md).
+
 `analyzeCatalogRequirements(source)` infers fixed-catalog capabilities. Custom builds can omit unused functions, statements, expressions and SELECT structures. Inject a generated binary runtime through `createDefinedDatabase(runtime)` from `/defined/core`. [Catalog builds](https://github.com/mizchi/sqlike/blob/main/docs/catalog-build.md).
 
 ## Optional entries

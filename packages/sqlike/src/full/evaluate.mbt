@@ -737,14 +737,19 @@ fn evaluate_call(
     "abs" => {
       guard CAP_FUNCTION_ABS else { fail("catalog capability disabled: abs") }
       guard values.length() == 1 else { fail("wrong number of arguments: abs") }
-      match numeric(values[0], false) {
+      match values[0] {
         Null => Null
         Integer(n) => {
           guard n != -9223372036854775808L else { fail("integer overflow") }
           Integer(n.abs())
         }
-        Real(n) => Real(n.abs())
-        _ => Real(0)
+        // A negative zero keeps its sign, as in SQLite's absFunc.
+        Real(n) => Real(if n < 0.0 { -n } else { n })
+        // TEXT and BLOB are read as REAL (sqlite3_value_double), as in SQLite.
+        value => {
+          let n = as_double(value)
+          Real(if n < 0.0 { -n } else { n })
+        }
       }
     }
     "in" => {

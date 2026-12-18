@@ -286,8 +286,11 @@ fn compare_value(a : Value, b : Value, collation : String) -> Int32 {
 }
 
 ///|
+/// A value read as REAL, as sqlite3_value_double reads it. TEXT is read by
+/// atof, so a negative zero such as '-0' keeps its sign.
 fn as_double(value : Value) -> Double {
   match numeric(value, false) {
+    Integer(0L) if negative_number_text(value) => negative_zero()
     Integer(n) => n.to_double()
     Real(n) => n
     _ => 0.0
@@ -295,12 +298,32 @@ fn as_double(value : Value) -> Double {
 }
 
 ///|
-fn arithmetic(op : String, a : Value, b : Value) -> Value {
-  if a is Null || b is Null {
+fn negative_zero() -> Double {
+  0x8000000000000000UL.reinterpret_as_double()
+}
+
+///|
+/// TEXT or BLOB whose numeric prefix is negative.
+fn negative_number_text(value : Value) -> Bool {
+  let text = match value {
+    Text(s) => s
+    Blob(b) => @utf8.decode_lossy(b)
+    _ => return false
+  }
+  let bytes = @utf8.encode(
+    text.trim_start(chars=" \t\n\r\u{b}\u{c}").to_owned(),
+  )
+  let (end, _) = decimal_end(bytes, 0)
+  end > 0 && bytes[0] == b'-'
+}
+
+///|
+fn arithmetic(op : String, left : Value, right : Value) -> Value {
+  if left is Null || right is Null {
     return Null
   }
-  let a = numeric(a, false)
-  let b = numeric(b, false)
+  let a = numeric(left, false)
+  let b = numeric(right, false)
   if op == "%" {
     let x = integer_value(a)
     let y = integer_value(b)
@@ -347,8 +370,10 @@ fn arithmetic(op : String, a : Value, b : Value) -> Value {
       }
     }
   }
-  let x = as_double(a)
-  let y = as_double(b)
+  // REAL arithmetic reads the operands themselves, as sqlite3VdbeRealValue
+  // does, so TEXT '-0' is a negative zero.
+  let x = as_double(left)
+  let y = as_double(right)
   match op {
     "+" => sql_real(x + y)
     "-" => sql_real(x - y)

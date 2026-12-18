@@ -120,6 +120,15 @@ test("packed npm packages work without this workspace and keep optional entries 
       ],
       { cwd: dir, stdio: "pipe", timeout: 60000 },
     );
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        "import {describeCatalog} from '@mizchi/sqlike/compiler';const d=describeCatalog({schema:['CREATE TABLE t(id INTEGER PRIMARY KEY,s TEXT)'],queries:[{name:'q',sql:'SELECT id,s FROM t WHERE id=?'}]});const q=d.queries[0];if(q.rowType!=='[bigint, string | null]'||q.paramsType!=='[bigint | number]')throw Error('describe mismatch '+JSON.stringify(q))",
+      ],
+      { cwd: dir, stdio: "pipe", timeout: 60000 },
+    );
     await writeFile(
       join(dir, "consumer.mjs"),
       await readFile("tests/fixtures/npm-consumer.mjs", "utf8"),
