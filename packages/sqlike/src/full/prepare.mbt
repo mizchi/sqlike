@@ -24,6 +24,9 @@ fn prepare_expression(
       }
     }
     Column(q, n) => {
+      if q == "" && !ctx.result_names.is_empty() {
+        check_result_name_scope(ctx, n)
+      }
       let found = resolve_context(ctx, q, n)
       guard !FEATURE_JSON_TABLE ||
         !ctx.forbid_json_inputs ||

@@ -1,0 +1,54 @@
+# GROUP BYの列番号・AS名・collation付きkeyと集約の結果列のsubquery（未リリース）
+
+GROUP BYの列番号・AS名、WHERE / ON / HAVINGのAS名、collation付きのGROUP BY key、集約の結果列のsubqueryを、SQLite 3.53.4 / 3.54.1と同じ規則で解決する。以前のSQLikeはこれらを`unsupported SQL`や`no such column`で拒否していた。動的SQL、JSON AOT、binary定義のJS / Wasmで同じ結果になる。IRとcodecは変えていない。
+
+```sql
+SELECT g, count(*) FROM t GROUP BY 1;                       -- 1列目のgでまとめる
+SELECT lower(g) AS k, count(*) FROM t GROUP BY k;           -- AS名
+SELECT g, count(*) FROM t GROUP BY g COLLATE BINARY;        -- 結果列gはgroup key
+SELECT v AS k FROM t WHERE k > 1;                           -- WHEREのAS名
+SELECT v, (SELECT x FROM m WHERE m.id = t.v) FROM t GROUP BY v;
+```
+
+## 名前の解決
+
+本家はSELECTの名前を`resolveSelectStep`で解決する。SQLikeは同じ規則で、各SELECTを実行・検証する前にGROUP BY・WHERE・ON・HAVINGの式を結果列のコピーへ置き換える（`resolve_result_names`）。置き換えはSELECTごとに一度だけ行う。コピーした整数を列番号として読み直さないためである。
+
+- **GROUP BYの列番号**: COLLATEを外した項が32bitに収まる整数（16進、単項の`+` / `-`、括弧を含む。`sqlite3ExprIsInteger`）なら、その番号の結果列のコピーにする。`*`は展開した列で数える。項の一番外のCOLLATEはコピーに付ける（`GROUP BY 1 COLLATE BINARY`）。`1.0`・`'1'`・`likely(1)`・`1 + 0`・`?`・`4294967297`は列番号ではなく定数で、全行が一つのgroupになる。
+- **範囲外の番号**: 1〜65535の外は項を読んだ時点で、結果列の数を超えるものはGROUP BYの全項を解決した後で、`1st GROUP BY term out of range - should be between 1 and N`。結果列・HAVING・WHERE・ORDER BY・それより前のGROUP BYの項のエラーが先に出る。
+- **AS名**: 修飾のない名前がそのSELECTのFROMのどの列（rowidを含む）にもなければ、明示したAS名（大文字小文字を区別しない。同名なら最初の列）の結果列のコピーにする。FROMの列が優先し、外側のSELECTの列よりはAS名が優先する。`t.k`のような修飾名はAS名に一致しない。WHERE・ON・GROUP BY・HAVINGのどこでも、式の中でも読む。結果列の中からは読まない（`no such column`）。
+- **エラー**: GROUP BYの項（列番号・AS名のコピーを含む）が集約関数を持てば`aggregate functions are not allowed in the GROUP BY clause`、window関数なら`misuse of window function row_number()`。WHERE・ON・GROUP BY・HAVINGがAS名でwindow関数を読めば`misuse of aliased window function r`。WHEREのAS名が集約関数を指す形は、本家の`misuse of aggregate: count()`に対してSQLikeは`misuse of aggregate function: count`で拒否する。
+- **順序**: 本家と同じく結果列・HAVING・WHERE・ORDER BY・GROUP BYの順に名前を解決し、集約の結果列の検査（bare column・代表行）はその後に行う。`SELECT g AS k, count(*) FROM t GROUP BY t.k`は`no such column: t.k`になる。未対応の関数を読む形（`SELECT id, max(random()) FROM t`）は、以前の`bare column`でなく未対応関数のエラーで拒否する。
+
+ORDER BYのAS名・列番号・式の中のAS名は以前から本家と同じく解決している（[window-order.md](window-order.md)）。
+
+## 集約の結果列
+
+集約するSELECTの結果列・HAVING・ORDER BYは、GROUP BYの項と等しい式からなるか、単一MIN / MAXの一意な代表行（[aggregate-representative.md](aggregate-representative.md)）を読むときだけ受理する。項との比較は次の点で本家の`sqlite3ExprCompare`に近づけた。
+
+- GROUP BYの項の一番外のCOLLATEは外して比べる。`GROUP BY g COLLATE BINARY`はgroupの全行でgが同じ値なので結果列`g`を受理し、`GROUP BY g COLLATE NOCASE`はNOCASEの列`g`のGROUP BYと同じく最初の行の値を返す。
+- 列は解決した表で比べる。`SELECT t.g … GROUP BY g`と`SELECT g … GROUP BY t.g`は同じkeyになる。
+- 外側のSELECTの列はgroupごとに一つの値なので、bare columnとして拒否しない（`(SELECT count(*) + t.v FROM m)`）。
+
+### subquery
+
+本家は集約の結果列のsubqueryに、groupの最初の行（MIN / MAXがあればその行）の列を渡す。その行のGROUP BYの列の値はgroupの値で、collation・affinityも列のまま使う（`m.x = t.g`はm.xのBINARY、`t.g = m.x`はgのNOCASEで比べる）。
+
+SQLikeは、このSELECTのFROMの列のうちGROUP BYの項が名指す列（COLLATEの下の列を含む）だけを読めるscopeで、subqueryを検証する。通れば受理し、従来の集約と同じく各groupの最初の行で評価する。読めない列に触れるsubqueryは`unsupported SQL: subquery in aggregate output`で拒否する。MIN / MAXのあるSELECTは代表行の同点検査がsubqueryの読む列を見ないため、このSELECTの列を読まないsubqueryだけを受理する。結果列・HAVING・ORDER BYのscalar subquery・EXISTS・IN SELECTに同じ規則を使う。
+
+### 外側の集約
+
+本家は、引数がそのsubqueryの列を読まず外側のSELECTの列だけを読む集約関数を、その外側のSELECTの集約にする（`sqlite3ReferencesSrcList`）。`SELECT (SELECT sum(t.w)) FROM t`は全行の合計の1行を返す。SQLikeは以前、これをsubqueryの1行の集約として行ごとに計算していた（値も行数も異なる）。現在はsubqueryの結果列・HAVING・ORDER BYにこの形の集約があれば`unsupported SQL: outer aggregate in subquery`で拒否する。引数にsubqueryを持つ集約は判定しない。
+
+## 残る差
+
+- **subqueryから読むAS名**: 本家はWHERE・ON・GROUP BY・HAVINGのsubqueryの名前も、間のFROMにない場合は囲むSELECTのAS名へ解決する（`WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)`）。SQLikeはこの名前を`unsupported SQL: result alias in subquery: k`で拒否する。以前はさらに外のFROMの同名の列を読んでいた。
+- **外側の集約**: 上のとおり明示拒否する。
+- **bare column**: GROUP BYの項と等しくない列（`SELECT g, count(*) FROM t GROUP BY lower(g)`、定数の`GROUP BY 'k'`、`*`）と、GROUP BYの列以外を読むsubqueryは、MIN / MAXの代表行がない限り従来どおり拒否する。本家はgroupの最初の行の値を返す。MIN / MAXがあるSELECTの、このSELECTの列を読むsubqueryも拒否する。
+- **入力順**: groupの最初の行は、索引・covering index・結合順による本家の入力順（[group-order.md](group-order.md#残る差)）に従う。SQLikeは表の順を使う。GROUP BYの列の値が同じgroupの中で異なりうる（NOCASE・RTRIM、`1`と`1.0`）とき、その差が結果列とsubqueryに見える。
+- **AS名の引用**: `AS 'k'`はSQLikeのparserが`SQL syntax: expected identifier`で拒否する。
+- **エラー文言**: WHEREのAS名が集約関数を指す形（上記）と、行値を指す形（本家`row value misused`）の文言が異なる。
+
+## 検査
+
+[6経路の差分・両版の一致・エラーと拒否後の状態](../../tests/sqlike-group-resolution.test.ts)を検査する。

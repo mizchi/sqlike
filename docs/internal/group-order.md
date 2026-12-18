@@ -56,7 +56,7 @@ SQLikeは、各SELECTのORDER BY・FROMの項数・window・集約・DISTINCT・
 - **WITH CTEの展開**: FROMの1項を読むCTE（`c AS (SELECT * FROM (… ORDER BY id DESC))`や、CTEを読む`d AS (SELECT id, v FROM c)`）を本家は外側へ展開し、中のORDER BYを外側で判定する。SQLikeはCTEを参照の前に計算するので、中のORDER BYを残す。`SELECT id FROM c ORDER BY id > 0`は、本家はidの昇順、SQLikeは降順を返す。FROMのsubqueryやviewの中からCTEを読む形は揃っている。
 - **文で一度だけ計算するCTE**: INSERT / UPDATE / DELETEの式の中で文に一度だけ計算するCTE（[CTEの実体化](cte-materialization.md)）と、再帰CTEの本体のFROMのsubqueryは、ORDER BYを常に守る。
 - **版の差**: scalar subqueryとEXISTSの中のcompoundで、3.54.1は最初のarmのFROMのsubqueryのORDER BYを残し（`SELECT EXISTS (SELECT id FROM (SELECT DISTINCT id FROM t ORDER BY abs(-9223372036854775808)) UNION SELECT 0)`は3.53.4が1、3.54.1がエラー）、後ろのarmのLIMIT付きsubqueryを読まないことがある。SQLikeは3.53.4に揃え、差分テストは両版が一致する文だけを使う。
-- **明示拒否**: `GROUP BY 1`・`GROUP BY`のAS名・`GROUP BY g COLLATE BINARY`の結果列`g`、集約の結果列のsubqueryは、以前から`unsupported SQL`で拒否する。
+- **GROUP BYの名前の解決**: `GROUP BY 1`・GROUP BYのAS名・`GROUP BY g COLLATE BINARY`の結果列`g`と集約の結果列のsubqueryは[group-resolution.md](group-resolution.md)で扱う。groupの順はここの規則に従う。
 
 ## 検証
 

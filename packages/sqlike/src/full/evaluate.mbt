@@ -38,6 +38,9 @@ priv struct Evaluation {
   row_metadata : Array[PreparedRowMetadata]
   in_lists : Array[InListFrame]
   in_selects : Array[InSelectFrame]
+  // The AS names WHERE, ON, GROUP BY and HAVING subqueries may reach, with
+  // the `outer.length()` of the SELECT that has them.
+  result_names : Array[(Int32, Array[String])]
 }
 
 ///|

@@ -218,13 +218,23 @@ fn prepare_selection(
   select : Selection,
   parameters : Int32,
   output~ : Environment? = None,
+  resolved~ : Bool = false,
 ) -> PreparedSelection raise SqlError {
+  let select = if resolved {
+    select
+  } else {
+    resolve_result_names(
+      select,
+      evaluation(store, Array::make(parameters, Null), []),
+    )
+  }
   let output = match output {
     Some(output) => output
     None =>
       selection_template(
         select,
         evaluation(store, Array::make(parameters, Null), []),
+        resolved=true,
       )
   }
   let mut simple : PreparedProjection? = None
