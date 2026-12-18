@@ -26,7 +26,7 @@
 
 NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表のPRIMARY KEY列。rowid表の他のPRIMARY KEY列はNULLを許す（本家と同じ）。`a INTEGER PRIMARY KEY DESC`はrowidの別名ではなく、`PRIMARY KEY(a DESC)`は別名になる。
 
-`declared`は整数演算の桁あふれを仮定しない。`sound`では整数の`+ - * /`がREALになりうる。
+`declared`は整数演算の桁あふれを仮定せず、読むREALの値は有限とする。`sound`では整数の`+ - * /`がREALになりうる。無限大に出会いうる算術（`inf - inf`、`inf * 0`、`inf / inf`、REALの`sum` / `total` / `avg`）はNaNになり、本家はNULLを返すので、`sound`ではNULL可にする。REAL / TEXT / BLOBは無限大を読みうる（`'1e999'`）。`declared`でも無限大のリテラル（`v * 1e999`）は数える。
 
 ## 本家で確かめた規則
 
@@ -34,23 +34,24 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 - 出所は直接の列参照・括弧・scalar subqueryの1列目・view・CTE・FROMのsubqueryを通って伝わり、compoundは左端のarmを使う。単項`+`、COLLATE、CAST、関数では伝わらない。RIGHT JOINのUSING列は右の列、FULL JOINのUSING列は出所なし。rowidは表t・列はIPKの名前か`rowid`・宣言型INTEGER。`json_each` / `json_tree`は表名がその関数名で宣言型なし。`sqlite_schema`は表`sqlite_master`。
 - 本家は宣言型を記述どおりに返すが、INT / INTEGER / REAL / TEXT / BLOB / ANYだけは大文字に正規化する。SQLikeはparser（`column_def`）で宣言型を大文字にして保持するため、`declared`は大文字で返す。テストは大文字に揃えて比べる。`PRAGMA table_info`の`type`も同じ理由で本家と大文字小文字が違う（既存の差）。
+- FULL JOINのUSING列は両側の型の和集合で、どちらかがNULL可ならNULL可（片側だけの行はその側のkeyを読む）。
 - 集約: `sum`はIならI、RならR、TならI|R、BならR。空入力・全NULLでNULL。`total`はR、`avg`はR|NULL、`min` / `max`は引数の型、`count`はI、`group_concat`はT|NULL、`json_group_*`はT。
 - window: `row_number` / `rank` / `dense_rank` / `ntile`はI、`percent_rank` / `cume_dist`はR、`lag` / `lead`は値|既定値（既定値なしはNULL可）、`nth_value`は値|NULL。終端がPRECEDING、始端がFOLLOWING、EXCLUDEのframeは空になりうる。
-- 関数: `x / 0`はNULL。`substr(blob)`はB|NULL、`unhex`はB|NULL、日付関数はT|NULL、`julianday`はR|NULL、`unixepoch`はI|NULL（subsecでR）。`abs`はIならI、R / T / BならR。`ceil` / `floor` / `trunc`はTならI|R|NULL、BならNULL。`hex` / `quote` / `typeof` / `char` / `concat`はNULLにならない。
+- 関数: `x / 0`はNULL。`x % y`は`y`を整数にして0ならNULL（`7 % 0.5`）。`iif(c1, v1, c2, v2, …, [else])`は値の和集合で、elseがなければNULL可。`TRUE` / `FALSE`は同名の列があればその列の型。`substr(blob)`はB|NULL、`unhex`はB|NULL、日付関数はT|NULL、`julianday`はR|NULL、`unixepoch`はI|NULL（subsecでR）。`abs`はIならI、R / T / BならR。`ceil` / `floor` / `trunc`はTならI|R|NULL、BならNULL。`hex` / `quote` / `typeof` / `char` / `concat`はNULLにならない。
 - scalar subqueryは、compoundでなく、LIMIT 0・OFFSET・HAVINGがなく、FROMなしでWHEREもないか、GROUP BYのない集約のときだけ必ず1行を返す。それ以外はNULL可。
 - 再帰CTEは各列を空集合から始め、型表を書き換えて不動点まで（最大8回、超えたら全型）繰り返す。
 
 ## パラメータ
 
-比較（`=`、`<`、`IS`、LIKE、IN、BETWEEN、CASEの基準式）の相手、INSERTのVALUES / SELECTの列、UPDATEのSETの列の型を和集合で取る。`IS`の相手とNULL可の列への書込み、INTEGER PRIMARY KEYへのINSERTはNULLを許す。LIMIT / OFFSETはI。文脈のないパラメータは全型・NULL可。同じ名前・番号のパラメータは一つにまとめる。`bindType`はIとRに`bigint | number`を許す（JSのnumberはREAL、bigintはINTEGERでbindされ、列・比較が変換する）。
+比較（`=`、`<`、`IS`、LIKE、IN、BETWEEN、CASEの基準式）の相手、INSERTのVALUES / SELECTの列（`*`を展開した位置で、compoundの全armについて）、UPDATEのSETの列の型を和集合で取る。UPDATE … FROMのSET / WHEREは対象表（別名の下）とFROMを結合したscopeで型付けする。`IS`の相手とNULL可の列への書込み、INTEGER PRIMARY KEYへのINSERTはNULLを許す。LIMIT / OFFSETはI。文脈のないパラメータは全型・NULL可。同じ名前・番号のパラメータは一つにまとめる。`bindType`はIとRに`bigint | number`を許す（JSのnumberはREAL、bigintはINTEGERでbindされ、列・比較が変換する）。
 
 ## 検証
 
 `tests/sqlike-describe.test.ts`。
 
 - 精度: 両モードの`rowType` / `paramsType` / パラメータ名・番号・`kind`と出所をgoldenで固定。
-- 出所: 64文（列・view・CTE・subquery・compound・RIGHT / FULL JOINのUSING・json_each / json_tree・sqlite_schema・RETURNING）で、本家の`columns()`の名前・表・列・宣言型と一致。
-- 健全性: 52の読取りと4つのRETURNINGを、空の表、宣言に従うデータ（`declared`）、全列に全storage class・int64の両端・数値らしい文字列を入れたデータ（`sound`）で実行し、本家とSQLikeの6経路（通常SQL・portable AOT・binary defined × JS / Wasm）が返す全ての値が記述した型に入ることを確かめる。本家がエラーにする文（`abs`の桁あふれ、JSONへのBLOB）は敵対データでだけ除く。宣言モードの記述を敵対データへ当てると155件の違反を検出することも確認した。
+- 出所: 69文（列・view・CTE・subquery・compound・RIGHT / FULL JOINのUSING・json_each / json_tree・sqlite_schema・RETURNING）で、本家の`columns()`の名前・表・列・宣言型と一致。
+- 健全性: 57の読取りと4つのRETURNINGを、空の表、宣言に従うデータ（`declared`）、全列に全storage class・int64の両端・数値らしい文字列・無限大を入れたデータ（`sound`）で実行し、本家とSQLikeの6経路（通常SQL・portable AOT・binary defined × JS / Wasm）が返す全ての値が記述した型に入ることを確かめる。本家がエラーにする文（`abs`の桁あふれ、JSONへのBLOB）は敵対データでだけ除く。宣言モードの記述を敵対データへ当てると155件の違反を検出することも確認した。
 - `tests/npm-packages.test.ts`: tarballの`@mizchi/sqlike/compiler`から`describeCatalog`を呼ぶ。
 
 ### 見つかったengineの差
@@ -58,7 +59,8 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 健全性の検査で、型推論とは別にSQLikeの値が本家と違う箇所を見つけて直した。
 
 - `abs()`はTEXT / BLOBを`sqlite3_value_double`で読み、常にREALを返す。SQLikeは整数に見える文字列・BLOBでINTEGERを返し、`abs('-9223372036854775808')`は`integer overflow`になっていた。
-- TEXT / BLOBをREALとして読むと負のゼロは符号を保つ（`CAST('-0' AS REAL)`、`'-0' * 1.0`、`abs('-0')`、`abs(-0.0)`は`-0.0`）。SQLikeは`+0.0`を返していた。`as_double`をatofと同じく符号付きにし、実数の算術は数値化する前の値を読む（`sqlite3VdbeRealValue`と同じ）。整数の算術・`CAST(... AS NUMERIC)`・`sum`の整数経路は変わらない。35種類の式×20値の700通りで本家と一致し、スカラーコーパスへ加えた。
+- TEXT / BLOBをREALとして読むと負のゼロは符号を保つ（`CAST('-0' AS REAL)`、`'-0' * 1.0`、`abs('-0')`、`abs(-0.0)`は`-0.0`）。SQLikeは`+0.0`を返していた。`as_double`をatofと同じく符号付きにし、実数の算術は数値化する前の値を読む（`sqlite3VdbeRealValue`と同じ）。整数の算術・`CAST(... AS NUMERIC)`・`sum`の整数経路は変わらない。35種類の式×20値の700通りで本家と一致し、スカラーコーパスへ加えた。NULを含む文字列（`'-0' || char(0)`）が実数の0になる経路も符号を保つ。
+- 単項マイナスは、REALのリテラル（単項`+`の下を含む）なら負のリテラルに畳み（`-0.0`、`-(+0.0)`は`-0.0`）、それ以外は`0 - x`で計算する（`sqlite3ExprCodeTarget`の`TK_UMINUS`）。SQLikeは実数の0の列で`-0.0`を返していた。
 
 ## 残り
 

@@ -220,12 +220,14 @@ fn prepare_selection(
   output~ : Environment? = None,
   resolved~ : Bool = false,
 ) -> PreparedSelection raise SqlError {
+  let parts = Ref(None)
   let select = if resolved {
     select
   } else {
     resolve_result_names(
       select,
       evaluation(store, Array::make(parameters, Null), []),
+      keep=parts,
     )
   }
   let output = match output {
@@ -235,6 +237,7 @@ fn prepare_selection(
         select,
         evaluation(store, Array::make(parameters, Null), []),
         resolved=true,
+        parts=parts.val,
       )
   }
   let mut simple : PreparedProjection? = None

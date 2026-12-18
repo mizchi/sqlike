@@ -54,6 +54,12 @@ priv struct GroupOutputScope {
   // `context` with only the GROUP BY columns of this SELECT readable, none
   // with MIN/MAX: the scope a subquery of the output may read.
   keyed : Evaluation
+  // The scope a subquery of the output resolves in: `context`, with the
+  // result columns an ORDER BY term names by AS name after the row's own.
+  named : Evaluation
+  // The result columns an ORDER BY term names by AS name: no FROM column
+  // has the name (`order_name_slots`).
+  aliases : Array[(String, Expr)]
 }
 
 ///|
@@ -75,6 +81,8 @@ fn validate_group_output(
   }
 
   match e {
+    Column("", n) if group_order_alias(scope, n) is Some(target) =>
+      validate_group_output(target, { ..scope, aliases: [], })
     // A column of an enclosing query holds one value for every group.
     Column(q, n) =>
       if !scope.representative && !outer_column(scope.context, q, n) {
@@ -84,12 +92,17 @@ fn validate_group_output(
       if !scope.representative {
         fail("unsupported SQL: bare column in aggregate output")
       }
-    TruthLiteral(value) =>
-      if !scope.representative &&
-        find_context(scope.context, "", if value { "true" } else { "false" })
-        is Some(_) {
-        fail("unsupported SQL: bare column in aggregate output")
+    TruthLiteral(value) => {
+      let name = if value { "true" } else { "false" }
+      match group_order_alias(scope, name) {
+        Some(target) => validate_group_output(target, { ..scope, aliases: [], })
+        None =>
+          if !scope.representative &&
+            find_context(scope.context, "", name) is Some(_) {
+            fail("unsupported SQL: bare column in aggregate output")
+          }
       }
+    }
     Call(name, args) =>
       if !aggregate_name(name, args.length()) {
         for arg in args {
@@ -142,6 +155,13 @@ fn validate_group_output(
 }
 
 ///|
+/// The result column an unqualified name of an ORDER BY term reads.
+fn group_order_alias(scope : GroupOutputScope, name : String) -> Expr? {
+  let key = identifier(name)
+  scope.aliases.iter().find_first(a => a.0 == key).map(a => a.1)
+}
+
+///|
 /// Whether `q.n` names a column of an enclosing query rather than one of
 /// this SELECT's FROM clause.
 fn outer_column(context : Evaluation, q : String, n : String) -> Bool {
@@ -169,49 +189,119 @@ fn validate_group_subquery(
     _ => false
   }
   if !keyed {
-    ignore(selection_template(select, scope.context.nested()))
+    ignore(selection_template(select, scope.named.nested()))
     fail("unsupported SQL: subquery in aggregate output")
   }
 }
 
 ///|
-/// The column references of `e`, or false when it has a subquery, whose
-/// names may be its own.
-fn aggregate_argument_columns(
+/// What `e`, an aggregate's argument, reads, as SQLite's
+/// sqlite3ReferencesSrcList counts it: `own` a column of this SELECT's FROM,
+/// `other` a column of an enclosing query. TRUE and FALSE count when they name
+/// a column. A subquery counts the columns it reads of this SELECT or of the
+/// enclosing queries, found by preparing it with those rows unreadable.
+fn aggregate_references(
   e : Expr,
-  output : Array[(String, String)],
-) -> Bool {
-  fn go(x : Expr) -> Bool {
-    aggregate_argument_columns(x, output)
+  context : Evaluation,
+  own : Ref[Bool],
+  other : Ref[Bool],
+) -> Unit {
+  fn go(x : Expr) -> Unit {
+    aggregate_references(x, context, own, other)
+  }
+
+  fn found(row : Environment, q : String, n : String) -> Bool {
+    try (find_binding(row, q, n) is Some(_)) catch {
+      _ => true
+    }
+  }
+
+  fn name(q : String, n : String) -> Unit {
+    if found(context.row, q, n) {
+      own.val = true
+    } else if context.outer.iter().any(row => found(row, q, n)) {
+      other.val = true
+    }
+  }
+
+  fn fails(s : Selection, ctx : Evaluation) -> Bool {
+    try {
+      ignore(selection_template(s, ctx.nested()))
+      false
+    } catch {
+      _ => true
+    }
+  }
+
+  fn subquery(s : Selection) -> Unit {
+    // One that does not prepare fails with its own error elsewhere.
+    if fails(s, context) {
+      return
+    }
+    if fails(s, { ..context, row: unreadable_row(context.row), }) {
+      own.val = true
+    }
+    if fails(s, { ..context, outer: context.outer.map(unreadable_row), }) {
+      other.val = true
+    }
   }
 
   match e {
-    Column(q, n) => {
-      output.push((q, n))
-      true
+    Column(q, n) => name(q, n)
+    TruthLiteral(v) => name("", if v { "true" } else { "false" })
+    ScalarSelect(s) | Exists(s) => subquery(s)
+    InSelect(x, s) => {
+      go(x)
+      subquery(s)
     }
-    ScalarSelect(_) | Exists(_) | InSelect(_, _) => false
     Unary(_, x) | Cast(x, _) | Collate(x, _) => go(x)
-    Binary(_, a, b) => go(a) && go(b)
-    Between(a, b, c) => go(a) && go(b) && go(c)
-    Call(_, args) => args.iter().all(go)
-    Case(base, arms, other) =>
-      base.map(go).unwrap_or(true) &&
-      arms.iter().all(arm => go(arm.0) && go(arm.1)) &&
+    Binary(_, a, b) => {
+      go(a)
+      go(b)
+    }
+    Between(a, b, c) => {
+      go(a)
+      go(b)
+      go(c)
+    }
+    Call(_, args) =>
+      for x in args {
+        go(x)
+      }
+    Case(base, arms, other) => {
+      if base is Some(x) {
+        go(x)
+      }
+      for arm in arms {
+        go(arm.0)
+        go(arm.1)
+      }
       go(other)
-    Window(_, args, partitions, orders, _) =>
-      args.iter().all(go) &&
-      partitions.iter().all(go) &&
-      orders.iter().all(o => go(o.expression))
-    RowNumber(orders) => orders.iter().all(o => go(o.expression))
-    _ => true
+    }
+    Window(_, args, partitions, orders, _) => {
+      for x in args {
+        go(x)
+      }
+      for x in partitions {
+        go(x)
+      }
+      for o in orders {
+        go(o.expression)
+      }
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        go(o.expression)
+      }
+    _ => ()
   }
 }
 
 ///|
-/// SQLite gives an aggregate whose arguments read only columns of enclosing
-/// queries to the innermost of them (sqlite3ReferencesSrcList), which then
-/// aggregates. Reject it rather than aggregate the subquery's own rows.
+/// SQLite gives an aggregate whose arguments read columns of enclosing
+/// queries but none of this SELECT (sqlite3ReferencesSrcList) to the
+/// innermost of them, which then aggregates. Reject it rather than aggregate
+/// the subquery's own rows.
 fn reject_outer_aggregates(
   e : Expr,
   context : Evaluation,
@@ -220,24 +310,15 @@ fn reject_outer_aggregates(
     reject_outer_aggregates(x, context)
   }
 
-  fn own(row : Environment, q : String, n : String) -> Bool {
-    try (find_binding(row, q, n) is Some(_)) catch {
-      _ => true
-    }
-  }
-
   match e {
     Call(name, args) =>
       if aggregate_name(name, args.length()) {
-        let columns : Array[(String, String)] = []
-        if args.iter().all(a => aggregate_argument_columns(a, columns)) &&
-          !columns.is_empty() &&
-          columns
-          .iter()
-          .all(c => {
-            !own(context.row, c.0, c.1) &&
-            context.outer.iter().any(row => own(row, c.0, c.1))
-          }) {
+        let own = Ref(false)
+        let other = Ref(false)
+        for a in args {
+          aggregate_references(a, context, own, other)
+        }
+        if other.val && !own.val {
           fail("unsupported SQL: outer aggregate in subquery")
         }
       } else {
@@ -284,6 +365,7 @@ fn reject_outer_aggregates(
 fn validate_aggregate_output(
   select : Selection,
   context : Evaluation,
+  output : Environment,
 ) -> Unit raise SqlError {
   if !context.outer.is_empty() &&
     (
@@ -303,7 +385,7 @@ fn validate_aggregate_output(
     CAP_FUNCTION_AGGREGATES ||
     CAP_FUNCTION_GROUP_CONCAT ||
     CAP_FUNCTION_JSON_AGGREGATE {
-    validate_grouped_selection(select, context)
+    validate_grouped_selection(select, context, output)
   } else {
     guard select.groups.is_empty() else {
       fail("catalog capability disabled: query groupBy")
@@ -318,6 +400,7 @@ fn validate_aggregate_output(
 fn validate_grouped_selection(
   select : Selection,
   context : Evaluation,
+  output : Environment,
 ) -> Unit raise SqlError {
   let grouped = !select.groups.is_empty() ||
     select.projections.any(p => aggregate(p.expression))
@@ -333,18 +416,48 @@ fn validate_grouped_selection(
     select.orders.any(o => extremum_aggregate(o.expression))
   let representative = CAP_QUERY_AGGREGATE_REPRESENTATIVE &&
     aggregate_representative_plan(select) is Some(_)
-  // A key column is one GROUP BY term, under any COLLATE, names.
-  let columns : Array[Binding] = []
+  // A key column is one GROUP BY term, under any COLLATE, names; `merged`
+  // when the term is the bare name of a USING column.
+  let columns : Array[(Binding, Bool)] = []
   if !extremes {
     for g in select.groups {
-      if skip_collations(g) is Column(q, n) {
-        let found = find_binding(context.row, q, n) catch { _ => None }
-        if found is Some(b) {
-          columns.push(b)
-        }
+      let (q, n) = match skip_collations(g) {
+        Column(q, n) => (q, n)
+        // TRUE and FALSE name a column that has the name.
+        TruthLiteral(v) => ("", if v { "true" } else { "false" })
+        _ => continue
+      }
+      let found = find_binding(context.row, q, n) catch { _ => None }
+      if found is Some(b) {
+        columns.push(
+          (b, q == "" && b.join_column is Some(MergedJoinColumn(_, _, _))),
+        )
       }
     }
   }
+  // After a RIGHT or FULL JOIN, a USING column's bare name reads the merged
+  // value, which can differ from its qualified name within a group.
+  let split = FEATURE_OUTER_JOIN &&
+    select.sources.iter().any(s => s.right == Some(true))
+  fn key(b : Binding) -> Bool {
+    let keys = columns.filter(k => {
+      identifier(k.0.qualifier) == identifier(b.qualifier) &&
+      identifier(k.0.name) == identifier(b.name)
+    })
+    if split && b.join_column is Some(MergedJoinColumn(_, _, _)) {
+      keys.iter().any(k => k.1) && keys.iter().any(k => !k.1)
+    } else {
+      !keys.is_empty()
+    }
+  }
+
+  let keyed_row = context.row.map(b => {
+    if key(b) {
+      b
+    } else {
+      { ..b, readable: false, }
+    }
+  })
   let scope = {
     keys: select.groups.map(g => {
       resolved_expression_json(@json.to_json(skip_collations(g)), context)
@@ -352,26 +465,45 @@ fn validate_grouped_selection(
     extremes,
     representative,
     context,
-    keyed: {
-      ..context,
-      row: context.row.map(b => {
-        if columns
-          .iter()
-          .any(k => {
-            identifier(k.qualifier) == identifier(b.qualifier) &&
-            identifier(k.name) == identifier(b.name)
-          }) {
-          b
-        } else {
-          { ..b, readable: false, }
-        }
-      }),
-    },
+    keyed: { ..context, row: keyed_row, },
+    named: context,
+    aliases: [],
   }
   for p in select.projections {
     validate_group_output(p.expression, scope)
   }
   validate_group_output(select.having, scope)
+  guard !select.orders.is_empty() else { return }
+  // ORDER BY sees the result columns it names by AS name after the row's own
+  // (`query_order_keys`); a subquery reads one only when the column holds a
+  // value of the GROUP BY terms.
+  let offsets = projection_offsets(select.projections, context.row)
+  let slots = order_name_slots(select, offsets, context)
+  let shown = slots.map(i => output[i])
+  let keyed_shown = slots.map(i => {
+    let e = result_column_expression(select, offsets, context.row, i)
+    let constant = !extremes &&
+      !aggregate(e) &&
+      !(FEATURE_WINDOWS && first_window_name(e) is Some(_)) &&
+      (try {
+        validate_group_output(e, { ..scope, representative: false, })
+        true
+      } catch {
+        _ => false
+      })
+    { ..output[i], readable: output[i].readable && constant, }
+  })
+  let ordered = {
+    ..scope,
+    keyed: { ..scope.keyed, row: keyed_row + keyed_shown, },
+    named: { ..context, row: context.row + shown, },
+    aliases: slots.map(i => {
+      (
+        identifier(output[i].name),
+        result_column_expression(select, offsets, context.row, i),
+      )
+    }),
+  }
   for o in select.orders {
     if o.expression is Column("", name) {
       let aliases = select.projections.filter(p => {
@@ -382,7 +514,7 @@ fn validate_grouped_selection(
         continue
       }
     }
-    validate_group_output(o.expression, scope)
+    validate_group_output(o.expression, ordered)
   }
 }
 

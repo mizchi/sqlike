@@ -26,6 +26,7 @@ const schema = [
   "CREATE TABLE wr(k TEXT PRIMARY KEY, v INTEGER) WITHOUT ROWID",
   "CREATE TABLE g(a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) VIRTUAL, c TEXT AS (a || 'x'))",
   "CREATE VIEW v AS SELECT id, s AS label, n + 1 AS m FROM t",
+  'CREATE TABLE tf("true" TEXT, "false" INT NOT NULL)',
 ];
 
 // Rows whose values conform to the declared types.
@@ -35,6 +36,7 @@ const conforming = [
   "INSERT INTO st VALUES(1,'x',1,'k',1.0),(2,'y','t',NULL,NULL),(3,'',x'00',NULL,2.5),(4,'z',NULL,'m',-3),(5,'w',1.5,'n',0)",
   "INSERT INTO wr VALUES('a',1),('b',NULL),('c',-7)",
   "INSERT INTO g(a) VALUES(1),(NULL),(-4)",
+  "INSERT INTO tf VALUES('a',1),(NULL,0)",
 ];
 
 // Every storage class, extreme integers and numeric-looking text in every
@@ -56,6 +58,10 @@ const adversarialValues = [
   "x'00'",
   "x''",
   "'2024-01-01'",
+  // Infinities make NaN, which SQLite reads as NULL: inf - inf, inf * 0.
+  "1e999",
+  "-1e999",
+  "'1e999'",
 ];
 const rotate = (i: number, j: number) =>
   adversarialValues[(i + j * 3) % adversarialValues.length];
@@ -67,6 +73,7 @@ const adversarial = [
   "INSERT INTO st VALUES(1,'x',9223372036854775807,'k',1e308),(2,'y','t',NULL,NULL),(3,'',x'00',NULL,-0.0),(4,'z',NULL,'m',-9223372036854775808),(5,'w',1.5,'',0)",
   `INSERT INTO wr VALUES${adversarialValues.map((_, i) => `('k${i}',${rotate(i, 0)})`).join(",")},('n',NULL)`,
   `INSERT INTO g(a) VALUES${adversarialValues.map((_, i) => `(${rotate(i, 0)})`).join(",")},(NULL)`,
+  `INSERT INTO tf VALUES${adversarialValues.map((_, i) => `(${rotate(i, 1)},${rotate(i, 2)})`).join(",")},(NULL,0)`,
 ];
 
 const reads = [
@@ -122,6 +129,11 @@ const reads = [
   "SELECT type, name, tbl_name, sql FROM sqlite_schema",
   "SELECT s FROM t ORDER BY s LIMIT 2 OFFSET 1",
   "SELECT DISTINCT b FROM t",
+  'SELECT true, false, true + 0, "true", (SELECT true) FROM tf',
+  "SELECT v - v, v * 0, v + v, v / v, v * 2, v - 1, v * id, -v, v + 1e999, v * 1e999, v % 0.5, id % 0.5, id % 2.0, id % -1.5 FROM u",
+  "SELECT total(v), sum(v), avg(v), sum(w), total(w), total(id) FROM u",
+  "SELECT k FROM (SELECT id AS k FROM t) FULL JOIN (SELECT t_id AS k FROM u) USING (k)",
+  "SELECT iif(b, 1, n > 0, 'x'), iif(b, 1, n > 0, 'x', 2.5), iif(b, s), iif(b, s, z) FROM t",
 ];
 const writes = [
   "UPDATE t SET s = s || 'x' WHERE id = 1 RETURNING id, s, n + 1",
@@ -324,6 +336,53 @@ test("sound types assume only what SQLite enforces", () => {
       "[bigint | number, number, bigint | null, bigint]",
       `[bigint, string, ${all} | null, string | null, number | null, bigint | number]`,
       `[string | Uint8Array, ${all} | null]`,
+    ],
+  );
+});
+
+test("types of TRUE columns, NaN, %, FULL JOIN USING and iif", () => {
+  const sqls = [
+    'SELECT true, false, true + 0 FROM tf',
+    "SELECT v - v, v * 0, v * 2, v + 1e999, v * 1e999, v / 1, v % 0.5, id % 0.5, id % 2.0 FROM u",
+    "SELECT total(v), sum(v), avg(v), total(id) FROM u",
+    "SELECT k FROM (SELECT id AS k FROM t) FULL JOIN (SELECT t_id AS k FROM u) USING (k)",
+    "SELECT iif(n > 0, 1, n < 0, 'x'), iif(n > 0, 1, n < 0, 'x', 2.5), iif(n > 0, 1) FROM t",
+  ];
+  const declared = described(catalog(sqls)).map((x) => x.rowType);
+  const sound = described(catalog(sqls, "sound")).map((x) => x.rowType);
+  const all = "bigint | number | string | Uint8Array";
+  assert.deepEqual(declared, [
+    "[string | null, bigint, bigint | number | null]",
+    // `declared` reads finite REAL values; an infinite literal can still
+    // make NaN.
+    "[number, number, number, number, number | null, number, number | null, number | null, number]",
+    "[number, number | null, number | null, number]",
+    "[bigint | null]",
+    "[bigint | string | null, bigint | number | string, bigint | null]",
+  ]);
+  assert.deepEqual(sound, [
+    `[string | Uint8Array | null, ${all}, bigint | number | null]`,
+    "[bigint | number | null, bigint | number | null, bigint | number, number | null, number | null, bigint | number, number | null, number | null, number]",
+    "[number | null, bigint | number | null, number | null, number]",
+    `[${all} | null]`,
+    "[bigint | string | null, bigint | number | string, bigint | null]",
+  ]);
+});
+
+test("parameters of INSERT SELECT arms and UPDATE FROM", () => {
+  const q = described(
+    catalog([
+      "INSERT INTO u(t_id, v, w) SELECT *, ? FROM (SELECT 1, 2.5) UNION ALL SELECT 3, ?, ?",
+      "UPDATE u SET w = ? FROM t WHERE t.id = u.t_id AND t.s = ?",
+      "UPDATE u SET v = t.r + ? FROM t AS q, t WHERE t.id = q.id AND q.n > ?",
+    ]),
+  );
+  assert.deepEqual(
+    q.map((x) => x.parameters.map((p) => p.bindType)),
+    [
+      ["string", "number | bigint", "string"],
+      ["string", "string"],
+      ["bigint | number | string | Uint8Array | null", "bigint | number"],
     ],
   );
 });

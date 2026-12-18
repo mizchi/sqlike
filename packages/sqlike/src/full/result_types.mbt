@@ -386,10 +386,10 @@ fn Typing::source_context(
         None => any_type()
       }
       let b = self.value_type(right[ri].value)
+      // A FULL JOIN row of either side alone reads that side's value, NULL
+      // when the side's key is NULL.
       let t = if full {
-        plain_type(
-          ((a.mask | b.mask) & TYPE_VALUES) | (a.mask & b.mask & TYPE_NULL),
-        )
+        plain_type(a.mask | b.mask)
       } else if right_only {
         b
       } else {
@@ -455,11 +455,63 @@ fn numeric_mask(mask : Int32) -> Int32 {
 fn nonzero_literal(e : Expr) -> Bool {
   match e {
     Literal(Integer(n)) => n != 0L
-    Literal(Real(r)) => r != 0.0
+    Literal(Real(r)) => r != 0.0 && finite(r)
     Unary("-", x) | Unary("+", x) => nonzero_literal(x)
     _ => false
   }
 }
+
+///|
+/// A divisor of `%`, which SQLite converts to an integer first, that is not
+/// 0 there (`7 % 0.5` is NULL).
+fn nonzero_integer_literal(e : Expr) -> Bool {
+  match e {
+    Literal(Integer(n)) => n != 0L
+    Literal(Real(r)) => r >= 1.0 || r <= -1.0
+    Unary("-", x) | Unary("+", x) => nonzero_integer_literal(x)
+    _ => false
+  }
+}
+
+///|
+/// A number literal that is not infinite.
+fn finite_literal(e : Expr) -> Bool {
+  match e {
+    Literal(Integer(_)) => true
+    Literal(Real(r)) => finite(r)
+    Unary("-", x) | Unary("+", x) => finite_literal(x)
+    _ => false
+  }
+}
+
+///|
+/// Whether `e`, of type `t`, can read as an infinite number.
+fn Typing::infinite(self : Typing, e : Expr, t : SqlType) -> Bool {
+  if self.sound {
+    (t.mask & TYPE_INFINITE) != 0 && !finite_literal(e)
+  } else {
+    infinite_literal(e)
+  }
+}
+
+///|
+fn infinite_literal(e : Expr) -> Bool {
+  match e {
+    Literal(Real(r)) => !finite(r)
+    Unary("-", x) | Unary("+", x) => infinite_literal(x)
+    _ => false
+  }
+}
+
+///|
+fn finite(r : Double) -> Bool {
+  r == r && r - r == 0.0
+}
+
+///|
+/// Classes whose arithmetic value can be infinite: REAL, and TEXT or BLOB
+/// that reads as one.
+const TYPE_INFINITE : Int32 = 14
 
 ///|
 fn cast_mask(name : String) -> Int32 {
@@ -550,7 +602,11 @@ fn Typing::expression(
 ) -> SqlType raise SqlError {
   match e {
     Literal(value) => plain_type(literal_mask(value))
-    TruthLiteral(_) => plain_type(TYPE_INTEGER)
+    TruthLiteral(v) =>
+      match find_context(ctx, "", if v { "true" } else { "false" }) {
+        Some(b) => self.value_type(b.value)
+        None => plain_type(TYPE_INTEGER)
+      }
     CurrentTime(_) => plain_type(TYPE_TEXT)
     Parameter(_) => any_type()
     Column(q, n) => self.value_type(resolve_context(ctx, q, n).value)
@@ -606,8 +662,23 @@ fn Typing::expression(
               values = values | TYPE_REAL
             }
           }
-          let divide = (op == "/" || op == "%") && !nonzero_literal(b)
-          plain_type(values | (if divide { TYPE_NULL } else { nulls }))
+          let divide = match op {
+            "/" => !nonzero_literal(b)
+            "%" => !nonzero_integer_literal(b)
+            _ => false
+          }
+          // SQLite returns NULL for a NaN: inf - inf, inf * 0, inf / inf.
+          // `declared` assumes the REAL values it reads are finite.
+          let infinite_a = self.infinite(a, at)
+          let infinite_b = self.infinite(b, bt)
+          let nan = match op {
+            "+" | "-" | "/" => infinite_a && infinite_b
+            "*" =>
+              (infinite_a && !nonzero_literal(b)) ||
+              (infinite_b && !nonzero_literal(a))
+            _ => false
+          }
+          plain_type(values | (if divide || nan { TYPE_NULL } else { nulls }))
         }
         "||" => plain_type(TYPE_TEXT | nulls)
         "&" | "|" | "<<" | ">>" => plain_type(TYPE_INTEGER | nulls)
@@ -747,7 +818,11 @@ fn Typing::aggregate_call(
     Some(t) => t.mask
     None => TYPE_INTEGER
   }
-  let nulls = if empty || filtered || (x & TYPE_NULL) != 0 {
+  // A sum of REAL values that overflows both ways is NaN, which reads NULL.
+  let nan = self.sound &&
+    (name == "sum" || name == "total" || name == "avg") &&
+    (x & TYPE_INFINITE) != 0
+  let nulls = if empty || filtered || nan || (x & TYPE_NULL) != 0 {
     TYPE_NULL
   } else {
     0
@@ -762,7 +837,7 @@ fn Typing::aggregate_call(
         (if (x & TYPE_BLOB) != 0 { TYPE_REAL } else { 0 }) |
         nulls,
       )
-    "total" => plain_type(TYPE_REAL)
+    "total" => plain_type(TYPE_REAL | (if nan { TYPE_NULL } else { 0 }))
     "avg" => plain_type(TYPE_REAL | nulls)
     "min" | "max" => plain_type((x & TYPE_VALUES) | nulls)
     "group_concat" | "string_agg" => plain_type(TYPE_TEXT | nulls)
@@ -892,15 +967,15 @@ fn Typing::call(
       values |
       (if types.all(t => (t.mask & TYPE_NULL) != 0) { TYPE_NULL } else { 0 })
     "nullif" => x | TYPE_NULL
-    "iif" | "if" =>
-      (match types.get(1) {
-        Some(t) => t.mask
-        None => TYPE_NULL
-      }) |
-      (match types.get(2) {
-        Some(t) => t.mask
-        None => TYPE_NULL
-      })
+    // iif(c1, v1, c2, v2, ..., [else]): every value, and NULL without else.
+    "iif" | "if" => {
+      let mut mask = 0
+      for i = 1; i < types.length(); i = i + 2 {
+        mask = mask | types[i].mask
+      }
+      let n = types.length()
+      mask | (if n % 2 == 1 && n > 1 { types[n - 1].mask } else { TYPE_NULL })
+    }
     "min" | "max" => values | nulls
     "date" | "time" | "datetime" | "strftime" => TYPE_TEXT | TYPE_NULL
     "julianday" => TYPE_REAL | TYPE_NULL
@@ -1085,6 +1160,51 @@ fn Typing::setters(
 }
 
 ///|
+/// An INSERT SELECT parameter takes the classes of the column it fills: its
+/// result column, after `*` expands, in every arm of a compound.
+fn Typing::note_inserted(
+  self : Typing,
+  select : Selection,
+  ctx : Evaluation,
+  table : Table,
+  columns : Array[Int32],
+) -> Unit {
+  let arms = [select]
+  if select.compound is Some(rest) {
+    for arm in rest {
+      arms.push(arm.1)
+    }
+  }
+  let stars = arms.any(arm => arm.projections.any(p => p.expression is Star(_)))
+  // The arms see the CTEs of the first.
+  let first = if stars {
+    selection_source_context(select, ctx) catch {
+      _ => return
+    }
+  } else {
+    ctx
+  }
+  for i, arm in arms {
+    let row = if !arm.projections.any(p => p.expression is Star(_)) {
+      []
+    } else if i == 0 {
+      first.row
+    } else {
+      selection_source_context(arm, { ..ctx, ctes: first.ctes, }).row catch {
+        _ => continue
+      }
+    }
+    let offsets = projection_offsets(arm.projections, row)
+    for k, p in arm.projections {
+      let at = offsets[k]
+      if at < columns.length() && columns[at] >= 0 {
+        self.note_column(p.expression, table, columns[at], true)
+      }
+    }
+  }
+}
+
+///|
 /// The kind and result column types of a catalog statement.
 fn Typing::statement(
   self : Typing,
@@ -1123,11 +1243,7 @@ fn Typing::statement(
         ignore(self.selection(select, empty)) catch {
           _ => ()
         }
-        for k, p in select.projections {
-          if k < columns.length() && columns[k] >= 0 {
-            self.note_column(p.expression, table, columns[k], true)
-          }
-        }
+        self.note_inserted(select, empty, table, columns)
       }
       let row = self.table_row(table, table.name)
       let excluded = self.table_row(table, "excluded")
@@ -1151,7 +1267,22 @@ fn Typing::statement(
       let row = self.table_row(table, table.name)
       let returning_context = evaluation(store, params, row)
       if FEATURE_UPDATE_FROM && update_from_expression(predicate) {
-        self.setters(table, setters, returning_context)
+        // SET and WHERE read the target, under its alias, joined to FROM.
+        let (_, inner) = update_with_parts(predicate)
+        guard inner
+          is Call(
+            "$update-from",
+            [Literal(Text(qualifier)), ScalarSelect(source)],
+          ) else {
+          fail("invalid UPDATE FROM metadata")
+        }
+        let base = self.source_context(source, evaluation(store, params, []))
+        let joined = {
+          ..base,
+          row: row.map(b => { ..b, qualifier, }) + base.row,
+        }
+        self.setters(table, setters, joined)
+        self.observe(source.predicate, joined, scope)
         return ("update", self.projections(returning, returning_context))
       }
       let (target_alias, condition) = update_target(predicate)

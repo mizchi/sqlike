@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: d6ebac37fa45704d7a68621753d538b7aa580240a8d8f5b188d5027dda9a00ce
+// Source SHA256: 59c95d5ab0f49ae3f1cdf27fe314d04d32535b7e6f590a944adeda88a08b8d05
 
 // Source: aggregate_filter.mbt
 
@@ -4041,6 +4041,7 @@ fn bind_expression(
       } else {
         fail("catalog capability disabled: expression cast")
       }
+    Unary("-", x) if minus_literal(x) is Some(r) => BoundLiteral(Real(-r))
     Unary(op, e) => BoundUnary(op, bind_expression(e, context))
     Binary(op, left, right) => {
       if !comparison_operator(op) {
@@ -4750,6 +4751,7 @@ fn cast_value(value : Value, target : String) -> Value raise SqlError {
       match cast_numeric(value) {
         Integer(0L) if negative_number_text(value) => Real(negative_zero())
         Integer(n) => Real(n.to_double())
+        Real(0.0) if negative_number_text(value) => Real(negative_zero())
         Real(_) as v => v
         _ => Real(0.0)
       }
@@ -6998,6 +7000,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
       Integer((ctx.position + 1).to_int64())
     }
+    Unary("-", x) if minus_literal(x) is Some(r) => Real(-r)
     Unary(op, e) => unary_value(op, evaluate(e, ctx))
     Binary(op, left, right) => {
       if FEATURE_ROW_VALUES &&
@@ -7754,6 +7757,18 @@ fn aggregate_number(value : Value) -> Value {
 }
 
 ///|
+/// The REAL literal a minus folds into, as SQLite's parser and code generator
+/// do: a minus takes the place of a unary plus, and one on a REAL literal is
+/// the negative literal (-0.0 stays negative).
+fn minus_literal(e : Expr) -> Double? {
+  match e {
+    Literal(Real(r)) => Some(r)
+    Unary("+", x) => minus_literal(x)
+    _ => None
+  }
+}
+
+///|
 fn unary_value(op : String, value : Value) -> Value {
   if op == "not" {
     let t = truth(value)
@@ -7779,7 +7794,8 @@ fn unary_value(op : String, value : Value) -> Value {
         } else {
           Integer(-n)
         }
-      Real(n) => Real(-n)
+      // Any other minus is 0 - x, whose zero is positive.
+      Real(n) => Real(0.0 - n)
       _ => Integer(0L)
     }
   }
@@ -19701,6 +19717,12 @@ priv struct GroupOutputScope {
   // `context` with only the GROUP BY columns of this SELECT readable, none
   // with MIN/MAX: the scope a subquery of the output may read.
   keyed : Evaluation
+  // The scope a subquery of the output resolves in: `context`, with the
+  // result columns an ORDER BY term names by AS name after the row's own.
+  named : Evaluation
+  // The result columns an ORDER BY term names by AS name: no FROM column
+  // has the name (`order_name_slots`).
+  aliases : Array[(String, Expr)]
 }
 
 ///|
@@ -19722,6 +19744,8 @@ fn validate_group_output(
   }
 
   match e {
+    Column("", n) if group_order_alias(scope, n) is Some(target) =>
+      validate_group_output(target, { ..scope, aliases: [], })
     // A column of an enclosing query holds one value for every group.
     Column(q, n) =>
       if !scope.representative && !outer_column(scope.context, q, n) {
@@ -19731,12 +19755,17 @@ fn validate_group_output(
       if !scope.representative {
         fail("unsupported SQL: bare column in aggregate output")
       }
-    TruthLiteral(value) =>
-      if !scope.representative &&
-        find_context(scope.context, "", if value { "true" } else { "false" })
-        is Some(_) {
-        fail("unsupported SQL: bare column in aggregate output")
+    TruthLiteral(value) => {
+      let name = if value { "true" } else { "false" }
+      match group_order_alias(scope, name) {
+        Some(target) => validate_group_output(target, { ..scope, aliases: [], })
+        None =>
+          if !scope.representative &&
+            find_context(scope.context, "", name) is Some(_) {
+            fail("unsupported SQL: bare column in aggregate output")
+          }
       }
+    }
     Call(name, args) =>
       if !aggregate_name(name, args.length()) {
         for arg in args {
@@ -19789,6 +19818,13 @@ fn validate_group_output(
 }
 
 ///|
+/// The result column an unqualified name of an ORDER BY term reads.
+fn group_order_alias(scope : GroupOutputScope, name : String) -> Expr? {
+  let key = identifier(name)
+  scope.aliases.iter().find_first(a => a.0 == key).map(a => a.1)
+}
+
+///|
 /// Whether `q.n` names a column of an enclosing query rather than one of
 /// this SELECT's FROM clause.
 fn outer_column(context : Evaluation, q : String, n : String) -> Bool {
@@ -19816,49 +19852,119 @@ fn validate_group_subquery(
     _ => false
   }
   if !keyed {
-    ignore(selection_template(select, scope.context.nested()))
+    ignore(selection_template(select, scope.named.nested()))
     fail("unsupported SQL: subquery in aggregate output")
   }
 }
 
 ///|
-/// The column references of `e`, or false when it has a subquery, whose
-/// names may be its own.
-fn aggregate_argument_columns(
+/// What `e`, an aggregate's argument, reads, as SQLite's
+/// sqlite3ReferencesSrcList counts it: `own` a column of this SELECT's FROM,
+/// `other` a column of an enclosing query. TRUE and FALSE count when they name
+/// a column. A subquery counts the columns it reads of this SELECT or of the
+/// enclosing queries, found by preparing it with those rows unreadable.
+fn aggregate_references(
   e : Expr,
-  output : Array[(String, String)],
-) -> Bool {
-  fn go(x : Expr) -> Bool {
-    aggregate_argument_columns(x, output)
+  context : Evaluation,
+  own : Ref[Bool],
+  other : Ref[Bool],
+) -> Unit {
+  fn go(x : Expr) -> Unit {
+    aggregate_references(x, context, own, other)
+  }
+
+  fn found(row : Environment, q : String, n : String) -> Bool {
+    try (find_binding(row, q, n) is Some(_)) catch {
+      _ => true
+    }
+  }
+
+  fn name(q : String, n : String) -> Unit {
+    if found(context.row, q, n) {
+      own.val = true
+    } else if context.outer.iter().any(row => found(row, q, n)) {
+      other.val = true
+    }
+  }
+
+  fn fails(s : Selection, ctx : Evaluation) -> Bool {
+    try {
+      ignore(selection_template(s, ctx.nested()))
+      false
+    } catch {
+      _ => true
+    }
+  }
+
+  fn subquery(s : Selection) -> Unit {
+    // One that does not prepare fails with its own error elsewhere.
+    if fails(s, context) {
+      return
+    }
+    if fails(s, { ..context, row: unreadable_row(context.row), }) {
+      own.val = true
+    }
+    if fails(s, { ..context, outer: context.outer.map(unreadable_row), }) {
+      other.val = true
+    }
   }
 
   match e {
-    Column(q, n) => {
-      output.push((q, n))
-      true
+    Column(q, n) => name(q, n)
+    TruthLiteral(v) => name("", if v { "true" } else { "false" })
+    ScalarSelect(s) | Exists(s) => subquery(s)
+    InSelect(x, s) => {
+      go(x)
+      subquery(s)
     }
-    ScalarSelect(_) | Exists(_) | InSelect(_, _) => false
     Unary(_, x) | Cast(x, _) | Collate(x, _) => go(x)
-    Binary(_, a, b) => go(a) && go(b)
-    Between(a, b, c) => go(a) && go(b) && go(c)
-    Call(_, args) => args.iter().all(go)
-    Case(base, arms, other) =>
-      base.map(go).unwrap_or(true) &&
-      arms.iter().all(arm => go(arm.0) && go(arm.1)) &&
+    Binary(_, a, b) => {
+      go(a)
+      go(b)
+    }
+    Between(a, b, c) => {
+      go(a)
+      go(b)
+      go(c)
+    }
+    Call(_, args) =>
+      for x in args {
+        go(x)
+      }
+    Case(base, arms, other) => {
+      if base is Some(x) {
+        go(x)
+      }
+      for arm in arms {
+        go(arm.0)
+        go(arm.1)
+      }
       go(other)
-    Window(_, args, partitions, orders, _) =>
-      args.iter().all(go) &&
-      partitions.iter().all(go) &&
-      orders.iter().all(o => go(o.expression))
-    RowNumber(orders) => orders.iter().all(o => go(o.expression))
-    _ => true
+    }
+    Window(_, args, partitions, orders, _) => {
+      for x in args {
+        go(x)
+      }
+      for x in partitions {
+        go(x)
+      }
+      for o in orders {
+        go(o.expression)
+      }
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        go(o.expression)
+      }
+    _ => ()
   }
 }
 
 ///|
-/// SQLite gives an aggregate whose arguments read only columns of enclosing
-/// queries to the innermost of them (sqlite3ReferencesSrcList), which then
-/// aggregates. Reject it rather than aggregate the subquery's own rows.
+/// SQLite gives an aggregate whose arguments read columns of enclosing
+/// queries but none of this SELECT (sqlite3ReferencesSrcList) to the
+/// innermost of them, which then aggregates. Reject it rather than aggregate
+/// the subquery's own rows.
 fn reject_outer_aggregates(
   e : Expr,
   context : Evaluation,
@@ -19867,24 +19973,15 @@ fn reject_outer_aggregates(
     reject_outer_aggregates(x, context)
   }
 
-  fn own(row : Environment, q : String, n : String) -> Bool {
-    try (find_binding(row, q, n) is Some(_)) catch {
-      _ => true
-    }
-  }
-
   match e {
     Call(name, args) =>
       if aggregate_name(name, args.length()) {
-        let columns : Array[(String, String)] = []
-        if args.iter().all(a => aggregate_argument_columns(a, columns)) &&
-          !columns.is_empty() &&
-          columns
-          .iter()
-          .all(c => {
-            !own(context.row, c.0, c.1) &&
-            context.outer.iter().any(row => own(row, c.0, c.1))
-          }) {
+        let own = Ref(false)
+        let other = Ref(false)
+        for a in args {
+          aggregate_references(a, context, own, other)
+        }
+        if other.val && !own.val {
           fail("unsupported SQL: outer aggregate in subquery")
         }
       } else {
@@ -19931,6 +20028,7 @@ fn reject_outer_aggregates(
 fn validate_aggregate_output(
   select : Selection,
   context : Evaluation,
+  output : Environment,
 ) -> Unit raise SqlError {
   if !context.outer.is_empty() &&
     (
@@ -19950,7 +20048,7 @@ fn validate_aggregate_output(
     CAP_FUNCTION_AGGREGATES ||
     CAP_FUNCTION_GROUP_CONCAT ||
     CAP_FUNCTION_JSON_AGGREGATE {
-    validate_grouped_selection(select, context)
+    validate_grouped_selection(select, context, output)
   } else {
     guard select.groups.is_empty() else {
       fail("catalog capability disabled: query groupBy")
@@ -19965,6 +20063,7 @@ fn validate_aggregate_output(
 fn validate_grouped_selection(
   select : Selection,
   context : Evaluation,
+  output : Environment,
 ) -> Unit raise SqlError {
   let grouped = !select.groups.is_empty() ||
     select.projections.any(p => aggregate(p.expression))
@@ -19980,18 +20079,48 @@ fn validate_grouped_selection(
     select.orders.any(o => extremum_aggregate(o.expression))
   let representative = CAP_QUERY_AGGREGATE_REPRESENTATIVE &&
     aggregate_representative_plan(select) is Some(_)
-  // A key column is one GROUP BY term, under any COLLATE, names.
-  let columns : Array[Binding] = []
+  // A key column is one GROUP BY term, under any COLLATE, names; `merged`
+  // when the term is the bare name of a USING column.
+  let columns : Array[(Binding, Bool)] = []
   if !extremes {
     for g in select.groups {
-      if skip_collations(g) is Column(q, n) {
-        let found = find_binding(context.row, q, n) catch { _ => None }
-        if found is Some(b) {
-          columns.push(b)
-        }
+      let (q, n) = match skip_collations(g) {
+        Column(q, n) => (q, n)
+        // TRUE and FALSE name a column that has the name.
+        TruthLiteral(v) => ("", if v { "true" } else { "false" })
+        _ => continue
+      }
+      let found = find_binding(context.row, q, n) catch { _ => None }
+      if found is Some(b) {
+        columns.push(
+          (b, q == "" && b.join_column is Some(MergedJoinColumn(_, _, _))),
+        )
       }
     }
   }
+  // After a RIGHT or FULL JOIN, a USING column's bare name reads the merged
+  // value, which can differ from its qualified name within a group.
+  let split = FEATURE_OUTER_JOIN &&
+    select.sources.iter().any(s => s.right == Some(true))
+  fn key(b : Binding) -> Bool {
+    let keys = columns.filter(k => {
+      identifier(k.0.qualifier) == identifier(b.qualifier) &&
+      identifier(k.0.name) == identifier(b.name)
+    })
+    if split && b.join_column is Some(MergedJoinColumn(_, _, _)) {
+      keys.iter().any(k => k.1) && keys.iter().any(k => !k.1)
+    } else {
+      !keys.is_empty()
+    }
+  }
+
+  let keyed_row = context.row.map(b => {
+    if key(b) {
+      b
+    } else {
+      { ..b, readable: false, }
+    }
+  })
   let scope = {
     keys: select.groups.map(g => {
       resolved_expression_json(@json.to_json(skip_collations(g)), context)
@@ -19999,26 +20128,45 @@ fn validate_grouped_selection(
     extremes,
     representative,
     context,
-    keyed: {
-      ..context,
-      row: context.row.map(b => {
-        if columns
-          .iter()
-          .any(k => {
-            identifier(k.qualifier) == identifier(b.qualifier) &&
-            identifier(k.name) == identifier(b.name)
-          }) {
-          b
-        } else {
-          { ..b, readable: false, }
-        }
-      }),
-    },
+    keyed: { ..context, row: keyed_row, },
+    named: context,
+    aliases: [],
   }
   for p in select.projections {
     validate_group_output(p.expression, scope)
   }
   validate_group_output(select.having, scope)
+  guard !select.orders.is_empty() else { return }
+  // ORDER BY sees the result columns it names by AS name after the row's own
+  // (`query_order_keys`); a subquery reads one only when the column holds a
+  // value of the GROUP BY terms.
+  let offsets = projection_offsets(select.projections, context.row)
+  let slots = order_name_slots(select, offsets, context)
+  let shown = slots.map(i => output[i])
+  let keyed_shown = slots.map(i => {
+    let e = result_column_expression(select, offsets, context.row, i)
+    let constant = !extremes &&
+      !aggregate(e) &&
+      !(FEATURE_WINDOWS && first_window_name(e) is Some(_)) &&
+      (try {
+        validate_group_output(e, { ..scope, representative: false, })
+        true
+      } catch {
+        _ => false
+      })
+    { ..output[i], readable: output[i].readable && constant, }
+  })
+  let ordered = {
+    ..scope,
+    keyed: { ..scope.keyed, row: keyed_row + keyed_shown, },
+    named: { ..context, row: context.row + shown, },
+    aliases: slots.map(i => {
+      (
+        identifier(output[i].name),
+        result_column_expression(select, offsets, context.row, i),
+      )
+    }),
+  }
   for o in select.orders {
     if o.expression is Column("", name) {
       let aliases = select.projections.filter(p => {
@@ -20029,7 +20177,7 @@ fn validate_grouped_selection(
         continue
       }
     }
-    validate_group_output(o.expression, scope)
+    validate_group_output(o.expression, ordered)
   }
 }
 
@@ -22346,12 +22494,17 @@ fn prepare_expression(
     Literal(_) | Parameter(_) => ()
     // TRUE/FALSE read a same-named column; an unreadable one fails like a
     // column reference (the correlation probe for statement-once subqueries).
-    TruthLiteral(value) =>
+    TruthLiteral(value) => {
+      let name = if value { "true" } else { "false" }
+      if !ctx.result_names.is_empty() {
+        check_result_name_scope(ctx, name)
+      }
       if CAP_EXPRESSION_SUBQUERY &&
-        find_context(ctx, "", if value { "true" } else { "false" }) is Some(b) &&
+        find_context(ctx, "", name) is Some(b) &&
         !b.readable {
         fail("unsupported physical schema column: " + b.name)
       }
+    }
     CurrentTime(name) => {
       guard FEATURE_DATETIME else { fail("feature disabled: dateTime") }
       guard ["date", "time", "datetime"].contains(name) else {
@@ -23037,12 +23190,14 @@ fn prepare_selection(
   output~ : Environment? = None,
   resolved~ : Bool = false,
 ) -> PreparedSelection raise SqlError {
+  let parts = Ref(None)
   let select = if resolved {
     select
   } else {
     resolve_result_names(
       select,
       evaluation(store, Array::make(parameters, Null), []),
+      keep=parts,
     )
   }
   let output = match output {
@@ -23052,6 +23207,7 @@ fn prepare_selection(
         select,
         evaluation(store, Array::make(parameters, Null), []),
         resolved=true,
+        parts=parts.val,
       )
   }
   let mut simple : PreparedProjection? = None
@@ -24232,13 +24388,15 @@ fn select_relation_in(
   let depth = context.depth
   let mut metadata = prepared
   guard depth <= 16 else { fail("SQL query recursion limit") }
-  let select = resolve_result_names(select, context)
+  let parts = Ref(None)
+  let select = resolve_result_names(select, context, keep=parts)
   let output_template = if FEATURE_UPDATE_FROM && source_only {
     []
   } else {
     match prepared {
       Some(plan) => plan.output
-      None => selection_template(select, context, resolved=true)
+      None =>
+        selection_template(select, context, resolved=true, parts=parts.val)
     }
   }
   if prepared is None &&
@@ -25031,6 +25189,10 @@ fn names_alias(e : Expr, aliases : Array[(String, Projection)]) -> Bool {
       let key = identifier(name)
       aliases.iter().any(a => a.0 == key)
     }
+    TruthLiteral(v) => {
+      let key = if v { "true" } else { "false" }
+      aliases.iter().any(a => a.0 == key)
+    }
     Unary(_, x) | Cast(x, _) | Collate(x, _) | InSelect(x, _) => go(x)
     Binary(_, a, b) => go(a) || go(b)
     Between(a, b, c) => go(a) || go(b) || go(c)
@@ -25074,25 +25236,29 @@ fn substitute_aliases(
     substitute_aliases(x, aliases, row)
   }
 
+  fn aliased(name : String) -> Expr raise SqlError {
+    let key = identifier(name)
+    if row_has_column(row, name) {
+      return e
+    }
+    match aliases.iter().find_first(a => a.0 == key) {
+      Some((_, target)) => {
+        if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
+          fail("misuse of aliased window function " + target.label)
+        }
+        target.expression
+      }
+      None => e
+    }
+  }
+
   if !names_alias(e, aliases) {
     return e
   }
   match e {
-    Column("", name) => {
-      let key = identifier(name)
-      if row_has_column(row, name) {
-        return e
-      }
-      match aliases.iter().find_first(a => a.0 == key) {
-        Some((_, target)) => {
-          if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
-            fail("misuse of aliased window function " + target.label)
-          }
-          target.expression
-        }
-        None => e
-      }
-    }
+    Column("", name) => aliased(name)
+    // TRUE and FALSE are names first (sqlite3ExprIdToTrueFalse).
+    TruthLiteral(v) => aliased(if v { "true" } else { "false" })
     Unary(op, x) => Unary(op, go(x))
     Cast(x, t) => Cast(go(x), t)
     Collate(x, c) => Collate(go(x), c)
@@ -25172,6 +25338,7 @@ fn result_column_expression(
 fn resolve_result_names(
   select : Selection,
   context : Evaluation,
+  keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Selection raise SqlError {
   let numbered = select.groups
     .iter()
@@ -25195,7 +25362,7 @@ fn resolve_result_names(
       select.groups.iter().any(g => names_alias(g, aliases))
     )
   guard numbered || named else { return select }
-  let row = selection_source_context(select, context, conditions=false).row
+  let row = selection_source_context(select, context, conditions=false, keep~).row
   fn copy(e : Expr) -> Expr raise SqlError {
     substitute_aliases(e, aliases, row)
   }
@@ -25227,6 +25394,11 @@ fn resolve_result_names(
   let mut before = select.groups.length()
   let groups : Array[Expr] = []
   for i, g in select.groups {
+    // The terms after one out of 1..65535 are never resolved.
+    if early is Some(_) {
+      groups.push(g)
+      continue
+    }
     guard order_integer(skip_collations(g)) is Some(n) else {
       groups.push(copy(g))
       continue
@@ -25269,7 +25441,7 @@ fn resolve_result_names(
     Some(message) => {
       // The result columns, HAVING, WHERE, ORDER BY and the GROUP BY terms
       // SQLite resolves before the number fail first.
-      let base = selection_source_context(resolved, context)
+      let base = selection_source_context(resolved, context, parts=keep.val)
       let output = project_template(resolved.projections, base)
       let scope = {
         ..result_name_scope(resolved, base),
@@ -25291,13 +25463,23 @@ fn resolve_result_names(
       }
       for i, g in groups {
         if i < before && order_integer(skip_collations(g)) is None {
-          prepare_expression(g, result_name_scope(resolved, base), false, false)
+          prepare_group_term(g, result_name_scope(resolved, base))
         }
       }
       fail(message)
     }
     None => resolved
   }
+}
+
+///|
+/// Resolve a GROUP BY term as resolveOrderGroupBy does: a window function is
+/// misused, an aggregate is allowed until every term is resolved.
+fn prepare_group_term(e : Expr, scope : Evaluation) -> Unit raise SqlError {
+  if FEATURE_WINDOWS && first_window_name(e) is Some(name) {
+    fail("misuse of window function " + name + "()")
+  }
+  prepare_expression(e, scope, true, false)
 }
 
 ///|
@@ -25469,46 +25651,67 @@ fn select_rows(
 }
 
 ///|
+/// What `selection_source_context` builds from a SELECT's CTEs and FROM
+/// sources: the CTE templates and each source's empty row. Resolving the
+/// result names does not change them, so the scope of the resolved SELECT
+/// reuses them rather than prepare every view and CTE again.
+priv struct SourceParts {
+  ctes : Map[String, Relation]
+  rights : Array[Environment]
+}
+
+///|
 /// Validate source scopes without evaluating rows or retaining source data.
+/// `parts`, kept (`keep`) from the same SELECT and context, replaces the CTE
+/// and source templates; the ON conditions are still checked.
 fn selection_source_context(
   select : Selection,
   context : Evaluation,
   conditions~ : Bool = true,
+  parts~ : SourceParts? = None,
+  keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Evaluation raise SqlError {
   guard context.depth <= 16 else { fail("SQL query recursion limit") }
-  let ctes : Map[String, Relation] = if CAP_QUERY_CTE {
-    Map(context.ctes.to_array())
-  } else {
-    context.ctes
-  }
-  if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      set_cte(
-        ctes,
-        name,
-        prepare_cte(select, name, selection, { ..context, ctes, }),
-      )
+  let ctes : Map[String, Relation] = match parts {
+    Some(parts) => parts.ctes
+    None if CAP_QUERY_CTE => {
+      let ctes = Map(context.ctes.to_array())
+      for (name, selection) in select.ctes {
+        set_cte(
+          ctes,
+          name,
+          prepare_cte(select, name, selection, { ..context, ctes, }),
+        )
+      }
+      ctes
     }
+    None => context.ctes
   }
-  if FEATURE_JSON_TABLE {
+  if FEATURE_JSON_TABLE && parts is None {
     json_table_joins(select.sources)
   }
+  let rights : Array[Environment] = []
   let mut row : Environment = []
   if CAP_QUERY_SOURCE {
-    for source in select.sources {
+    for i, source in select.sources {
       if source.right == Some(true) && !FEATURE_OUTER_JOIN {
         fail("feature disabled: rightFullJoin")
       }
-      if FEATURE_JSON_TABLE && json_table_source(source) {
+      if FEATURE_JSON_TABLE && json_table_source(source) && parts is None {
         prepare_json_table(source, { ..context, ctes, row, })
       }
-      let right = empty_source(
-        context.store,
-        source,
-        ctes,
-        context.params,
-        context.depth,
-      )
+      let right = match parts {
+        Some(parts) => parts.rights[i]
+        None =>
+          empty_source(
+            context.store,
+            source,
+            ctes,
+            context.params,
+            context.depth,
+          )
+      }
+      rights.push(right)
       let condition = if FEATURE_JSON_TABLE && json_table_source(source) {
         let (_, _, _, condition) = json_table_parts(source)
         condition
@@ -25535,6 +25738,7 @@ fn selection_source_context(
       }
     }
   }
+  keep.val = Some({ ctes, rights, })
   { ..context, ctes, row, }
 }
 
@@ -25545,13 +25749,15 @@ fn selection_template(
   context : Evaluation,
   source_only~ : Bool = false,
   resolved~ : Bool = false,
+  parts~ : SourceParts? = None,
 ) -> Environment raise SqlError {
+  let keep = Ref(parts)
   let select = if resolved {
     select
   } else {
-    resolve_result_names(select, context)
+    resolve_result_names(select, context, keep~)
   }
-  let base = selection_source_context(select, context)
+  let base = selection_source_context(select, context, parts=keep.val)
   let ctes = base.ctes
   let row = base.row
   if FEATURE_UPDATE_FROM && source_only {
@@ -25561,6 +25767,7 @@ fn selection_template(
   // and GROUP BY in turn; the aggregate output is checked once every name is.
   let named = result_name_scope(select, base)
   let mut output = project_template(select.projections, base)
+  let projected = output
   prepare_expression(
     select.having,
     { ..named, forbid_json_inputs: true, },
@@ -25609,16 +25816,17 @@ fn selection_template(
       }
     }
   }
+  // resolveOrderGroupBy resolves every term, aggregates allowed, before
+  // rejecting one with an aggregate.
+  for e in select.groups {
+    prepare_group_term(e, named)
+  }
   for e in select.groups {
     if aggregate(e) {
       fail("aggregate functions are not allowed in the GROUP BY clause")
     }
-    if FEATURE_WINDOWS && first_window_name(e) is Some(name) {
-      fail("misuse of window function " + name + "()")
-    }
-    prepare_expression(e, named, false, false)
   }
-  validate_aggregate_output(select, base)
+  validate_aggregate_output(select, base, projected)
   if CAP_QUERY_LIMIT_OFFSET {
     let scope = limit_scope(select, context, base)
     prepare_expression(select.limit, scope, false, false)
@@ -26806,10 +27014,10 @@ fn Typing::source_context(
         None => any_type()
       }
       let b = self.value_type(right[ri].value)
+      // A FULL JOIN row of either side alone reads that side's value, NULL
+      // when the side's key is NULL.
       let t = if full {
-        plain_type(
-          ((a.mask | b.mask) & TYPE_VALUES) | (a.mask & b.mask & TYPE_NULL),
-        )
+        plain_type(a.mask | b.mask)
       } else if right_only {
         b
       } else {
@@ -26875,11 +27083,63 @@ fn numeric_mask(mask : Int32) -> Int32 {
 fn nonzero_literal(e : Expr) -> Bool {
   match e {
     Literal(Integer(n)) => n != 0L
-    Literal(Real(r)) => r != 0.0
+    Literal(Real(r)) => r != 0.0 && finite(r)
     Unary("-", x) | Unary("+", x) => nonzero_literal(x)
     _ => false
   }
 }
+
+///|
+/// A divisor of `%`, which SQLite converts to an integer first, that is not
+/// 0 there (`7 % 0.5` is NULL).
+fn nonzero_integer_literal(e : Expr) -> Bool {
+  match e {
+    Literal(Integer(n)) => n != 0L
+    Literal(Real(r)) => r >= 1.0 || r <= -1.0
+    Unary("-", x) | Unary("+", x) => nonzero_integer_literal(x)
+    _ => false
+  }
+}
+
+///|
+/// A number literal that is not infinite.
+fn finite_literal(e : Expr) -> Bool {
+  match e {
+    Literal(Integer(_)) => true
+    Literal(Real(r)) => finite(r)
+    Unary("-", x) | Unary("+", x) => finite_literal(x)
+    _ => false
+  }
+}
+
+///|
+/// Whether `e`, of type `t`, can read as an infinite number.
+fn Typing::infinite(self : Typing, e : Expr, t : SqlType) -> Bool {
+  if self.sound {
+    (t.mask & TYPE_INFINITE) != 0 && !finite_literal(e)
+  } else {
+    infinite_literal(e)
+  }
+}
+
+///|
+fn infinite_literal(e : Expr) -> Bool {
+  match e {
+    Literal(Real(r)) => !finite(r)
+    Unary("-", x) | Unary("+", x) => infinite_literal(x)
+    _ => false
+  }
+}
+
+///|
+fn finite(r : Double) -> Bool {
+  r == r && r - r == 0.0
+}
+
+///|
+/// Classes whose arithmetic value can be infinite: REAL, and TEXT or BLOB
+/// that reads as one.
+const TYPE_INFINITE : Int32 = 14
 
 ///|
 fn cast_mask(name : String) -> Int32 {
@@ -26970,7 +27230,11 @@ fn Typing::expression(
 ) -> SqlType raise SqlError {
   match e {
     Literal(value) => plain_type(literal_mask(value))
-    TruthLiteral(_) => plain_type(TYPE_INTEGER)
+    TruthLiteral(v) =>
+      match find_context(ctx, "", if v { "true" } else { "false" }) {
+        Some(b) => self.value_type(b.value)
+        None => plain_type(TYPE_INTEGER)
+      }
     CurrentTime(_) => plain_type(TYPE_TEXT)
     Parameter(_) => any_type()
     Column(q, n) => self.value_type(resolve_context(ctx, q, n).value)
@@ -27026,8 +27290,23 @@ fn Typing::expression(
               values = values | TYPE_REAL
             }
           }
-          let divide = (op == "/" || op == "%") && !nonzero_literal(b)
-          plain_type(values | (if divide { TYPE_NULL } else { nulls }))
+          let divide = match op {
+            "/" => !nonzero_literal(b)
+            "%" => !nonzero_integer_literal(b)
+            _ => false
+          }
+          // SQLite returns NULL for a NaN: inf - inf, inf * 0, inf / inf.
+          // `declared` assumes the REAL values it reads are finite.
+          let infinite_a = self.infinite(a, at)
+          let infinite_b = self.infinite(b, bt)
+          let nan = match op {
+            "+" | "-" | "/" => infinite_a && infinite_b
+            "*" =>
+              (infinite_a && !nonzero_literal(b)) ||
+              (infinite_b && !nonzero_literal(a))
+            _ => false
+          }
+          plain_type(values | (if divide || nan { TYPE_NULL } else { nulls }))
         }
         "||" => plain_type(TYPE_TEXT | nulls)
         "&" | "|" | "<<" | ">>" => plain_type(TYPE_INTEGER | nulls)
@@ -27167,7 +27446,11 @@ fn Typing::aggregate_call(
     Some(t) => t.mask
     None => TYPE_INTEGER
   }
-  let nulls = if empty || filtered || (x & TYPE_NULL) != 0 {
+  // A sum of REAL values that overflows both ways is NaN, which reads NULL.
+  let nan = self.sound &&
+    (name == "sum" || name == "total" || name == "avg") &&
+    (x & TYPE_INFINITE) != 0
+  let nulls = if empty || filtered || nan || (x & TYPE_NULL) != 0 {
     TYPE_NULL
   } else {
     0
@@ -27182,7 +27465,7 @@ fn Typing::aggregate_call(
         (if (x & TYPE_BLOB) != 0 { TYPE_REAL } else { 0 }) |
         nulls,
       )
-    "total" => plain_type(TYPE_REAL)
+    "total" => plain_type(TYPE_REAL | (if nan { TYPE_NULL } else { 0 }))
     "avg" => plain_type(TYPE_REAL | nulls)
     "min" | "max" => plain_type((x & TYPE_VALUES) | nulls)
     "group_concat" | "string_agg" => plain_type(TYPE_TEXT | nulls)
@@ -27312,15 +27595,15 @@ fn Typing::call(
       values |
       (if types.all(t => (t.mask & TYPE_NULL) != 0) { TYPE_NULL } else { 0 })
     "nullif" => x | TYPE_NULL
-    "iif" | "if" =>
-      (match types.get(1) {
-        Some(t) => t.mask
-        None => TYPE_NULL
-      }) |
-      (match types.get(2) {
-        Some(t) => t.mask
-        None => TYPE_NULL
-      })
+    // iif(c1, v1, c2, v2, ..., [else]): every value, and NULL without else.
+    "iif" | "if" => {
+      let mut mask = 0
+      for i = 1; i < types.length(); i = i + 2 {
+        mask = mask | types[i].mask
+      }
+      let n = types.length()
+      mask | (if n % 2 == 1 && n > 1 { types[n - 1].mask } else { TYPE_NULL })
+    }
     "min" | "max" => values | nulls
     "date" | "time" | "datetime" | "strftime" => TYPE_TEXT | TYPE_NULL
     "julianday" => TYPE_REAL | TYPE_NULL
@@ -27505,6 +27788,51 @@ fn Typing::setters(
 }
 
 ///|
+/// An INSERT SELECT parameter takes the classes of the column it fills: its
+/// result column, after `*` expands, in every arm of a compound.
+fn Typing::note_inserted(
+  self : Typing,
+  select : Selection,
+  ctx : Evaluation,
+  table : Table,
+  columns : Array[Int32],
+) -> Unit {
+  let arms = [select]
+  if select.compound is Some(rest) {
+    for arm in rest {
+      arms.push(arm.1)
+    }
+  }
+  let stars = arms.any(arm => arm.projections.any(p => p.expression is Star(_)))
+  // The arms see the CTEs of the first.
+  let first = if stars {
+    selection_source_context(select, ctx) catch {
+      _ => return
+    }
+  } else {
+    ctx
+  }
+  for i, arm in arms {
+    let row = if !arm.projections.any(p => p.expression is Star(_)) {
+      []
+    } else if i == 0 {
+      first.row
+    } else {
+      selection_source_context(arm, { ..ctx, ctes: first.ctes, }).row catch {
+        _ => continue
+      }
+    }
+    let offsets = projection_offsets(arm.projections, row)
+    for k, p in arm.projections {
+      let at = offsets[k]
+      if at < columns.length() && columns[at] >= 0 {
+        self.note_column(p.expression, table, columns[at], true)
+      }
+    }
+  }
+}
+
+///|
 /// The kind and result column types of a catalog statement.
 fn Typing::statement(
   self : Typing,
@@ -27543,11 +27871,7 @@ fn Typing::statement(
         ignore(self.selection(select, empty)) catch {
           _ => ()
         }
-        for k, p in select.projections {
-          if k < columns.length() && columns[k] >= 0 {
-            self.note_column(p.expression, table, columns[k], true)
-          }
-        }
+        self.note_inserted(select, empty, table, columns)
       }
       let row = self.table_row(table, table.name)
       let excluded = self.table_row(table, "excluded")
@@ -27571,7 +27895,22 @@ fn Typing::statement(
       let row = self.table_row(table, table.name)
       let returning_context = evaluation(store, params, row)
       if FEATURE_UPDATE_FROM && update_from_expression(predicate) {
-        self.setters(table, setters, returning_context)
+        // SET and WHERE read the target, under its alias, joined to FROM.
+        let (_, inner) = update_with_parts(predicate)
+        guard inner
+          is Call(
+            "$update-from",
+            [Literal(Text(qualifier)), ScalarSelect(source)],
+          ) else {
+          fail("invalid UPDATE FROM metadata")
+        }
+        let base = self.source_context(source, evaluation(store, params, []))
+        let joined = {
+          ..base,
+          row: row.map(b => { ..b, qualifier, }) + base.row,
+        }
+        self.setters(table, setters, joined)
+        self.observe(source.predicate, joined, scope)
         return ("update", self.projections(returning, returning_context))
       }
       let (target_alias, condition) = update_target(predicate)
@@ -36408,8 +36747,10 @@ fn compare_value(a : Value, b : Value, collation : String) -> Int32 {
 /// atof, so a negative zero such as '-0' keeps its sign.
 fn as_double(value : Value) -> Double {
   match numeric(value, false) {
+    // A zero read from TEXT or BLOB keeps the sign of its prefix, NUL or not.
     Integer(0L) if negative_number_text(value) => negative_zero()
     Integer(n) => n.to_double()
+    Real(0.0) if negative_number_text(value) => negative_zero()
     Real(n) => n
     _ => 0.0
   }

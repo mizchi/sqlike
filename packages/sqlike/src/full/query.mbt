@@ -256,13 +256,15 @@ fn select_relation_in(
   let depth = context.depth
   let mut metadata = prepared
   guard depth <= 16 else { fail("SQL query recursion limit") }
-  let select = resolve_result_names(select, context)
+  let parts = Ref(None)
+  let select = resolve_result_names(select, context, keep=parts)
   let output_template = if FEATURE_UPDATE_FROM && source_only {
     []
   } else {
     match prepared {
       Some(plan) => plan.output
-      None => selection_template(select, context, resolved=true)
+      None =>
+        selection_template(select, context, resolved=true, parts=parts.val)
     }
   }
   if prepared is None &&
@@ -1055,6 +1057,10 @@ fn names_alias(e : Expr, aliases : Array[(String, Projection)]) -> Bool {
       let key = identifier(name)
       aliases.iter().any(a => a.0 == key)
     }
+    TruthLiteral(v) => {
+      let key = if v { "true" } else { "false" }
+      aliases.iter().any(a => a.0 == key)
+    }
     Unary(_, x) | Cast(x, _) | Collate(x, _) | InSelect(x, _) => go(x)
     Binary(_, a, b) => go(a) || go(b)
     Between(a, b, c) => go(a) || go(b) || go(c)
@@ -1098,25 +1104,29 @@ fn substitute_aliases(
     substitute_aliases(x, aliases, row)
   }
 
+  fn aliased(name : String) -> Expr raise SqlError {
+    let key = identifier(name)
+    if row_has_column(row, name) {
+      return e
+    }
+    match aliases.iter().find_first(a => a.0 == key) {
+      Some((_, target)) => {
+        if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
+          fail("misuse of aliased window function " + target.label)
+        }
+        target.expression
+      }
+      None => e
+    }
+  }
+
   if !names_alias(e, aliases) {
     return e
   }
   match e {
-    Column("", name) => {
-      let key = identifier(name)
-      if row_has_column(row, name) {
-        return e
-      }
-      match aliases.iter().find_first(a => a.0 == key) {
-        Some((_, target)) => {
-          if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
-            fail("misuse of aliased window function " + target.label)
-          }
-          target.expression
-        }
-        None => e
-      }
-    }
+    Column("", name) => aliased(name)
+    // TRUE and FALSE are names first (sqlite3ExprIdToTrueFalse).
+    TruthLiteral(v) => aliased(if v { "true" } else { "false" })
     Unary(op, x) => Unary(op, go(x))
     Cast(x, t) => Cast(go(x), t)
     Collate(x, c) => Collate(go(x), c)
@@ -1196,6 +1206,7 @@ fn result_column_expression(
 fn resolve_result_names(
   select : Selection,
   context : Evaluation,
+  keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Selection raise SqlError {
   let numbered = select.groups
     .iter()
@@ -1219,7 +1230,7 @@ fn resolve_result_names(
       select.groups.iter().any(g => names_alias(g, aliases))
     )
   guard numbered || named else { return select }
-  let row = selection_source_context(select, context, conditions=false).row
+  let row = selection_source_context(select, context, conditions=false, keep~).row
   fn copy(e : Expr) -> Expr raise SqlError {
     substitute_aliases(e, aliases, row)
   }
@@ -1251,6 +1262,11 @@ fn resolve_result_names(
   let mut before = select.groups.length()
   let groups : Array[Expr] = []
   for i, g in select.groups {
+    // The terms after one out of 1..65535 are never resolved.
+    if early is Some(_) {
+      groups.push(g)
+      continue
+    }
     guard order_integer(skip_collations(g)) is Some(n) else {
       groups.push(copy(g))
       continue
@@ -1293,7 +1309,7 @@ fn resolve_result_names(
     Some(message) => {
       // The result columns, HAVING, WHERE, ORDER BY and the GROUP BY terms
       // SQLite resolves before the number fail first.
-      let base = selection_source_context(resolved, context)
+      let base = selection_source_context(resolved, context, parts=keep.val)
       let output = project_template(resolved.projections, base)
       let scope = {
         ..result_name_scope(resolved, base),
@@ -1315,13 +1331,23 @@ fn resolve_result_names(
       }
       for i, g in groups {
         if i < before && order_integer(skip_collations(g)) is None {
-          prepare_expression(g, result_name_scope(resolved, base), false, false)
+          prepare_group_term(g, result_name_scope(resolved, base))
         }
       }
       fail(message)
     }
     None => resolved
   }
+}
+
+///|
+/// Resolve a GROUP BY term as resolveOrderGroupBy does: a window function is
+/// misused, an aggregate is allowed until every term is resolved.
+fn prepare_group_term(e : Expr, scope : Evaluation) -> Unit raise SqlError {
+  if FEATURE_WINDOWS && first_window_name(e) is Some(name) {
+    fail("misuse of window function " + name + "()")
+  }
+  prepare_expression(e, scope, true, false)
 }
 
 ///|
@@ -1493,46 +1519,67 @@ fn select_rows(
 }
 
 ///|
+/// What `selection_source_context` builds from a SELECT's CTEs and FROM
+/// sources: the CTE templates and each source's empty row. Resolving the
+/// result names does not change them, so the scope of the resolved SELECT
+/// reuses them rather than prepare every view and CTE again.
+priv struct SourceParts {
+  ctes : Map[String, Relation]
+  rights : Array[Environment]
+}
+
+///|
 /// Validate source scopes without evaluating rows or retaining source data.
+/// `parts`, kept (`keep`) from the same SELECT and context, replaces the CTE
+/// and source templates; the ON conditions are still checked.
 fn selection_source_context(
   select : Selection,
   context : Evaluation,
   conditions~ : Bool = true,
+  parts~ : SourceParts? = None,
+  keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Evaluation raise SqlError {
   guard context.depth <= 16 else { fail("SQL query recursion limit") }
-  let ctes : Map[String, Relation] = if CAP_QUERY_CTE {
-    Map(context.ctes.to_array())
-  } else {
-    context.ctes
-  }
-  if CAP_QUERY_CTE {
-    for (name, selection) in select.ctes {
-      set_cte(
-        ctes,
-        name,
-        prepare_cte(select, name, selection, { ..context, ctes, }),
-      )
+  let ctes : Map[String, Relation] = match parts {
+    Some(parts) => parts.ctes
+    None if CAP_QUERY_CTE => {
+      let ctes = Map(context.ctes.to_array())
+      for (name, selection) in select.ctes {
+        set_cte(
+          ctes,
+          name,
+          prepare_cte(select, name, selection, { ..context, ctes, }),
+        )
+      }
+      ctes
     }
+    None => context.ctes
   }
-  if FEATURE_JSON_TABLE {
+  if FEATURE_JSON_TABLE && parts is None {
     json_table_joins(select.sources)
   }
+  let rights : Array[Environment] = []
   let mut row : Environment = []
   if CAP_QUERY_SOURCE {
-    for source in select.sources {
+    for i, source in select.sources {
       if source.right == Some(true) && !FEATURE_OUTER_JOIN {
         fail("feature disabled: rightFullJoin")
       }
-      if FEATURE_JSON_TABLE && json_table_source(source) {
+      if FEATURE_JSON_TABLE && json_table_source(source) && parts is None {
         prepare_json_table(source, { ..context, ctes, row, })
       }
-      let right = empty_source(
-        context.store,
-        source,
-        ctes,
-        context.params,
-        context.depth,
-      )
+      let right = match parts {
+        Some(parts) => parts.rights[i]
+        None =>
+          empty_source(
+            context.store,
+            source,
+            ctes,
+            context.params,
+            context.depth,
+          )
+      }
+      rights.push(right)
       let condition = if FEATURE_JSON_TABLE && json_table_source(source) {
         let (_, _, _, condition) = json_table_parts(source)
         condition
@@ -1559,6 +1606,7 @@ fn selection_source_context(
       }
     }
   }
+  keep.val = Some({ ctes, rights, })
   { ..context, ctes, row, }
 }
 
@@ -1569,13 +1617,15 @@ fn selection_template(
   context : Evaluation,
   source_only~ : Bool = false,
   resolved~ : Bool = false,
+  parts~ : SourceParts? = None,
 ) -> Environment raise SqlError {
+  let keep = Ref(parts)
   let select = if resolved {
     select
   } else {
-    resolve_result_names(select, context)
+    resolve_result_names(select, context, keep~)
   }
-  let base = selection_source_context(select, context)
+  let base = selection_source_context(select, context, parts=keep.val)
   let ctes = base.ctes
   let row = base.row
   if FEATURE_UPDATE_FROM && source_only {
@@ -1585,6 +1635,7 @@ fn selection_template(
   // and GROUP BY in turn; the aggregate output is checked once every name is.
   let named = result_name_scope(select, base)
   let mut output = project_template(select.projections, base)
+  let projected = output
   prepare_expression(
     select.having,
     { ..named, forbid_json_inputs: true, },
@@ -1633,16 +1684,17 @@ fn selection_template(
       }
     }
   }
+  // resolveOrderGroupBy resolves every term, aggregates allowed, before
+  // rejecting one with an aggregate.
+  for e in select.groups {
+    prepare_group_term(e, named)
+  }
   for e in select.groups {
     if aggregate(e) {
       fail("aggregate functions are not allowed in the GROUP BY clause")
     }
-    if FEATURE_WINDOWS && first_window_name(e) is Some(name) {
-      fail("misuse of window function " + name + "()")
-    }
-    prepare_expression(e, named, false, false)
   }
-  validate_aggregate_output(select, base)
+  validate_aggregate_output(select, base, projected)
   if CAP_QUERY_LIMIT_OFFSET {
     let scope = limit_scope(select, context, base)
     prepare_expression(select.limit, scope, false, false)

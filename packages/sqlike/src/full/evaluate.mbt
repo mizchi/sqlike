@@ -249,6 +249,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
       Integer((ctx.position + 1).to_int64())
     }
+    Unary("-", x) if minus_literal(x) is Some(r) => Real(-r)
     Unary(op, e) => unary_value(op, evaluate(e, ctx))
     Binary(op, left, right) => {
       if FEATURE_ROW_VALUES &&
@@ -1005,6 +1006,18 @@ fn aggregate_number(value : Value) -> Value {
 }
 
 ///|
+/// The REAL literal a minus folds into, as SQLite's parser and code generator
+/// do: a minus takes the place of a unary plus, and one on a REAL literal is
+/// the negative literal (-0.0 stays negative).
+fn minus_literal(e : Expr) -> Double? {
+  match e {
+    Literal(Real(r)) => Some(r)
+    Unary("+", x) => minus_literal(x)
+    _ => None
+  }
+}
+
+///|
 fn unary_value(op : String, value : Value) -> Value {
   if op == "not" {
     let t = truth(value)
@@ -1030,7 +1043,8 @@ fn unary_value(op : String, value : Value) -> Value {
         } else {
           Integer(-n)
         }
-      Real(n) => Real(-n)
+      // Any other minus is 0 - x, whose zero is positive.
+      Real(n) => Real(0.0 - n)
       _ => Integer(0L)
     }
   }

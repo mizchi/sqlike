@@ -24,11 +24,22 @@ const schema = [
   "CREATE VIEW gv AS SELECT g AS k, count(*) AS c FROM t GROUP BY 1",
   "CREATE VIEW av AS SELECT v * 10 AS k, id FROM t WHERE k > 15",
   "CREATE VIEW vv AS SELECT id, v FROM t",
+  'CREATE TABLE f("true", n)',
+  "CREATE TABLE l(k, a)",
+  "CREATE TABLE q(k, b)",
+  // Each view reads the one before by an AS name in WHERE.
+  "CREATE VIEW c1 AS SELECT v AS v, id FROM t WHERE v > 0",
+  "CREATE VIEW c2 AS SELECT v AS v, id FROM c1 WHERE v > 0",
+  "CREATE VIEW c3 AS SELECT v AS v, id FROM c2 WHERE v > 0",
+  "CREATE VIEW c4 AS SELECT v AS v, count(*) AS n FROM c3 GROUP BY 1",
 ];
 const seed = [
   "INSERT INTO t VALUES(1,'b',2,NULL),(2,'a',1,30),(3,'B',2,10),(4,'c',NULL,20),(5,'a',1,10),(6,'b',3,NULL),(7,'A',2,20),(8,'c',1,30),(9,NULL,3,10)",
   "INSERT INTO m VALUES(1,'b'),(2,2),(3,x'00'),(4,1.5),(5,NULL),(6,'A'),(7,2.0),(8,'a'),(9,-1)",
   "INSERT INTO r VALUES(1,'x ',2),(2,'x',1),(3,'y',2),(4,'x  ',NULL),(5,NULL,1),(6,'y ',3)",
+  "INSERT INTO f VALUES(1,1),(2,2),(1,3)",
+  "INSERT INTO l VALUES(1,'x'),(2,'y'),(NULL,'z'),(1,'w')",
+  "INSERT INTO q VALUES(1,'p'),(3,'q'),(NULL,'r')",
 ];
 
 const numbers = [
@@ -130,6 +141,14 @@ const aliases = [
   "SELECT rowid, x FROM u",
   "DELETE FROM u WHERE x IN (SELECT v AS k FROM t WHERE k = 3)",
   "SELECT count(*) FROM u",
+  // TRUE and FALSE are AS names first, then columns, then literals.
+  'SELECT 0 AS "true" WHERE true',
+  'SELECT v AS "true", w FROM t WHERE true > 1 ORDER BY id',
+  'SELECT v AS "true" FROM t ORDER BY true DESC, id',
+  'SELECT v AS "false", count(*) FROM t GROUP BY false',
+  'SELECT v FROM t WHERE EXISTS (SELECT 1 WHERE true) ORDER BY id',
+  "SELECT * FROM c4",
+  "SELECT v, id FROM c3 WHERE v > 1 ORDER BY id",
 ];
 
 const keys = [
@@ -177,6 +196,20 @@ const subqueries = [
   "SELECT g, (SELECT count(*) FROM m WHERE m.x = t.g) FROM t JOIN m AS q ON q.id = t.id GROUP BY g",
   "SELECT g, (SELECT count(*) FROM m WHERE m.x = t.g) FROM (SELECT * FROM t) AS t GROUP BY g",
   "SELECT g, max(v), (SELECT count(*) FROM m) FROM t GROUP BY g COLLATE BINARY",
+  // ORDER BY reads AS names after the FROM columns, in its subqueries too.
+  "SELECT v AS k FROM t GROUP BY v ORDER BY (SELECT k) DESC",
+  "SELECT v AS k FROM t GROUP BY v ORDER BY k + 1 DESC",
+  "SELECT v AS k FROM t GROUP BY v ORDER BY -k",
+  "SELECT v + 1 AS k FROM t GROUP BY v ORDER BY (SELECT k) DESC",
+  "SELECT v AS k FROM t GROUP BY v ORDER BY (SELECT (SELECT k)) DESC",
+  "SELECT v AS k, count(*) FROM t GROUP BY v ORDER BY (SELECT m.x FROM m WHERE m.id = k), v",
+  "SELECT v AS k, count(*) AS c FROM t GROUP BY v ORDER BY c + k DESC, v",
+  "SELECT v + 1 AS v FROM t GROUP BY v ORDER BY (SELECT v) DESC",
+  // A column named TRUE, and USING columns, as GROUP BY keys.
+  "SELECT true, (SELECT true), count(*) FROM f GROUP BY true",
+  "SELECT k, (SELECT k), (SELECT l.k), count(*) FROM l JOIN q USING(k) GROUP BY k",
+  "SELECT k, (SELECT l.k), count(*) FROM l LEFT JOIN q USING(k) GROUP BY k",
+  "SELECT (SELECT k), (SELECT l.k), count(*) FROM l FULL JOIN q USING(k) GROUP BY k, l.k",
   "INSERT INTO u SELECT (SELECT count(*) FROM m WHERE m.x = t.g) FROM t GROUP BY g",
   "SELECT rowid, x FROM u",
   "DELETE FROM u",
@@ -198,6 +231,15 @@ const failures: [string, RegExp][] = [
   ["SELECT row_number() OVER () AS r FROM t WHERE r > 1", /^misuse of aliased window function r$/],
   ["SELECT row_number() OVER () AS r, count(*) FROM t GROUP BY v HAVING r > 0", /^misuse of aliased window function r$/],
   ["SELECT row_number() OVER () AS r, count(*) FROM t GROUP BY r", /^misuse of aliased window function r$/],
+  // GROUP BY terms resolve in turn, aggregates allowed until the last; one
+  // out of 1..65535 stops them.
+  ["SELECT row_number() OVER () AS r FROM t GROUP BY 0, r", /^1st GROUP BY term out of range - should be between 1 and 1$/],
+  ["SELECT count(*) FROM t GROUP BY row_number() OVER (), 0", /^misuse of window function row_number\(\)$/],
+  ["SELECT v FROM t GROUP BY count(*), 0", /^2nd GROUP BY term out of range - should be between 1 and 1$/],
+  ["SELECT v FROM t GROUP BY count(*), 5", /^2nd GROUP BY term out of range - should be between 1 and 1$/],
+  ["SELECT v FROM t GROUP BY count(*), row_number() OVER ()", /^misuse of window function row_number\(\)$/],
+  ["SELECT v FROM t GROUP BY count(nosuch)", /^no such column: nosuch$/],
+  ["SELECT v FROM t GROUP BY count(*), nosuch", /^no such column: nosuch$/],
   // Names SQLite resolves before the GROUP BY number fail first.
   ["SELECT nosuch, count(*) FROM t GROUP BY 5", /^no such column: nosuch$/],
   ["SELECT g, count(*) FROM t WHERE nosuch GROUP BY 5", /^no such column: nosuch$/],
@@ -220,6 +262,11 @@ const rejected: [string, RegExp][] = [
   ["SELECT (SELECT max(t.v) FROM m) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
   ["SELECT v, (SELECT sum(t.v) FROM m) FROM t GROUP BY v", /^unsupported SQL: outer aggregate in subquery$/],
   ["SELECT v, (SELECT (SELECT sum(t.v))) FROM t GROUP BY v", /^unsupported SQL: outer aggregate in subquery$/],
+  // A subquery of the argument reads no column of the subquery's own FROM.
+  ["SELECT (SELECT sum(t.w + (SELECT 0))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
+  ["SELECT (SELECT sum(true)) FROM f", /^unsupported SQL: outer aggregate in subquery$/],
+  ['SELECT v AS "true" FROM t WHERE EXISTS (SELECT 1 WHERE true = 2)', /^unsupported SQL: result alias in subquery: true$/],
+  ["SELECT (SELECT (SELECT v) AS v WHERE v = 2) FROM t", /^unsupported SQL: result alias in subquery: v$/],
   ["SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)", /^unsupported SQL: result alias in subquery: k$/],
   ["SELECT v AS k FROM t WHERE (SELECT k) = 1", /^unsupported SQL: result alias in subquery: k$/],
   ["SELECT v AS k FROM t WHERE id IN (SELECT k)", /^unsupported SQL: result alias in subquery: k$/],
@@ -232,6 +279,11 @@ const rejected: [string, RegExp][] = [
   ["SELECT g, min(v), (SELECT t.g) FROM t GROUP BY g", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT lower(g), (SELECT count(*) FROM m WHERE m.x = lower(t.g)) FROM t GROUP BY lower(g)", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT * FROM t GROUP BY 3", /^unsupported SQL: bare column in aggregate output$/],
+  // After a FULL JOIN a USING column's bare and qualified names differ.
+  ["SELECT (SELECT k), count(*) FROM l FULL JOIN q USING(k) GROUP BY l.k", /^unsupported SQL: subquery in aggregate output$/],
+  ["SELECT (SELECT l.k), count(*) FROM l FULL JOIN q USING(k) GROUP BY k", /^unsupported SQL: subquery in aggregate output$/],
+  ["SELECT count(*) AS c, v FROM t GROUP BY v ORDER BY (SELECT c), v", /^unsupported SQL: subquery in aggregate output$/],
+  ["SELECT v AS k, max(w) FROM t GROUP BY v ORDER BY (SELECT k)", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT g AS k, count(*) FROM t GROUP BY 'k'", /^unsupported SQL: bare column in aggregate output$/],
   ["SELECT g, count(*) FROM t GROUP BY lower(g)", /^unsupported SQL: bare column in aggregate output$/],
   ["SELECT g, count(*) FROM t GROUP BY 1 + 0", /^unsupported SQL: bare column in aggregate output$/],

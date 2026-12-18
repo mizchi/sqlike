@@ -290,8 +290,10 @@ fn compare_value(a : Value, b : Value, collation : String) -> Int32 {
 /// atof, so a negative zero such as '-0' keeps its sign.
 fn as_double(value : Value) -> Double {
   match numeric(value, false) {
+    // A zero read from TEXT or BLOB keeps the sign of its prefix, NUL or not.
     Integer(0L) if negative_number_text(value) => negative_zero()
     Integer(n) => n.to_double()
+    Real(0.0) if negative_number_text(value) => negative_zero()
     Real(n) => n
     _ => 0.0
   }

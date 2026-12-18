@@ -11,12 +11,17 @@ fn prepare_expression(
     Literal(_) | Parameter(_) => ()
     // TRUE/FALSE read a same-named column; an unreadable one fails like a
     // column reference (the correlation probe for statement-once subqueries).
-    TruthLiteral(value) =>
+    TruthLiteral(value) => {
+      let name = if value { "true" } else { "false" }
+      if !ctx.result_names.is_empty() {
+        check_result_name_scope(ctx, name)
+      }
       if CAP_EXPRESSION_SUBQUERY &&
-        find_context(ctx, "", if value { "true" } else { "false" }) is Some(b) &&
+        find_context(ctx, "", name) is Some(b) &&
         !b.readable {
         fail("unsupported physical schema column: " + b.name)
       }
+    }
     CurrentTime(name) => {
       guard FEATURE_DATETIME else { fail("feature disabled: dateTime") }
       guard ["date", "time", "datetime"].contains(name) else {
