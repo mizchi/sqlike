@@ -441,7 +441,7 @@ fn register_once_body(
           }
       }
       positions.push({ name: identifier(name), kept, single, })
-      ctes[identifier(name)] = relation
+      set_cte(ctes, name, relation)
       visible.push((name, if independent { Stop } else { Poison }))
     }
   }

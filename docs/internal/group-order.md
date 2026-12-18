@@ -26,7 +26,7 @@ SQLikeは従来どおりkeyをhashでまとめ、各groupの最初の行のkey�
 本家は`sqlite3Select`の始めに、FROMの各項について次をすべて満たすとsubqueryのORDER BYを捨てる。viewとCTEの参照もFROMのsubqueryとして扱う。
 
 - subqueryが集約でない（GROUP BYも集約関数もない。compoundなら最後のarm）。集約のsubqueryは判定の前に飛ばすので、ORDER BYもそのエラーも残る。
-- subqueryにORDER BYがあり、LIMITがない（`LIMIT -1`もLIMITとして残す）。再帰CTEではない。
+- subqueryにORDER BYがあり、LIMITがない（`LIMIT -1`も、値が-1の`LIMIT 0xffffffffffffffff`もLIMITとして残す）。再帰CTEではない。
 - 外側のSELECTにORDER BYがあるか、FROMの項が2つ以上ある。compoundのarmはORDER BYのコピーで判定する。UNION ALL以外の演算子の下のarm（上と同じ条件）は、compoundにORDER BYがなくてもORDER BYがあるとして判定する。
 - 外側にwindowがない（windowの書き換えが`SF_OrderByReqd`を付ける）。
 - 外側の集約がcount() / min() / max()だけ（DISTINCT・FILTER付きを含む）。sum / avg / total / group_concat / json_group_array等はORDER BYを残す。
@@ -45,7 +45,7 @@ SELECT * FROM vb ORDER BY v;          -- 同じく捨てる
 
 EXISTSは自分のORDER BYを無視し（`IgnorableOrderby`）、展開したsubqueryのORDER BYを外側へ移さず捨てる（`SF_NoopOrderBy`）。EXISTSの中のcompoundのarmも同じ。展開できないsubquery（DISTINCT等）のORDER BYは、FROMが1項なら残る。
 
-CTEは参照ごとに判定する。外側のORDER BYで読む参照は捨て、scalar subqueryのgroup_concatで読む参照は残す。SQLikeは、捨てうるORDER BYを持つCTEを、読むSELECTのどれかが捨てうるときに、ORDER BYのない形でも計算して別の名前で持ち、参照ごとに選ぶ。
+CTEは参照ごとに判定する。外側のORDER BYで読む参照は捨て、scalar subqueryのgroup_concatで読む参照は残す。SQLikeは、捨てうるORDER BYを持つCTEを、読むSELECTのどれかが捨てうるときに、ORDER BYのない形でも計算して別の名前で持ち、参照ごとに選ぶ。CTEを定義するSELECTのFROMだけが読み、そのSELECTが捨てるなら、ORDER BYのない形だけを計算する。本家は参照が読む形だけを計算するので、先に計算した形の実行時エラーは、その形を読む参照が出す。内側で同じ名前を束縛するCTE（再帰CTEの作業行を含む）は、外側の形を隠す。
 
 SQLikeは、各SELECTのORDER BY・FROMの項数・window・集約・DISTINCT・結合の情報（`OrderJudge`）でFROMのsubqueryとviewの本体を判定し、展開する形なら判定した情報をそのSELECTへ渡す。
 
@@ -53,11 +53,11 @@ SQLikeは、各SELECTのORDER BY・FROMの項数・window・集約・DISTINCT・
 
 - **索引による順序**: 本家は索引でGROUP BYの並べ替えを省くことがあり、逆順の走査では同じgroupの行がrowidの降順になる。WHEREの索引走査・covering index・JOINの順序でも入力順が変わる。SQLikeは表の順（rowid / 主キー）を入力順にする。
 - **LIMITのあるsubqueryの展開**: 本家はORDER BYのないLIMIT付きsubqueryも外側へ展開しうる。`SELECT * FROM (SELECT * FROM (… ORDER BY id DESC) LIMIT 3) ORDER BY v`は、本家はvの小さい3行、SQLikeはid降順の3行を返す。どの行を残すかはSQLでは決まっていない。
-- **WITH CTEの展開**: CTEを読むCTE（`d AS (SELECT id, v FROM c)`）を本家は外側へ展開し、cのORDER BYを外側で判定する。SQLikeはdを先に計算するので、cのORDER BYを残す。FROMのsubqueryやviewから読むCTEは揃っている。
-- **CTEのORDER BYのエラー**: SQLikeはCTEをORDER BYのある形でも先に計算するので、どの参照もORDER BYを捨てるときも、その式の実行時エラーが出る（本家は成功する）。
+- **WITH CTEの展開**: FROMの1項を読むCTE（`c AS (SELECT * FROM (… ORDER BY id DESC))`や、CTEを読む`d AS (SELECT id, v FROM c)`）を本家は外側へ展開し、中のORDER BYを外側で判定する。SQLikeはCTEを参照の前に計算するので、中のORDER BYを残す。`SELECT id FROM c ORDER BY id > 0`は、本家はidの昇順、SQLikeは降順を返す。FROMのsubqueryやviewの中からCTEを読む形は揃っている。
 - **文で一度だけ計算するCTE**: INSERT / UPDATE / DELETEの式の中で文に一度だけ計算するCTE（[CTEの実体化](cte-materialization.md)）と、再帰CTEの本体のFROMのsubqueryは、ORDER BYを常に守る。
+- **版の差**: scalar subqueryとEXISTSの中のcompoundで、3.54.1は最初のarmのFROMのsubqueryのORDER BYを残し（`SELECT EXISTS (SELECT id FROM (SELECT DISTINCT id FROM t ORDER BY abs(-9223372036854775808)) UNION SELECT 0)`は3.53.4が1、3.54.1がエラー）、後ろのarmのLIMIT付きsubqueryを読まないことがある。SQLikeは3.53.4に揃え、差分テストは両版が一致する文だけを使う。
 - **明示拒否**: `GROUP BY 1`・`GROUP BY`のAS名・`GROUP BY g COLLATE BINARY`の結果列`g`、集約の結果列のsubqueryは、以前から`unsupported SQL`で拒否する。
 
 ## 検証
 
-[差分テスト](../../tests/sqlike-group-order.test.ts)は、GROUP BYの44文とFROMのsubquery・view・CTEの71文を、本家Nodeと動的SQL / AOT / binary定義の各JS / Wasmで比較する。GROUP BYはkeyの型・collation・式・複数項・HAVING・DISTINCT・LIMIT・scalar / IN subquery、ORDER BYの方向の受け継ぎ、groupの中の順、windowの各段、compoundのarmを含む。subqueryは外側のORDER BY・JOIN・WHERE、DISTINCT・compound・集約のsubquery、順序に依存する集約・window・count / min / max、view・CTEの参照ごとの判定、展開の伝播と止まる形、compoundのarm・EXISTS、INSERT SELECTのrowid順を含む。本家が残すORDER BYの式のエラーが出る9文（LIMIT -1・UPDATE FROMを含む）も本家と比べ、同じ文で本家3.53.4と3.54.1（SQLite WASM）の一致も確認する。
+[差分テスト](../../tests/sqlike-group-order.test.ts)は、GROUP BYの44文とFROMのsubquery・view・CTEの79文を、本家Nodeと動的SQL / AOT / binary定義の各JS / Wasmで比較する。GROUP BYはkeyの型・collation・式・複数項・HAVING・DISTINCT・LIMIT・scalar / IN subquery、ORDER BYの方向の受け継ぎ、groupの中の順、windowの各段、compoundのarmを含む。subqueryは外側のORDER BY・JOIN・WHERE、DISTINCT・compound・集約のsubquery、順序に依存する集約・window・count / min / max、view・CTEの参照ごとの判定、どの参照も読まないCTEの形のエラー、内側で同じ名前を束縛するCTE、展開の伝播と止まる形、compoundのarm・EXISTS、INSERT SELECTのrowid順を含む。本家が残すORDER BYの式のエラーが出る11文（LIMIT -1・`LIMIT 0xffffffffffffffff`・UPDATE FROM・group_concatで読むCTEを含む）も本家と比べ、同じ文で本家3.53.4と3.54.1（SQLite WASM）の一致も確認する。

@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 5efc2df24d0700c0863be9aa2ae0234f2862e05fd8f42e789ade1a2ace2d845f
+// Source SHA256: 17266aab737973e88d1d4e820ebfb4e72b43fb8513b2581bc579a592c5c536cd
 
 // Source: aggregate_filter.mbt
 
@@ -5786,7 +5786,7 @@ fn prepare_cte(
       template: selection_template(seed, { ..ctx, depth: ctx.depth + 1, }),
       rows: [],
     })
-    ctx.ctes[identifier(name)] = relation
+    set_cte(ctx.ctes, name, relation)
   }
   cte_names(owner, name, {
     template: selection_template(query, { ..ctx, depth: ctx.depth + 1, }),
@@ -5855,7 +5855,7 @@ fn execute_recursive_cte(
       let reads : Map[String, Bool] = Map([])
       selection_source_names(c.1, reads, shadow=true)
       bind_reads(reads)
-      ctes[identifier(c.0)] = statement_cte(query, c.0, c.1, body)
+      set_cte(ctes, c.0, statement_cte(query, c.0, c.1, body))
     }
   }
 
@@ -5932,7 +5932,7 @@ fn execute_recursive_cte(
     if cursor.to_int64() >= skip.max(0L) {
       result.push(row)
     }
-    ctes[identifier(name)] = { template, rows: [row], }
+    set_cte(ctes, name, { template, rows: [row], })
     for (_, arm) in arms {
       let next = cte_names(owner, name, select_relation_in(arm, body, false))
       for r in next.rows {
@@ -20917,7 +20917,7 @@ fn Parser::selection(
     []
   }
   let limit = if !arm && p.take("limit") {
-    p.expression(1)
+    explicit_limit(p.expression(1))
   } else {
     Literal(Integer(-1L))
   }
@@ -20954,6 +20954,19 @@ fn Parser::selection(
     resolve_with_clause(parsed, with_count)
   } else {
     parsed
+  }
+}
+
+///|
+/// A LIMIT written as `0xffffffffffffffff` is -1, the value that stands for
+/// no LIMIT. SQLite still treats it as a LIMIT (it keeps the ORDER BY of a
+/// FROM subquery and stops flattening), so it is kept apart by a unary `+`,
+/// which leaves the value as it is.
+fn explicit_limit(limit : Expr) -> Expr {
+  if limit is Literal(Integer(-1L)) {
+    Unary("+", limit)
+  } else {
+    limit
   }
 }
 
@@ -23814,18 +23827,18 @@ fn source_rows(
   guard depth <= 16 else { fail("SQL view/CTE recursion limit") }
   let name = source.name
   if ctes.get(identifier(name)) is Some(relation) {
-    if judge is Some(judge) {
-      if judge_drops(judge) &&
-        ctes.get(unordered_cte_key(name)) is Some(unordered) {
-        return source_column_rows(unordered.rows)
-      }
-      if judge.noop &&
+    let key = match judge {
+      Some(judge) if judge_drops(judge) &&
+        ctes.contains(unordered_cte_key(name)) => unordered_cte_key(name)
+      Some(judge) if judge.noop &&
         flatten_allows(judge, source, true) &&
-        ctes.get(flattened_cte_key(name)) is Some(unordered) {
-        return source_column_rows(unordered.rows)
-      }
+        ctes.contains(flattened_cte_key(name)) => flattened_cte_key(name)
+      _ => identifier(name)
     }
-    return source_column_rows(relation.rows)
+    if ctes.get(failed_cte_key(key)) is Some(failure) {
+      fail(failure.template[0].name)
+    }
+    return source_column_rows(ctes.get(key).unwrap_or(relation).rows)
   }
   if identifier(name) == "sqlite_schema" || identifier(name) == "sqlite_master" {
     return schema_rows(store)
@@ -24909,10 +24922,11 @@ fn selection_source_context(
   }
   if CAP_QUERY_CTE {
     for (name, selection) in select.ctes {
-      ctes[identifier(name)] = prepare_cte(select, name, selection, {
-        ..context,
+      set_cte(
         ctes,
-      })
+        name,
+        prepare_cte(select, name, selection, { ..context, ctes, }),
+      )
     }
   }
   if FEATURE_JSON_TABLE {
@@ -25069,10 +25083,15 @@ fn limit_scope(
   let ctes : Map[String, Relation] = Map(context.ctes.to_array())
   for c in select.ctes {
     let name = identifier(c.0)
-    ctes[name] = if wanted.contains(name) {
-      prepare_cte(select, c.0, c.1, { ..scope, ctes, })
+    if wanted.contains(name) {
+      set_cte(ctes, name, prepare_cte(select, c.0, c.1, { ..scope, ctes, }))
     } else {
-      base.ctes[name]
+      clear_cte_forms(ctes, name)
+      for key in [name, ..cte_form_keys(name)] {
+        if base.ctes.get(key) is Some(relation) {
+          ctes[key] = relation
+        }
+      }
     }
   }
   { ..scope, ctes, }
@@ -25258,11 +25277,76 @@ fn flattened_cte_key(name : String) -> String {
 }
 
 ///|
+/// Where the failure of the CTE form bound at `key` waits for a reference
+/// that reads the form. The marker's one column is named by the message.
+fn failed_cte_key(key : String) -> String {
+  "\u{0}failed:" + key
+}
+
+///|
+/// The keys besides its own name that a binding of the CTE `name` may hold.
+fn cte_form_keys(name : String) -> Array[String] {
+  let unordered = unordered_cte_key(name)
+  let flattened = flattened_cte_key(name)
+  [
+    unordered,
+    flattened,
+    failed_cte_key(identifier(name)),
+    failed_cte_key(unordered),
+    failed_cte_key(flattened),
+  ]
+}
+
+///|
+/// Removes the forms an outer binding of the CTE `name` left, so that a
+/// binding that shadows it, such as a recursive CTE's working row, is read
+/// as itself.
+fn clear_cte_forms(ctes : Map[String, Relation], name : String) -> Unit {
+  for key in cte_form_keys(name) {
+    ctes.remove(key)
+  }
+}
+
+///|
+/// Binds `relation` as the CTE `name`, alone.
+fn set_cte(
+  ctes : Map[String, Relation],
+  name : String,
+  relation : Relation,
+) -> Unit {
+  clear_cte_forms(ctes, name)
+  ctes[identifier(name)] = relation
+}
+
+///|
+/// A CTE form computed before a reference reads it. SQLite computes only the
+/// forms its references read, so a form's error is raised by the reference
+/// that reads it (`source_rows`); the form is bound empty, with `template`.
+fn cte_form(
+  ctes : Map[String, Relation],
+  key : String,
+  result : Result[Relation, SqlError],
+  template : Environment,
+) -> Relation raise SqlError {
+  match result {
+    Ok(relation) => relation
+    Err(SqlError(message)) => {
+      ctes[failed_cte_key(key)] = {
+        rows: [],
+        template: [binding(message, Null)],
+      }
+      { rows: [], template, }
+    }
+    Err(e) => raise e
+  }
+}
+
+///|
 /// Binds a select's WITH CTEs and FROM subqueries in `ctes`, in order. A FROM
 /// subquery runs as `derived_order` gives it. A WITH CTE whose ORDER BY a
 /// reference may drop is also bound without it, under `unordered_cte_key`,
 /// for each reference to choose (`source_rows`); SQLite decides per
-/// reference.
+/// reference. The error of a form waits for a reference that reads it.
 fn bind_select_ctes(
   select : Selection,
   ctes : Map[String, Relation],
@@ -25278,43 +25362,62 @@ fn bind_select_ctes(
         Some(i) => derived_order(judge, selection, select.sources[i])
         None => (selection, None)
       }
-      ctes[key] = statement_cte(
-        select,
+      set_cte(
+        ctes,
         name,
-        selection,
-        ctx,
-        evaluated=Some(evaluated),
-        scope~,
+        statement_cte(
+          select,
+          name,
+          selection,
+          ctx,
+          evaluated=Some(evaluated),
+          scope~,
+        ),
       )
       continue
     }
-    let relation = statement_cte(select, name, selection, ctx)
-    let unordered = if order_droppable(selection) &&
+    let droppable = order_droppable(selection) &&
       !(CAP_QUERY_RECURSIVE_CTE && recursive_cte(select, name, selection)) &&
       (
         !CAP_EXPRESSION_SUBQUERY ||
         cte_once_frame(context.store, selection) is None
-      ) &&
-      (
-        (
-          (judge_drops(judge) || judge.noop) &&
-          select.sources.any(s => identifier(s.name) == key)
-        ) ||
-        cte_read_beyond_from(select, key)
-      ) {
-      Some(execute_cte(select, name, { ..selection, orders: [], }, ctx))
-    } else {
-      None
+      )
+    let direct = select.sources.any(s => identifier(s.name) == key)
+    let beyond = droppable && cte_read_beyond_from(select, key)
+    if droppable && direct && !beyond && judge_drops(judge) {
+      // Every reference drops the ORDER BY: only that form is read.
+      set_cte(
+        ctes,
+        name,
+        execute_cte(select, name, { ..selection, orders: [], }, ctx),
+      )
+      continue
     }
-    ctes[key] = relation
-    match unordered {
-      Some(r) => ctes[unordered_cte_key(name)] = r
-      None => ctes.remove(unordered_cte_key(name))
+    if !(droppable && ((judge.noop && direct) || beyond)) {
+      set_cte(ctes, name, statement_cte(select, name, selection, ctx))
+      continue
     }
-    match unordered {
-      Some(r) if flattenable_body(selection) =>
-        ctes[flattened_cte_key(name)] = r
-      _ => ctes.remove(flattened_cte_key(name))
+    let relation : Result[Relation, SqlError] = Ok(
+      statement_cte(select, name, selection, ctx),
+    ) catch {
+      e => Err(e)
+    }
+    let unordered : Result[Relation, SqlError] = Ok(
+      execute_cte(select, name, { ..selection, orders: [], }, ctx),
+    ) catch {
+      e => Err(e)
+    }
+    let template = match (relation, unordered) {
+      (Ok(r), _) | (_, Ok(r)) => r.template
+      (Err(e), Err(_)) => raise e
+    }
+    clear_cte_forms(ctes, name)
+    ctes[key] = cte_form(ctes, key, relation, template)
+    let unordered_key = unordered_cte_key(name)
+    ctes[unordered_key] = cte_form(ctes, unordered_key, unordered, template)
+    if flattenable_body(selection) {
+      let flattened_key = flattened_cte_key(name)
+      ctes[flattened_key] = cte_form(ctes, flattened_key, unordered, template)
     }
   }
 }
@@ -30695,7 +30798,7 @@ fn register_once_body(
           }
       }
       positions.push({ name: identifier(name), kept, single, })
-      ctes[identifier(name)] = relation
+      set_cte(ctes, name, relation)
       visible.push((name, if independent { Stop } else { Poison }))
     }
   }

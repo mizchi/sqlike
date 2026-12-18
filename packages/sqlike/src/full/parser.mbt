@@ -1058,7 +1058,7 @@ fn Parser::selection(
     []
   }
   let limit = if !arm && p.take("limit") {
-    p.expression(1)
+    explicit_limit(p.expression(1))
   } else {
     Literal(Integer(-1L))
   }
@@ -1095,6 +1095,19 @@ fn Parser::selection(
     resolve_with_clause(parsed, with_count)
   } else {
     parsed
+  }
+}
+
+///|
+/// A LIMIT written as `0xffffffffffffffff` is -1, the value that stands for
+/// no LIMIT. SQLite still treats it as a LIMIT (it keeps the ORDER BY of a
+/// FROM subquery and stops flattening), so it is kept apart by a unary `+`,
+/// which leaves the value as it is.
+fn explicit_limit(limit : Expr) -> Expr {
+  if limit is Literal(Integer(-1L)) {
+    Unary("+", limit)
+  } else {
+    limit
   }
 }
 

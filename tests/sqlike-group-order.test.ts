@@ -133,6 +133,17 @@ const subqueries = [
   "WITH c AS (SELECT id, v FROM t ORDER BY id DESC) SELECT id FROM c UNION ALL SELECT group_concat(id) FROM c",
   "WITH c AS (SELECT id, v FROM t ORDER BY id DESC) SELECT group_concat(id) FROM c UNION ALL SELECT id FROM (SELECT id FROM c ORDER BY v)",
   "WITH c AS (SELECT id, v FROM t ORDER BY id DESC) SELECT * FROM (SELECT id, v FROM c) ORDER BY v",
+  // A CTE form no reference reads is not computed, nor are its errors
+  // raised; an inner binding of the name, recursive or not, hides its forms.
+  "WITH c AS (SELECT id, v FROM t ORDER BY abs(-9223372036854775808)) SELECT id, v FROM c ORDER BY v",
+  "WITH c AS (SELECT id FROM t ORDER BY abs(-9223372036854775808)) SELECT EXISTS (SELECT 1 FROM c)",
+  "WITH c AS (SELECT id FROM t ORDER BY abs(-9223372036854775808)) SELECT 0 UNION SELECT id FROM c",
+  "WITH c AS (SELECT id FROM t ORDER BY abs(-9223372036854775808)) SELECT (SELECT count(*) FROM c, (SELECT 1)), id FROM c ORDER BY id",
+  "WITH c AS (SELECT v FROM (SELECT v FROM t ORDER BY abs(-9223372036854775808)) ORDER BY v) SELECT (SELECT group_concat(v) FROM c)",
+  "WITH c AS (SELECT id FROM t ORDER BY id DESC) SELECT id, (WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT c.n + 1 FROM c JOIN t ON t.id = 1 WHERE c.n < 3) SELECT group_concat(n) FROM c) FROM c ORDER BY id",
+  "WITH c AS (SELECT id FROM t ORDER BY id DESC) SELECT id, (WITH c AS (SELECT v AS id FROM t WHERE v > 1 ORDER BY id) SELECT group_concat(id) FROM c, (SELECT 1)) FROM c ORDER BY id",
+  // 0xffffffffffffffff is -1, but still a LIMIT.
+  "SELECT id, v FROM (SELECT id, v FROM t ORDER BY id DESC LIMIT 0xffffffffffffffff) ORDER BY v",
   // A plain FROM subquery or view SQLite flattens hands its FROM item to the
   // select it joins; DISTINCT, an aggregate or an ORDER BY under one stops it.
   "SELECT * FROM (SELECT * FROM (SELECT id, v FROM t ORDER BY id DESC)) ORDER BY v",
@@ -174,11 +185,13 @@ const kept = [
   "SELECT id, v FROM (SELECT id, v FROM t ORDER BY abs(-9223372036854775808))",
   "SELECT total(id) FROM (SELECT id FROM t ORDER BY abs(-9223372036854775808)) ORDER BY 1",
   "SELECT id, v FROM (SELECT id, v FROM t ORDER BY abs(-9223372036854775808) LIMIT -1) ORDER BY v",
+  "SELECT id, v FROM (SELECT id, v FROM t ORDER BY abs(-9223372036854775808) LIMIT 0xffffffffffffffff) ORDER BY v",
   "SELECT * FROM (SELECT v, sum(id) AS c FROM t GROUP BY v ORDER BY abs(-9223372036854775808)) ORDER BY c > 100",
   "SELECT 0 UNION ALL SELECT id FROM (SELECT id FROM t ORDER BY abs(-9223372036854775808))",
   "SELECT EXISTS (SELECT 1 FROM (SELECT DISTINCT id FROM t ORDER BY abs(-9223372036854775808)))",
   "SELECT 1 IN (SELECT 1 FROM (SELECT id FROM t ORDER BY abs(-9223372036854775808)))",
   "SELECT * FROM vbad",
+  "WITH c AS (SELECT id FROM t ORDER BY abs(-9223372036854775808)) SELECT (SELECT group_concat(id) FROM c), id FROM c ORDER BY id",
   "UPDATE t SET w = s.id FROM (SELECT id, v FROM t ORDER BY abs(-9223372036854775808)) AS s WHERE s.id = t.id",
 ];
 

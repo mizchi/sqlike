@@ -70,7 +70,7 @@ fn prepare_cte(
       template: selection_template(seed, { ..ctx, depth: ctx.depth + 1, }),
       rows: [],
     })
-    ctx.ctes[identifier(name)] = relation
+    set_cte(ctx.ctes, name, relation)
   }
   cte_names(owner, name, {
     template: selection_template(query, { ..ctx, depth: ctx.depth + 1, }),
@@ -139,7 +139,7 @@ fn execute_recursive_cte(
       let reads : Map[String, Bool] = Map([])
       selection_source_names(c.1, reads, shadow=true)
       bind_reads(reads)
-      ctes[identifier(c.0)] = statement_cte(query, c.0, c.1, body)
+      set_cte(ctes, c.0, statement_cte(query, c.0, c.1, body))
     }
   }
 
@@ -216,7 +216,7 @@ fn execute_recursive_cte(
     if cursor.to_int64() >= skip.max(0L) {
       result.push(row)
     }
-    ctes[identifier(name)] = { template, rows: [row], }
+    set_cte(ctes, name, { template, rows: [row], })
     for (_, arm) in arms {
       let next = cte_names(owner, name, select_relation_in(arm, body, false))
       for r in next.rows {
