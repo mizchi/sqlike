@@ -113,6 +113,11 @@ const reads = [
   'SELECT key, value, type, atom, id, parent, fullkey, path FROM json_tree(\'{"a":[1,{"b":null}]}\')',
   "SELECT (SELECT count(*) FROM u WHERE u.t_id = t.id), (SELECT v FROM u WHERE u.t_id = t.id LIMIT 1), (SELECT max(v) FROM u), (SELECT w FROM u ORDER BY id) FROM t",
   "SELECT (SELECT sum(n) FROM t WHERE n > 100), (SELECT 1), (SELECT count(*) FROM t)",
+  // Aggregates of the enclosing SELECT and AS names read by subqueries.
+  "SELECT (SELECT max(t.n)), (SELECT count(t.s) FROM u), (SELECT total(t.r) FROM u WHERE u.id > 100) FROM t",
+  "SELECT n, (SELECT sum(t.n) FROM u WHERE u.id = 1) FROM t GROUP BY n",
+  "SELECT s AS k, n FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.w = k)",
+  "SELECT s, count(*) AS c FROM t GROUP BY s HAVING (SELECT c) > 0",
   "SELECT * FROM (SELECT id, s FROM t WHERE n > 0) AS q",
   "WITH q AS (SELECT id, s, n * 2 AS k FROM t) SELECT * FROM q",
   "WITH RECURSIVE c(x, y) AS (SELECT 1, 'a' UNION ALL SELECT x + 1, y || 'b' FROM c WHERE x < 4) SELECT x, y FROM c",

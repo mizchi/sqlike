@@ -303,6 +303,7 @@ export const sqlikeBuildGraph = {
         "json_decode_generated.mbt",
         "migration.mbt",
         "optimizer_config.mbt",
+        "outer_reference.mbt",
         "output_policy.mbt",
         "persistence.mbt",
         "persistence_edits.mbt",

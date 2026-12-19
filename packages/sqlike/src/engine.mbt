@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: d69b9446a76341b8f3bad17df0caf4405231b31bd9e5ceccbd8561963d2faeb9
+// Source SHA256: 2fdf5c51666845af59cb5ea8d5d6f635073c698a5d0e7beff76f9f04c58afb4e
 
 // Source: aggregate_filter.mbt
 
@@ -578,6 +578,7 @@ fn aggregate_representative_plan(
 ) -> AggregateRepresentativePlan? {
   let expressions = select.projections.map(p => p.expression) +
     [select.having] +
+    having_lifted_copies(select) +
     select.orders.map(o => {
       representative_order(select, ordering_expression(o.expression))
     })
@@ -585,7 +586,8 @@ fn aggregate_representative_plan(
     return None
   }
   let candidates : Map[String, Expr] = Map([])
-  for e in expressions {
+  // A MIN / MAX SQLite gives this SELECT from a subquery counts as its own.
+  for e in expressions + selection_lifted_aggregates(select) {
     representative_extrema(e, candidates)
   }
   guard candidates.length() == 1 && !candidates.contains("unsupported") else {
@@ -6785,6 +6787,10 @@ priv struct Evaluation {
   // The AS names WHERE, ON, GROUP BY and HAVING subqueries may reach, with
   // the `outer.length()` of the SELECT that has them.
   result_names : Array[(Int32, Array[String])]
+  // The evaluations `outer` holds the rows of, innermost first. Rows an
+  // evaluation starts with (a trigger's NEW / OLD) come after them and have
+  // none. `$outer` evaluates an expression of an enclosing SELECT in its own.
+  outer_scopes : Array[Evaluation]
 }
 
 ///|
@@ -6897,6 +6903,7 @@ fn Evaluation::nested(ctx : Evaluation) -> Evaluation {
     row: [],
     window_values: Map([]),
     outer: [ctx.row] + ctx.outer,
+    outer_scopes: [ctx] + ctx.outer_scopes,
     group: None,
     position: 0,
     depth: ctx.depth + 1,
@@ -6919,6 +6926,8 @@ fn expression_affinity(
       .unwrap_or("")
     Cast(_, name) => name
     Collate(e, _) => expression_affinity(e, context)
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+      expression_affinity(e, outer_reading(context, levels, tag))
     ScalarSelect(select) =>
       if CAP_EXPRESSION_SUBQUERY {
         selection_template(
@@ -6948,6 +6957,8 @@ fn expression_collation(
       find_context(context, "", if value { "true" } else { "false" })
       .map(b => b.collation)
       .unwrap_or("binary")
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+      expression_collation(e, outer_reading(context, levels, tag))
     ScalarSelect(_) => "binary"
     _ => "binary"
   }
@@ -7183,6 +7194,24 @@ fn evaluate_call(
 ) -> Value raise SqlError {
   if FEATURE_ROW_VALUES && name == "$row-column" {
     return row_column_value(args, ctx)
+  }
+  if CAP_EXPRESSION_SUBQUERY && name == "$outer" {
+    guard args is [Literal(Integer(levels)), Literal(Integer(tag)), e] else {
+      fail("unsupported SQL: outer reference")
+    }
+    return evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
+  }
+  if CAP_EXPRESSION_SUBQUERY && name == "$misused-aggregate" {
+    guard args is [Literal(Text(message))] else {
+      fail("unsupported SQL: outer reference")
+    }
+    fail(message)
+  }
+  if FEATURE_WINDOWS && name == "$aliased-window" {
+    guard args is [Literal(Text(label))] else {
+      fail("unsupported SQL: outer reference")
+    }
+    fail("misuse of aliased window function " + label)
   }
   if OPT_IN_LIST_LOOKUP && CAP_FUNCTION_IN_LIST && name == "in" {
     if in_list_lookup(args, ctx) is Some(value) {
@@ -7608,10 +7637,18 @@ fn aggregate(expression : Expr) -> Bool {
     return false
   }
   match expression {
+    // An expression of an enclosing SELECT is a constant here; a copy placed
+    // in this SELECT is its own.
+    Call("$outer", [Literal(Integer(levels)), _, e]) =>
+      levels == 0L && aggregate(e)
     Call(name, args) =>
       aggregate_name(name, args.length()) || args.any(aggregate)
     Binary(_, a, b) => aggregate(a) || aggregate(b)
-    InSelect(e, _) => aggregate(e)
+    // An aggregate SQLite gives this SELECT from a subquery's arguments.
+    InSelect(e, _) =>
+      aggregate(e) || !subquery_lifted_aggregates(expression).is_empty()
+    ScalarSelect(_) | Exists(_) =>
+      !subquery_lifted_aggregates(expression).is_empty()
     Between(e, a, b) => aggregate(e) || aggregate(a) || aggregate(b)
     Case(base, arms, otherwise) =>
       base.map(aggregate).unwrap_or(false) ||
@@ -7945,6 +7982,7 @@ fn evaluation(
     in_lists: [],
     in_selects: [],
     result_names: [],
+    outer_scopes: [],
     depth: 0,
   }
 }
@@ -11640,6 +11678,8 @@ fn function_collation(
           })
         }
       Cast(e, _) | Unary("+", e) => function_collation([e], ctx, explicit_only)
+      Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+        function_collation([e], outer_reading(ctx, levels, tag), explicit_only)
       Unary(_, e) => function_collation([e], ctx, true)
       Binary(_, a, b) => function_collation([a, b], ctx, true)
       Between(a, b, c) => function_collation([a, b, c], ctx, true)
@@ -12512,6 +12552,8 @@ fn prepare_in_lists(
         prepare_in_lists(arg, ctx, output)
       }
     }
+    // Resolved in the scope of an enclosing SELECT.
+    Call("$outer", [Literal(Integer(levels)), _, _]) if levels != 0L => ()
     Call(_, args) =>
       for arg in args {
         prepare_in_lists(arg, ctx, output)
@@ -13067,6 +13109,7 @@ fn prepare_in_select(
       prepare_in_select(a, ctx, output)
       prepare_in_select(b, ctx, output)
     }
+    Call("$outer", [Literal(Integer(levels)), _, _]) if levels != 0L => ()
     Call(_, args) =>
       for arg in args {
         prepare_in_select(arg, ctx, output)
@@ -17501,6 +17544,8 @@ fn json_edit_call(
 ///|
 fn json_subtype(expr : Expr, ctx : Evaluation) -> Bool raise SqlError {
   match expr {
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+      json_subtype(e, outer_reading(ctx, levels, tag))
     Column(q, n) => {
       if !FEATURE_JSON_TABLE {
         return false
@@ -17638,6 +17683,8 @@ fn json_table_origin(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Unary(_, e) | Cast(e, _) | Collate(e, _) => json_table_origin(e, ctx)
     // RAISE's action is an internal identifier, not a column expression.
     Call("raise", args) => args.length() > 1 && json_table_origin(args[1], ctx)
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+      json_table_origin(e, outer_reading(ctx, levels, tag))
     Call(_, args) => args.any(e => json_table_origin(e, ctx))
     Binary(_, a, b) => json_table_origin(a, ctx) || json_table_origin(b, ctx)
     Between(e, a, b) =>
@@ -17668,6 +17715,8 @@ fn json_table_ambiguous(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Window(_, args, _, _, _) => args.any(e => json_table_origin(e, ctx))
     Unary(_, e) | Cast(e, _) | Collate(e, _) => json_table_ambiguous(e, ctx)
     Call("min", _) | Call("max", _) => json_table_origin(e, ctx)
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), x]) =>
+      json_table_ambiguous(x, outer_reading(ctx, levels, tag))
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("nullif", args)
@@ -19653,6 +19702,1052 @@ fn ordering_compare(
   }
 }
 
+// Source: outer_reference.mbt
+
+///|
+/// An expression of an enclosing SELECT that a subquery reads, as SQLite
+/// resolves it before the subquery runs (resolveSelectStep):
+/// `Call("$outer", [levels, tag, expression])`. `levels` counts the subqueries
+/// between the reading SELECT and the one whose scope evaluates `expression`
+/// (0: the SELECT itself, for a copy placed in its own clause). A tag of 0 or
+/// more marks an aggregate that SQLite gives that SELECT
+/// (sqlite3ReferencesSrcList) and keys its value within a group; -1 is a copy
+/// of a result column read by AS name where no aggregate may stand, -2 one in
+/// HAVING.
+fn outer_call(levels : Int32, tag : Int32, e : Expr) -> Expr {
+  Call("$outer", [
+    Literal(Integer(levels.to_int64())),
+    Literal(Integer(tag.to_int64())),
+    e,
+  ])
+}
+
+///|
+/// The scope of the SELECT `levels` subqueries out of `ctx`, with its row as
+/// `ctx` reads it. Its AS names are not visible: the expression stands where
+/// a result column does.
+fn outer_scope(ctx : Evaluation, levels : Int32) -> Evaluation raise SqlError {
+  let scope = if levels == 0 {
+    ctx
+  } else {
+    guard levels > 0 &&
+      levels <= ctx.outer.length() &&
+      levels <= ctx.outer_scopes.length() else {
+      fail("unsupported SQL: outer reference")
+    }
+    {
+      ..ctx.outer_scopes[levels - 1],
+      row: ctx.outer[levels - 1],
+      outer: ctx.outer[levels:].to_owned(),
+      outer_scopes: ctx.outer_scopes[levels:].to_owned(),
+    }
+  }
+  let own = scope.outer.length()
+  if scope.result_names.iter().any(entry => entry.0 == own) {
+    {
+      ..scope,
+      result_names: scope.result_names.filter(entry => entry.0 != own),
+    }
+  } else {
+    scope
+  }
+}
+
+///|
+/// The scope `$outer` resolves its expression in. A probe of a group's values
+/// (`keyed`) leaves that SELECT's row unreadable, but the expression is part
+/// of that SELECT: an aggregate reads every row of the group, and a copy of a
+/// result column is checked with the SELECT's own output
+/// (`validate_grouped_selection`). Rows further out stay as the probe left
+/// them.
+fn outer_reading(
+  ctx : Evaluation,
+  levels : Int64,
+  _tag : Int64,
+) -> Evaluation raise SqlError {
+  let scope = outer_scope(ctx, levels.to_int())
+  if levels != 0L && output_probes.val > 0 {
+    { ..scope, row: scope.row.map(b => { ..b, readable: true, }), }
+  } else {
+    scope
+  }
+}
+
+///|
+/// The value of `$outer`. An aggregate is computed once for each group of the
+/// SELECT that owns it, however many rows of the subquery read it.
+fn evaluate_outer(
+  levels : Int32,
+  tag : Int32,
+  e : Expr,
+  ctx : Evaluation,
+) -> Value raise SqlError {
+  let scope = outer_scope(ctx, levels)
+  guard tag >= 0 && scope.group is Some(_) else { return evaluate(e, scope) }
+  let key = "$outer:" + tag.to_string()
+  match scope.window_values.get(key) {
+    Some(value) => value
+    None => {
+      let value = evaluate(e, scope)
+      scope.window_values[key] = value
+      value
+    }
+  }
+}
+
+///|
+/// Resolve `$outer` where it is read.
+fn prepare_outer(
+  levels : Int64,
+  tag : Int64,
+  e : Expr,
+  ctx : Evaluation,
+  aggregates : Bool,
+  windows : Bool,
+) -> Unit raise SqlError {
+  let scope = outer_reading(ctx, levels, tag)
+  if levels == 0L {
+    prepare_expression(e, scope, aggregates, windows)
+  } else {
+    prepare_expression(e, scope, tag >= 0L || tag == -2L, false)
+  }
+}
+
+///|
+/// Whether any SELECT has had an aggregate lifted into it. Until one has, the
+/// aggregate checks do not search subqueries for lifted aggregates.
+let outer_lifts : Ref[Bool] = Ref(false)
+
+///|
+/// The aggregates lifted into the SELECT `level` subqueries out of `s`, or
+/// (`copies`) the copies of its result columns that its HAVING reads.
+fn lifted_aggregates(
+  s : Selection,
+  level : Int32,
+  out : Array[Expr],
+  copies~ : Bool = false,
+) -> Unit {
+  fn expression(e : Expr) -> Unit {
+    lifted_expression_aggregates(e, level, out, copies~)
+  }
+
+  for p in s.projections {
+    expression(p.expression)
+  }
+  expression(s.predicate)
+  for g in s.groups {
+    expression(g)
+  }
+  expression(s.having)
+  for o in s.orders {
+    expression(o.expression)
+  }
+  for source in s.sources {
+    if !(FEATURE_JSON_TABLE && json_table_source(source)) {
+      expression(source.on)
+    }
+  }
+  for c in s.ctes {
+    lifted_aggregates(c.1, level, out, copies~)
+  }
+  for arm in s.compound.unwrap_or([]) {
+    lifted_aggregates(arm.1, level, out, copies~)
+  }
+}
+
+///|
+/// The aggregates lifted from the subqueries of `e` into the SELECT `level`
+/// subqueries out of `e`'s.
+fn lifted_expression_aggregates(
+  e : Expr,
+  level : Int32,
+  out : Array[Expr],
+  copies~ : Bool = false,
+) -> Unit {
+  fn go(x : Expr) -> Unit {
+    lifted_expression_aggregates(x, level, out, copies~)
+  }
+
+  match e {
+    Call("$outer", [Literal(Integer(l)), Literal(Integer(tag)), x]) =>
+      if l.to_int() == level && (if copies { tag == -2L } else { tag >= 0L }) {
+        out.push(x)
+      }
+    ScalarSelect(s) | Exists(s) => lifted_aggregates(s, level + 1, out, copies~)
+    InSelect(x, s) => {
+      go(x)
+      lifted_aggregates(s, level + 1, out, copies~)
+    }
+    Unary(_, x) | Cast(x, _) | Collate(x, _) => go(x)
+    Binary(_, a, b) => {
+      go(a)
+      go(b)
+    }
+    Between(a, b, c) => {
+      go(a)
+      go(b)
+      go(c)
+    }
+    Call(_, args) =>
+      for x in args {
+        go(x)
+      }
+    Case(base, arms, other) => {
+      if base is Some(x) {
+        go(x)
+      }
+      for arm in arms {
+        go(arm.0)
+        go(arm.1)
+      }
+      go(other)
+    }
+    Window(_, args, partitions, orders, _) => {
+      for x in args + partitions {
+        go(x)
+      }
+      for o in orders {
+        go(o.expression)
+      }
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        go(o.expression)
+      }
+    _ => ()
+  }
+}
+
+///|
+/// The aggregates lifted from the subqueries of `e` into `e`'s own SELECT.
+fn subquery_lifted_aggregates(e : Expr) -> Array[Expr] {
+  let out : Array[Expr] = []
+  if outer_lifts.val {
+    match e {
+      ScalarSelect(s) | Exists(s) | InSelect(_, s) =>
+        lifted_aggregates(s, 1, out)
+      _ => ()
+    }
+  }
+  out
+}
+
+///|
+/// The aggregates lifted into `select` from the subqueries of its clauses.
+fn selection_lifted_aggregates(select : Selection) -> Array[Expr] {
+  let out : Array[Expr] = []
+  if outer_lifts.val {
+    lifted_aggregates(select, 0, out)
+  }
+  out
+}
+
+///|
+/// The copies of `select`'s result columns that subqueries of its HAVING
+/// read by AS name; they are part of its aggregate output.
+fn having_lifted_copies(select : Selection) -> Array[Expr] {
+  let out : Array[Expr] = []
+  if outer_lifts.val {
+    lifted_expression_aggregates(select.having, 0, out, copies=true)
+  }
+  out
+}
+
+///|
+/// The name of the first aggregate function of `e` outside its subqueries.
+fn first_aggregate_name(e : Expr) -> String? {
+  match e {
+    Call("$outer", _) => None
+    Call(name, args) =>
+      if aggregate_name(name, args.length()) {
+        Some(name)
+      } else {
+        args.iter().filter_map(first_aggregate_name).next()
+      }
+    Unary(_, x) | Cast(x, _) | Collate(x, _) | InSelect(x, _) =>
+      first_aggregate_name(x)
+    Binary(_, a, b) => [a, b].iter().filter_map(first_aggregate_name).next()
+    Between(a, b, c) => [a, b, c].iter().filter_map(first_aggregate_name).next()
+    Case(base, arms, other) => {
+      let parts = base.map(x => [x]).unwrap_or([])
+      for arm in arms {
+        parts.push(arm.0)
+        parts.push(arm.1)
+      }
+      parts.push(other)
+      parts.iter().filter_map(first_aggregate_name).next()
+    }
+    _ => None
+  }
+}
+
+///|
+/// Where a name or aggregate stands within its SELECT, for what SQLite lets it
+/// read: WHERE, ON and GROUP BY allow no aggregate.
+priv enum LiftClause {
+  Output
+  Condition
+  Having
+  Order
+}
+
+///|
+/// Whether an aggregate may stand in the clause (NC_AllowAgg).
+fn LiftClause::aggregates(self : LiftClause) -> Bool {
+  match self {
+    Output | Having | Order => true
+    Condition => false
+  }
+}
+
+///|
+/// A SELECT between a subquery's name and the SELECT whose names are lifted:
+/// the columns of its FROM, and its AS names where the name stands in a clause
+/// that reads them (lookupName).
+priv struct LiftLevel {
+  row : Environment
+  aliases : Array[(String, Projection)]
+}
+
+///|
+/// Where `q.n` resolves from the innermost SELECT of `chain`: the FROM of a
+/// level, or (`true`) an AS name of one; None past the last.
+fn lift_name(
+  chain : Array[LiftLevel],
+  q : String,
+  n : String,
+) -> (Int32, Bool)? {
+  let key = identifier(n)
+  for i, level in chain {
+    let found = try (find_binding(level.row, q, n) is Some(_)) catch {
+      _ => true
+    }
+    if found {
+      return Some((i, false))
+    }
+    if q == "" && level.aliases.iter().any(a => a.0 == key) {
+      return Some((i, true))
+    }
+  }
+  None
+}
+
+///|
+/// The levels of `chain` past its `skip` innermost ones that `e` reads, each
+/// less `skip`; past the last when it reads a column further out. False when
+/// it reads what lifting does not follow: an AS name of such a level, an
+/// expression already lifted, a window, or a subquery with CTEs, compound arms
+/// or a table-valued source.
+fn lift_references(
+  e : Expr,
+  chain : Array[LiftLevel],
+  ctx : Evaluation,
+  skip : Int32,
+  refs : Array[Int32],
+) -> Bool {
+  fn go(x : Expr) -> Bool {
+    lift_references(x, chain, ctx, skip, refs)
+  }
+
+  fn name(q : String, n : String, literal : Bool) -> Bool {
+    match lift_name(chain, q, n) {
+      Some((i, false)) => {
+        if i >= skip {
+          refs.push(i - skip)
+        }
+        true
+      }
+      Some((i, true)) => i < skip
+      None => {
+        if !literal {
+          refs.push(chain.length() - skip)
+        }
+        true
+      }
+    }
+  }
+
+  fn selection(s : Selection) -> Bool {
+    guard s.ctes.is_empty() &&
+      s.compound is None &&
+      !s.sources
+      .iter()
+      .any(source => FEATURE_JSON_TABLE && json_table_source(source)) else {
+      return false
+    }
+    let base = selection_source_context(s, ctx.nested(), conditions=false) catch {
+      _ => return false
+    }
+    let seen : Array[LiftLevel] = [{ row: base.row, aliases: [], }] + chain
+    let named : Array[LiftLevel] = [
+        { row: base.row, aliases: result_aliases(s), },
+      ] +
+      chain
+    fn sub(x : Expr, levels : Array[LiftLevel]) -> Bool {
+      lift_references(x, levels, base, skip + 1, refs)
+    }
+
+    s.projections.iter().all(p => sub(p.expression, seen)) &&
+    sub(s.predicate, named) &&
+    s.groups.iter().all(g => sub(g, named)) &&
+    sub(s.having, named) &&
+    s.orders.iter().all(o => sub(o.expression, named)) &&
+    s.sources.iter().all(source => sub(source.on, named))
+  }
+
+  match e {
+    Column(q, n) => name(q, n, false)
+    TruthLiteral(v) => name("", if v { "true" } else { "false" }, true)
+    Literal(_) | Parameter(_) | CurrentTime(_) | Star(_) => true
+    ScalarSelect(s) | Exists(s) => selection(s)
+    InSelect(x, s) => go(x) && selection(s)
+    Unary(_, x) | Cast(x, _) | Collate(x, _) => go(x)
+    Binary(_, a, b) => go(a) && go(b)
+    Between(a, b, c) => go(a) && go(b) && go(c)
+    Call("$outer", _) => false
+    Call(_, args) => args.iter().all(go)
+    Case(base, arms, other) =>
+      base.map(go).unwrap_or(true) &&
+      arms.iter().all(arm => go(arm.0) && go(arm.1)) &&
+      go(other)
+    Window(_, _, _, _, _) | RowNumber(_) => false
+  }
+}
+
+///|
+/// Lifting into one SELECT: its AS names, the clause of it being walked, and
+/// whether aggregates are lifted from that clause.
+priv struct OuterLift {
+  aliases : Array[(String, Projection)]
+  mut clause : LiftClause
+  mut aggregates : Bool
+  // Where the lifting SELECT may hold no aggregate, the error SQLite reports
+  // for one given to it: 1 "misuse of aggregate" (codegen), 2 the GROUP BY
+  // check of resolveSelectStep; 0 where it may.
+  mut misuse : Int32
+  mut next : Int32
+}
+
+///|
+/// `e`, a part of the SELECT at `chain[0]`, `levels` subqueries inside the
+/// lifting SELECT, with each name that resolves to an AS name of the lifting
+/// SELECT, and each aggregate that SQLite gives it, replaced by `$outer`.
+/// `inside` is 1 within an aggregate's arguments of the lifting SELECT, 2
+/// within one of a SELECT between or a window, where an aggregate given to
+/// the lifting SELECT is not lifted. An unchanged expression is returned as
+/// it is.
+fn OuterLift::expression(
+  self : OuterLift,
+  e : Expr,
+  chain : Array[LiftLevel],
+  levels : Int32,
+  ctx : Evaluation,
+  clause : LiftClause,
+  inside : Int32,
+) -> Expr {
+  fn go(x : Expr) -> Expr {
+    self.expression(x, chain, levels, ctx, clause, inside)
+  }
+
+  fn all(xs : Array[Expr], f : (Expr) -> Expr) -> Array[Expr]? {
+    let ys = xs.map(f)
+    if ys.iter().zip(xs.iter()).all(pair => physical_equal(pair.0, pair.1)) {
+      None
+    } else {
+      Some(ys)
+    }
+  }
+
+  fn aliased(name : String) -> Expr? {
+    guard levels > 0 &&
+      lift_name(chain, "", name) is Some((i, true)) &&
+      i == chain.length() - 1 else {
+      return None
+    }
+    let key = identifier(name)
+    guard self.aliases.iter().find_first(a => a.0 == key) is Some((_, target)) else {
+      return None
+    }
+    if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
+      return Some(Call("$aliased-window", [Literal(Text(target.label))]))
+    }
+    // A row value is left to the existing rejection.
+    if FEATURE_ROW_VALUES && row_value_expression(target.expression) {
+      return None
+    }
+    // A copy of an aggregate where none may stand: SQLite fails as it codes
+    // it, which an EXISTS never does for its result columns.
+    if !(self.clause is Having) &&
+      first_aggregate_name(target.expression) is Some(f) {
+      if inside == 2 {
+        return None
+      }
+      return Some(
+        Call("$misused-aggregate", [
+          Literal(Text("misuse of aggregate: " + f + "()")),
+        ]),
+      )
+    }
+    Some(
+      outer_call(
+        levels,
+        if self.clause is Having {
+          -2
+        } else {
+          -1
+        },
+        target.expression,
+      ),
+    )
+  }
+
+  fn subquery(s : Selection, exists : Bool) -> Selection {
+    self.selection(s, chain, levels + 1, ctx.nested(), inside, exists~)
+  }
+
+  match e {
+    Column("", n) => aliased(n).unwrap_or(e)
+    TruthLiteral(v) => aliased(if v { "true" } else { "false" }).unwrap_or(e)
+    Call("$outer", _) => e
+    Call(name, args) => {
+      let aggregated = aggregate_name(name, args.length())
+      if aggregated &&
+        levels > 0 &&
+        self.aggregates &&
+        inside != 2 &&
+        clause.aggregates() {
+        let refs : Array[Int32] = []
+        let target = chain.length() - 1
+        if args.iter().all(a => lift_references(a, chain, ctx, 0, refs)) &&
+          refs.contains(target) &&
+          refs.iter().all(r => r >= target) {
+          // SQLite gives it to the lifting SELECT, where it cannot stand.
+          if inside == 1 || self.misuse == 1 {
+            return Call("$misused-aggregate", [
+              Literal(Text("misuse of aggregate: " + name + "()")),
+            ])
+          }
+          if self.misuse == 2 {
+            return Call("$misused-aggregate", [
+              Literal(
+                Text(
+                  "aggregate functions are not allowed in the GROUP BY clause",
+                ),
+              ),
+            ])
+          }
+          let tag = self.next
+          self.next += 1
+          outer_lifts.val = true
+          return outer_call(levels, tag, e)
+        }
+      }
+      let inner = if inside != 0 || !aggregated {
+        inside
+      } else if levels == 0 {
+        1
+      } else {
+        2
+      }
+      match
+        all(args, x => self.expression(x, chain, levels, ctx, clause, inner)) {
+        Some(ys) => Call(name, ys)
+        None => e
+      }
+    }
+    ScalarSelect(s) => {
+      let t = subquery(s, false)
+      if physical_equal(t, s) {
+        e
+      } else {
+        ScalarSelect(t)
+      }
+    }
+    Exists(s) => {
+      let t = subquery(s, true)
+      if physical_equal(t, s) {
+        e
+      } else {
+        Exists(t)
+      }
+    }
+    InSelect(x, s) => {
+      let y = go(x)
+      let t = subquery(s, false)
+      if physical_equal(y, x) && physical_equal(t, s) {
+        e
+      } else {
+        InSelect(y, t)
+      }
+    }
+    Unary(op, x) => {
+      let y = go(x)
+      if physical_equal(y, x) {
+        e
+      } else {
+        Unary(op, y)
+      }
+    }
+    Cast(x, t) => {
+      let y = go(x)
+      if physical_equal(y, x) {
+        e
+      } else {
+        Cast(y, t)
+      }
+    }
+    Collate(x, c) => {
+      let y = go(x)
+      if physical_equal(y, x) {
+        e
+      } else {
+        Collate(y, c)
+      }
+    }
+    Binary(op, a, b) => {
+      let x = go(a)
+      let y = go(b)
+      if physical_equal(x, a) && physical_equal(y, b) {
+        e
+      } else {
+        Binary(op, x, y)
+      }
+    }
+    Between(a, b, c) => {
+      let x = go(a)
+      let y = go(b)
+      let z = go(c)
+      if physical_equal(x, a) && physical_equal(y, b) && physical_equal(z, c) {
+        e
+      } else {
+        Between(x, y, z)
+      }
+    }
+    Case(base, arms, other) => {
+      let base2 = base.map(go)
+      let arms2 = arms.map(arm => (go(arm.0), go(arm.1)))
+      let other2 = go(other)
+      let same = (match (base, base2) {
+          (Some(a), Some(b)) => physical_equal(a, b)
+          _ => true
+        }) &&
+        arms2
+        .iter()
+        .zip(arms.iter())
+        .all(pair => {
+          physical_equal(pair.0.0, pair.1.0) &&
+          physical_equal(pair.0.1, pair.1.1)
+        }) &&
+        physical_equal(other2, other)
+      if same {
+        e
+      } else {
+        Case(base2, arms2, other2)
+      }
+    }
+    Window(name, args, partitions, orders, frame) => {
+      fn inner(x : Expr) -> Expr {
+        self.expression(x, chain, levels, ctx, clause, 2)
+      }
+
+      let args2 = all(args, inner)
+      let partitions2 = all(partitions, inner)
+      let orders2 = orders.map(o => {
+        let x = inner(o.expression)
+        if physical_equal(x, o.expression) {
+          o
+        } else {
+          { ..o, expression: x, }
+        }
+      })
+      if args2 is None &&
+        partitions2 is None &&
+        orders2.iter().zip(orders.iter()).all(p => physical_equal(p.0, p.1)) {
+        e
+      } else {
+        Window(
+          name,
+          args2.unwrap_or(args),
+          partitions2.unwrap_or(partitions),
+          orders2,
+          frame,
+        )
+      }
+    }
+    _ => e
+  }
+}
+
+///|
+/// `s`, a subquery `levels` deep in the lifting SELECT that runs in `ctx`, with
+/// its names and aggregates lifted. Its FROM subqueries and views read no
+/// enclosing row and are left alone; its CTEs and compound arms run where it
+/// does. A subquery whose FROM fails to resolve is left for preparation to
+/// report.
+fn OuterLift::selection(
+  self : OuterLift,
+  s : Selection,
+  parent : Array[LiftLevel],
+  levels : Int32,
+  ctx : Evaluation,
+  inside : Int32,
+  exists~ : Bool = false,
+) -> Selection {
+  let base = selection_source_context(s, ctx, conditions=false) catch {
+    _ => return s
+  }
+  let seen : Array[LiftLevel] = [{ row: base.row, aliases: [], }] + parent
+  let named : Array[LiftLevel] = [
+      { row: base.row, aliases: result_aliases(s), },
+    ] +
+    parent
+  let changed = Ref(false)
+  fn each(
+    x : Expr,
+    chain : Array[LiftLevel],
+    clause : LiftClause,
+    inside : Int32,
+  ) -> Expr {
+    let y = self.expression(x, chain, levels, base, clause, inside)
+    if !physical_equal(x, y) {
+      changed.val = true
+    }
+    y
+  }
+
+  // An EXISTS never computes its result columns (SRT_Exists), so SQLite
+  // reports no misuse of an aggregate there; it is not lifted.
+  let output = if exists && self.misuse != 0 { 2 } else { inside }
+  let projections = s.projections.map(p => {
+    let x = each(p.expression, seen, Output, output)
+    if physical_equal(x, p.expression) {
+      p
+    } else {
+      { ..p, expression: x, }
+    }
+  })
+  let predicate = each(s.predicate, named, Condition, inside)
+  let groups = s.groups.map(g => each(g, named, Condition, inside))
+  let having = each(s.having, named, Having, inside)
+  let sources = s.sources.map(source => {
+    if FEATURE_JSON_TABLE && json_table_source(source) {
+      source
+    } else {
+      let on = each(source.on, named, Condition, inside)
+      if physical_equal(on, source.on) {
+        source
+      } else {
+        { ..source, on, }
+      }
+    }
+  })
+  let orders = s.orders.map(o => {
+    let x = each(o.expression, named, Order, inside)
+    if physical_equal(x, o.expression) {
+      o
+    } else {
+      { ..o, expression: x, }
+    }
+  })
+  let scope = { ..ctx, ctes: base.ctes, }
+  let ctes = s.ctes.map(c => {
+    let body = self.selection(
+      c.1,
+      parent,
+      levels,
+      { ..scope, depth: ctx.depth + 1, },
+      inside,
+    )
+    if !physical_equal(body, c.1) {
+      changed.val = true
+    }
+    (c.0, body)
+  })
+  let compound = s.compound.map(arms => {
+    arms.map(arm => {
+      let body = self.selection(arm.1, parent, levels, scope, inside, exists~)
+      if !physical_equal(body, arm.1) {
+        changed.val = true
+      }
+      (arm.0, body)
+    })
+  })
+  if !changed.val {
+    return s
+  }
+  {
+    ..s,
+    projections,
+    predicate,
+    groups,
+    having,
+    sources,
+    orders,
+    ctes,
+    compound,
+  }
+}
+
+///|
+/// Whether a subquery of `e` names `aliases` unqualified anywhere.
+fn subquery_names_alias(
+  e : Expr,
+  aliases : Array[(String, Projection)],
+) -> Bool {
+  let found = Ref(false)
+  fn name(n : String) -> Unit {
+    let key = identifier(n)
+    if aliases.iter().any(a => a.0 == key) {
+      found.val = true
+    }
+  }
+
+  fn expression(x : Expr, deep : Bool) -> Unit {
+    walk_lift_candidates(x, deep, (n, inside) => if inside { name(n) }, _ => ())
+  }
+
+  expression(e, false)
+  found.val
+}
+
+///|
+/// Whether a subquery of `e` holds an aggregate call.
+fn subquery_aggregates(e : Expr) -> Bool {
+  let found = Ref(false)
+  walk_lift_candidates(e, false, (_, _) => (), inside => {
+    if inside {
+      found.val = true
+    }
+  })
+  found.val
+}
+
+///|
+/// Visit the unqualified names and aggregate calls of `e`, each with whether
+/// it stands in a subquery (`deep` once inside one).
+fn walk_lift_candidates(
+  e : Expr,
+  deep : Bool,
+  name : (String, Bool) -> Unit,
+  aggregate : (Bool) -> Unit,
+) -> Unit {
+  fn go(x : Expr) -> Unit {
+    walk_lift_candidates(x, deep, name, aggregate)
+  }
+
+  fn selection(s : Selection) -> Unit {
+    fn sub(x : Expr) -> Unit {
+      walk_lift_candidates(x, true, name, aggregate)
+    }
+
+    for p in s.projections {
+      sub(p.expression)
+    }
+    sub(s.predicate)
+    for g in s.groups {
+      sub(g)
+    }
+    sub(s.having)
+    for o in s.orders {
+      sub(o.expression)
+    }
+    for source in s.sources {
+      if !(FEATURE_JSON_TABLE && json_table_source(source)) {
+        sub(source.on)
+      }
+    }
+    for c in s.ctes {
+      selection(c.1)
+    }
+    for arm in s.compound.unwrap_or([]) {
+      selection(arm.1)
+    }
+  }
+
+  match e {
+    Column("", n) => name(n, deep)
+    TruthLiteral(v) => name(if v { "true" } else { "false" }, deep)
+    Call("$outer", _) => ()
+    ScalarSelect(s) | Exists(s) => selection(s)
+    InSelect(x, s) => {
+      go(x)
+      selection(s)
+    }
+    Unary(_, x) | Cast(x, _) | Collate(x, _) => go(x)
+    Binary(_, a, b) => {
+      go(a)
+      go(b)
+    }
+    Between(a, b, c) => {
+      go(a)
+      go(b)
+      go(c)
+    }
+    Call(f, args) => {
+      if aggregate_name(f, args.length()) {
+        aggregate(deep)
+      }
+      for x in args {
+        go(x)
+      }
+    }
+    Case(base, arms, other) => {
+      if base is Some(x) {
+        go(x)
+      }
+      for arm in arms {
+        go(arm.0)
+        go(arm.1)
+      }
+      go(other)
+    }
+    Window(_, args, partitions, orders, _) => {
+      for x in args + partitions {
+        go(x)
+      }
+      for o in orders {
+        go(o.expression)
+      }
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        go(o.expression)
+      }
+    _ => ()
+  }
+}
+
+///|
+/// `select` with what its subqueries read of it lifted as SQLite resolves it
+/// (resolveSelectStep): a name in a subquery of WHERE, ON, GROUP BY or HAVING
+/// that no FROM clause between has and that is an AS name of `select` reads
+/// that result column (lookupName); an aggregate in a subquery whose
+/// arguments read columns of `select` and of no SELECT between is an
+/// aggregate of `select` (sqlite3ReferencesSrcList). It counts once the
+/// result columns are resolved: one of them makes `select` aggregate, one of
+/// HAVING or ORDER BY is valid when the result columns or GROUP BY have, and
+/// one of WHERE, ON or GROUP BY never is. `base` is its FROM scope.
+fn lift_outer_names(select : Selection, base : Evaluation) -> Selection {
+  let aliases = result_aliases(select)
+  let lift : OuterLift = {
+    aliases,
+    clause: Output,
+    aggregates: true,
+    misuse: 0,
+    next: 0,
+  }
+  let plain : Array[LiftLevel] = [{ row: base.row, aliases: [], }]
+  let named : Array[LiftLevel] = [{ row: base.row, aliases, }]
+  let changed = Ref(false)
+  let lifting = CAP_FUNCTION_AGGREGATES ||
+    CAP_FUNCTION_GROUP_CONCAT ||
+    CAP_FUNCTION_JSON_AGGREGATE
+  // `misuse` as in `OuterLift`; -1 where no aggregate is lifted.
+  fn each(x : Expr, clause : LiftClause, names : Bool, misuse : Int32) -> Expr {
+    let names = names && !aliases.is_empty() && subquery_names_alias(x, aliases)
+    let aggregates = lifting && misuse >= 0 && subquery_aggregates(x)
+    guard names || aggregates else { return x }
+    lift.clause = clause
+    lift.aggregates = aggregates
+    lift.misuse = misuse.max(0)
+    let y = lift.expression(
+      x,
+      if names {
+        named
+      } else {
+        plain
+      },
+      0,
+      base,
+      clause,
+      0,
+    )
+    if !physical_equal(x, y) {
+      changed.val = true
+    }
+    y
+  }
+
+  let projections = select.projections.map(p => {
+    let x = each(p.expression, Output, false, 0)
+    if physical_equal(x, p.expression) {
+      p
+    } else {
+      { ..p, expression: x, }
+    }
+  })
+  let grouped = !select.groups.is_empty() ||
+    projections.iter().any(p => aggregate(p.expression))
+  // HAVING on a query that does not aggregate fails before it is resolved.
+  let having = each(select.having, Having, true, if grouped { 0 } else { -1 })
+  let predicate = each(select.predicate, Condition, true, 1)
+  let sources = select.sources.map(source => {
+    if FEATURE_JSON_TABLE && json_table_source(source) {
+      source
+    } else {
+      let on = each(source.on, Condition, true, 1)
+      if physical_equal(on, source.on) {
+        source
+      } else {
+        { ..source, on, }
+      }
+    }
+  })
+  // The ORDER BY of a compound is resolved against its result columns.
+  let orders = if select.compound is None {
+    select.orders.map(o => {
+      let x = each(o.expression, Order, false, if grouped { 0 } else { 1 })
+      if physical_equal(x, o.expression) {
+        o
+      } else {
+        { ..o, expression: x, }
+      }
+    })
+  } else {
+    select.orders
+  }
+  let groups = select.groups.map(g => each(g, Condition, true, 2))
+  if !changed.val {
+    return select
+  }
+  { ..select, projections, predicate, groups, having, sources, orders, }
+}
+
+///|
+/// Whether a subquery of `select`'s clauses may read an AS name of it or
+/// hold an aggregate SQLite may give it, so that `lift_outer_names` has work.
+fn may_lift_outer_names(select : Selection) -> Bool {
+  guard CAP_EXPRESSION_SUBQUERY else { return false }
+  let aliases = result_aliases(select)
+  let lifting = CAP_FUNCTION_AGGREGATES ||
+    CAP_FUNCTION_GROUP_CONCAT ||
+    CAP_FUNCTION_JSON_AGGREGATE
+  fn named(e : Expr) -> Bool {
+    !aliases.is_empty() && subquery_names_alias(e, aliases)
+  }
+
+  fn condition(e : Expr) -> Bool {
+    named(e) || (lifting && subquery_aggregates(e))
+  }
+
+  (
+    lifting &&
+    (
+      select.projections.iter().any(p => subquery_aggregates(p.expression)) ||
+      (
+        select.compound is None &&
+        select.orders.iter().any(o => subquery_aggregates(o.expression))
+      )
+    )
+  ) ||
+  condition(select.predicate) ||
+  condition(select.having) ||
+  select.groups.iter().any(condition) ||
+  select.sources
+  .iter()
+  .any(s => !(FEATURE_JSON_TABLE && json_table_source(s)) && condition(s.on))
+}
+
 // Source: output_policy.mbt
 
 ///|
@@ -19682,6 +20777,8 @@ fn extremum_aggregate(e : Expr) -> Bool {
   }
   match e {
     Call("min", [_]) | Call("max", [_]) => true
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      levels == 0L && extremum_aggregate(x)
     Call(_, args) => args.any(extremum_aggregate)
     Unary(_, e) | Collate(e, _) | Cast(e, _) => extremum_aggregate(e)
     Binary(_, a, b) => extremum_aggregate(a) || extremum_aggregate(b)
@@ -19696,6 +20793,12 @@ fn extremum_aggregate(e : Expr) -> Bool {
       parts.any(extremum_aggregate) ||
       orders.any(o => extremum_aggregate(o.expression))
     RowNumber(orders) => orders.any(o => extremum_aggregate(o.expression))
+    // A MIN / MAX SQLite gives this SELECT from a subquery.
+    ScalarSelect(_) | Exists(_) =>
+      subquery_lifted_aggregates(e).any(extremum_aggregate)
+    InSelect(x, _) =>
+      extremum_aggregate(x) ||
+      subquery_lifted_aggregates(e).any(extremum_aggregate)
     _ => false
   }
 }
@@ -19763,6 +20866,11 @@ fn validate_group_output(
           }
       }
     }
+    // An expression of an enclosing SELECT holds one value for every group.
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      if levels == 0L {
+        go(x)
+      }
     Call(name, args) =>
       if !aggregate_name(name, args.length()) {
         for arg in args {
@@ -19922,6 +21030,12 @@ fn aggregate_references(
   match e {
     Column(q, n) => name(q, n)
     TruthLiteral(v) => name("", if v { "true" } else { "false" })
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      if levels == 0L {
+        go(x)
+      } else {
+        other.val = true
+      }
     ScalarSelect(s) | Exists(s) => subquery(s)
     InSelect(x, s) => {
       go(x)
@@ -19984,6 +21098,10 @@ fn reject_outer_aggregates(
   }
 
   match e {
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      if levels == 0L {
+        go(x)
+      }
     Call(name, args) =>
       if aggregate_name(name, args.length()) {
         let own = Ref(false)
@@ -20042,6 +21160,16 @@ fn validate_aggregate_output(
 ) -> Unit raise SqlError {
   if output_probes.val > 0 {
     return
+  }
+  // SQLite cannot compute an aggregate it gives this SELECT from a subquery
+  // once a window function moves the aggregation into a subquery of its own.
+  if FEATURE_WINDOWS &&
+    (
+      select.projections.any(p => first_window_name(p.expression) is Some(_)) ||
+      select.orders.any(o => first_window_name(o.expression) is Some(_))
+    ) &&
+    selection_lifted_aggregates(select).get(0) is Some(Call(name, _)) {
+    fail("misuse of aggregate: " + name + "()")
   }
   if !context.outer.is_empty() &&
     (
@@ -20149,6 +21277,9 @@ fn validate_grouped_selection(
     validate_group_output(p.expression, scope)
   }
   validate_group_output(select.having, scope)
+  for copy in having_lifted_copies(select) {
+    validate_group_output(copy, scope)
+  }
   guard !select.orders.is_empty() else { return }
   // ORDER BY sees the result columns it names by AS name after the row's own
   // (`query_order_keys`); a subquery reads one only when the column holds a
@@ -20158,11 +21289,10 @@ fn validate_grouped_selection(
   let shown = slots.map(i => output[i])
   let keyed_shown = slots.map(i => {
     let e = result_column_expression(select, offsets, context.row, i)
-    let constant = !extremes &&
-      !aggregate(e) &&
-      !(FEATURE_WINDOWS && first_window_name(e) is Some(_)) &&
+    // The column's value for the group, as the result row holds it.
+    let constant = !(FEATURE_WINDOWS && first_window_name(e) is Some(_)) &&
       (try {
-        validate_group_output(e, { ..scope, representative: false, })
+        validate_group_output(e, scope)
         true
       } catch {
         _ => false
@@ -22733,6 +23863,12 @@ fn prepare_expression(
         prepare_expression(ordering_expression(o.expression), ctx, false, false)
       }
     }
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      prepare_outer(levels, tag, e, ctx, aggregates, windows)
+    Call("$aliased-window", [Literal(Text(label))]) if FEATURE_WINDOWS =>
+      fail("misuse of aliased window function " + label)
+    Call("$misused-aggregate", [Literal(Text(message))]) if CAP_EXPRESSION_SUBQUERY =>
+      fail(message)
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         // IN is a lowered SQL operator, not a variadic function invocation.
@@ -24421,7 +25557,30 @@ fn select_relation_in(
   let mut metadata = prepared
   guard depth <= 16 else { fail("SQL query recursion limit") }
   let parts = Ref(None)
+  let original = select
   let select = resolve_result_names(select, context, keep=parts)
+  // An aggregate SQLite gives this SELECT from a subquery makes its rows wait
+  // for the whole input.
+  if CAP_STATEMENT_INSERT &&
+    each is Some(stream) &&
+    !selection_lifted_aggregates(select).is_empty() {
+    let relation = select_relation_in(
+      original,
+      context,
+      existence,
+      prepared~,
+      source_only~,
+      group_order~,
+      scope~,
+      noop~,
+    )
+    for row in relation.rows {
+      if !stream.offer(row) {
+        break
+      }
+    }
+    return { rows: [], template: relation.template, }
+  }
   let output_template = if FEATURE_UPDATE_FROM && source_only {
     []
   } else {
@@ -25228,6 +26387,8 @@ fn names_alias(e : Expr, aliases : Array[(String, Projection)]) -> Bool {
     Unary(_, x) | Cast(x, _) | Collate(x, _) | InSelect(x, _) => go(x)
     Binary(_, a, b) => go(a) || go(b)
     Between(a, b, c) => go(a) || go(b) || go(c)
+    // Resolved already, in the scope it is evaluated in.
+    Call("$outer", _) => false
     Call(_, args) => args.iter().any(go)
     Case(base, arms, other) =>
       base.map(go).unwrap_or(false) ||
@@ -25278,7 +26439,15 @@ fn substitute_aliases(
         if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
           fail("misuse of aliased window function " + target.label)
         }
-        target.expression
+        // A subquery of the copy resolves where the result column stands,
+        // where this SELECT's AS names are not visible.
+        if CAP_EXPRESSION_SUBQUERY &&
+          has_subquery(target.expression) &&
+          !(FEATURE_ROW_VALUES && row_value_expression(target.expression)) {
+          outer_call(0, -1, target.expression)
+        } else {
+          target.expression
+        }
       }
       None => e
     }
@@ -25372,6 +26541,14 @@ fn resolve_result_names(
   context : Evaluation,
   keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Selection raise SqlError {
+  let select = if may_lift_outer_names(select) {
+    lift_outer_names(
+      select,
+      selection_source_context(select, context, conditions=false, keep~),
+    )
+  } else {
+    select
+  }
   let numbered = select.groups
     .iter()
     .any(g => order_integer(skip_collations(g)) is Some(_))
@@ -25394,7 +26571,13 @@ fn resolve_result_names(
       select.groups.iter().any(g => names_alias(g, aliases))
     )
   guard numbered || named else { return select }
-  let row = selection_source_context(select, context, conditions=false, keep~).row
+  let row = selection_source_context(
+      select,
+      context,
+      conditions=false,
+      parts=keep.val,
+      keep~,
+    ).row
   fn copy(e : Expr) -> Expr raise SqlError {
     substitute_aliases(e, aliases, row)
   }
@@ -25943,7 +27126,13 @@ fn limit_scope(
   base : Evaluation,
 ) -> Evaluation raise SqlError {
   // LIMIT and OFFSET see no enclosing query, nor its AS names.
-  let scope = { ..base, row: [], outer: [], result_names: [], }
+  let scope = {
+    ..base,
+    row: [],
+    outer: [],
+    outer_scopes: [],
+    result_names: [],
+  }
   guard CAP_QUERY_CTE &&
     !select.ctes.is_empty() &&
     (has_subquery(select.limit) || has_subquery(select.offset)) else {
@@ -26359,6 +27548,8 @@ fn selection_windows(select : Selection) -> Bool {
 /// DISTINCT or FILTER.
 fn order_aggregate(e : Expr) -> Bool {
   match e {
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      levels == 0L && order_aggregate(x)
     Call(name, args) =>
       (
         aggregate_name(name, args.length()) &&
@@ -26366,7 +27557,10 @@ fn order_aggregate(e : Expr) -> Bool {
       ) ||
       args.any(order_aggregate)
     Binary(_, a, b) => order_aggregate(a) || order_aggregate(b)
-    InSelect(e, _) => order_aggregate(e)
+    InSelect(x, _) =>
+      order_aggregate(x) || subquery_lifted_aggregates(e).any(order_aggregate)
+    ScalarSelect(_) | Exists(_) =>
+      subquery_lifted_aggregates(e).any(order_aggregate)
     Between(e, a, b) =>
       order_aggregate(e) || order_aggregate(a) || order_aggregate(b)
     Case(base, arms, otherwise) =>
@@ -27450,6 +28644,15 @@ fn Typing::expression(
         _ => any_type()
       }
     }
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), x]) =>
+      if levels == 0L {
+        self.expression(x, outer_scope(ctx, 0), scope)
+      } else {
+        self.expression(x, outer_reading(ctx, levels, tag), {
+          plain: None,
+          grouped: false,
+        })
+      }
     Call(name, args) => self.call(name, args, ctx, scope)
     Collate(x, _) => plain_type(self.expression(x, ctx, scope).mask)
     Cast(x, name) =>
@@ -28771,6 +29974,7 @@ fn prepare_row_metadata(
           metadata: fields.map(e => row_field_metadata(e, ctx)),
         })
       }
+    Call("$outer", [Literal(Integer(levels)), _, _]) if levels != 0L => ()
     Call(_, args) =>
       for arg in args {
         prepare_row_metadata(arg, ctx, output)
@@ -29187,6 +30391,7 @@ fn runtime_json_may_have_subtype(expr : Expr) -> Bool {
     Call("$filter", [input, _])
     | Call("$aggregate-order", [input, ..])
     | Call("$distinct", [input]) => runtime_json_may_have_subtype(input)
+    Call("$outer", [_, _, e]) => runtime_json_may_have_subtype(e)
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("iif", args)

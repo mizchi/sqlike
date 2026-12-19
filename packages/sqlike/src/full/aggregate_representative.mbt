@@ -129,6 +129,7 @@ fn aggregate_representative_plan(
 ) -> AggregateRepresentativePlan? {
   let expressions = select.projections.map(p => p.expression) +
     [select.having] +
+    having_lifted_copies(select) +
     select.orders.map(o => {
       representative_order(select, ordering_expression(o.expression))
     })
@@ -136,7 +137,8 @@ fn aggregate_representative_plan(
     return None
   }
   let candidates : Map[String, Expr] = Map([])
-  for e in expressions {
+  // A MIN / MAX SQLite gives this SELECT from a subquery counts as its own.
+  for e in expressions + selection_lifted_aggregates(select) {
     representative_extrema(e, candidates)
   }
   guard candidates.length() == 1 && !candidates.contains("unsupported") else {

@@ -55,6 +55,7 @@ fn runtime_json_may_have_subtype(expr : Expr) -> Bool {
     Call("$filter", [input, _])
     | Call("$aggregate-order", [input, ..])
     | Call("$distinct", [input]) => runtime_json_may_have_subtype(input)
+    Call("$outer", [_, _, e]) => runtime_json_may_have_subtype(e)
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("iif", args)

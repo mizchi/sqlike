@@ -1,6 +1,6 @@
 # GROUP BYの列番号・AS名・collation付きkeyと集約の結果列のsubquery（未リリース）
 
-GROUP BYの列番号・AS名、WHERE / ON / HAVINGのAS名、collation付きのGROUP BY key、集約の結果列のsubqueryを、SQLite 3.53.4 / 3.54.1と同じ規則で解決する。以前のSQLikeはこれらを`unsupported SQL`や`no such column`で拒否していた。動的SQL、JSON AOT、binary定義のJS / Wasmで同じ結果になる。IRとcodecは変えていない。
+GROUP BYの列番号・AS名、WHERE / ON / HAVINGのAS名、collation付きのGROUP BY key、集約の結果列のsubquery、外側のSELECTへ移る集約、subqueryから読むAS名を、SQLite 3.53.4 / 3.54.1と同じ規則で解決する。以前のSQLikeはこれらを`unsupported SQL`や`no such column`で拒否していた。動的SQL、JSON AOT、binary定義のJS / Wasmで同じ結果になる。IRとcodecは変えていない。
 
 ```sql
 SELECT g, count(*) FROM t GROUP BY 1;                       -- 1列目のgでまとめる
@@ -8,6 +8,8 @@ SELECT lower(g) AS k, count(*) FROM t GROUP BY k;           -- AS名
 SELECT g, count(*) FROM t GROUP BY g COLLATE BINARY;        -- 結果列gはgroup key
 SELECT v AS k FROM t WHERE k > 1;                           -- WHEREのAS名
 SELECT v, (SELECT x FROM m WHERE m.id = t.v) FROM t GROUP BY v;
+SELECT (SELECT sum(t.w)) FROM t;                            -- tの集約。1行を返す
+SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k);
 ```
 
 ## 名前の解決
@@ -38,22 +40,39 @@ SQLikeは、このSELECTのFROMの列のうちGROUP BYの項が名指す列（CO
 
 - `GROUP BY true`は列`"true"`があればその列のkeyになり、`GROUP BY f."true"`と同じkeyとして比べる。
 - RIGHT / FULL JOIN USINGの列は、修飾のない名前（両側を合わせた値）と修飾名（片側の値）が同じgroupの中で異なりうる。両方をGROUP BYに書いたときだけ、subqueryからどちらの名前でも読める。INNER / LEFT JOINでは同じ値なので、どちらか一方で足りる。
-- ORDER BYは、FROMの列にない名前をそのORDER BYが名指すAS名の結果列として読む（`ORDER BY k + 1`、`ORDER BY (SELECT k)`）。結果列がGROUP BYの項からなる式（集約・windowなし）なら受理する。集約の結果列を読むsubquery（`ORDER BY (SELECT c)`、`c`は`count(*)`）とMIN / MAXのあるSELECTのものは拒否する。
+- ORDER BYは、FROMの列にない名前をそのORDER BYが名指すAS名の結果列として読む（`ORDER BY k + 1`、`ORDER BY (SELECT k)`）。本家はこれを結果の行の値として読むので、結果列がwindowを含まず、集約の結果列として受理できる式（GROUP BYの項・集約・代表行）なら受理する。集約の結果列を読むsubquery（`ORDER BY (SELECT c)`、`c`は`count(*)`）とMIN / MAXのあるSELECTのもの（`SELECT v AS k, max(w) … ORDER BY (SELECT k)`）も受理する。以前はこの二つを拒否していた。
 
 ### 外側の集約
 
-本家は、引数がそのsubqueryの列を読まず外側のSELECTの列だけを読む集約関数を、その外側のSELECTの集約にする（`sqlite3ReferencesSrcList`）。`SELECT (SELECT sum(t.w)) FROM t`は全行の合計の1行を返す。SQLikeは以前、これをsubqueryの1行の集約として行ごとに計算していた（値も行数も異なる）。現在はsubqueryの結果列・HAVING・ORDER BYにこの形の集約があれば`unsupported SQL: outer aggregate in subquery`で拒否する。引数の中のsubqueryも、それが読む列を数える（`sum(t.w + (SELECT 0))`は外側の集約）。`TRUE`・`FALSE`も列を名指せば数える（`sum(true)`）。判定ではsubqueryを、このSELECTの行を読めなくして一度検証し、失敗したときだけ外側の行も変えて検証する。中の集約の結果列の検査は通常の準備で済んでいるので、判定の検証では繰り返さない。入れ子の集約のsubqueryは段ごとに定数回の検証で済み、本家の入れ子の上限（5段ほど）までの準備はmainの3倍以内である。
+本家は、集約関数の引数が読む列のうち最も内側のものが外側のSELECT Sの列で、その間のSELECTの列を読まなければ、その集約をSの集約にする（`sqlite3ReferencesSrcList`）。`SELECT (SELECT sum(t.w)) FROM t`は全行の合計の1行を返す。引数の中のsubqueryも、それが読む列を数える（`sum(t.w + (SELECT 0))`はtの集約）。`TRUE`・`FALSE`も列を名指せば数える（`sum(true)`）。subquery自身のFROMの列を読む引数（`sum(m.x + t.v)`）とwindow関数は移らない。以前のSQLikeはこれを行ごとに計算し、その後`unsupported SQL: outer aggregate in subquery`で拒否していた。
+
+SQLikeは各SELECTの名前を解決するとき（`lift_outer_names`）、subqueryの中のこの形の集約を、Sのgroupごとに一度計算する内部の参照（`$outer`。Sまでの段数と番号を持つ）に置き換える。subqueryを評価すると、参照はSの行のscopeで集約を計算し、そのgroupの値を覚える。CTEの本体とcompoundのarmは段に数えない。参照の型・collation・affinity・JSON subtypeは元の集約をSのscopeで求めたものになる。
+
+- **Sが集約になるか**: 本家はSが集約するかを結果列を解決した直後に決める。結果列のsubqueryに移る集約はSを集約にする（`SELECT (SELECT max(t.v) FROM m) FROM t`は1行）。HAVING・ORDER BYのsubqueryに移る集約は、Sが既に集約ならSのgroupで計算する（`HAVING (SELECT count(t.id)) > 1`、`ORDER BY (SELECT max(t.w))`）。集約するSELECTの結果列の検査（bare column・代表行）は、移った集約をSの集約として数える。単一のMIN / MAXが移った場合は代表行も選ぶ（`SELECT g, (SELECT max(t.v)) FROM t GROUP BY g`）。
+- **置けない場所**: 本家は移った集約を置けない場所でコード生成時に失敗する。SQLikeは準備で同じ文言にする。WHERE・ON・集約しないSELECTのORDER BYのものは`misuse of aggregate: sum()`、GROUP BYのものは`aggregate functions are not allowed in the GROUP BY clause`、Sの集約の引数の中のもの（`sum((SELECT max(t.v)))`）は`misuse of aggregate: max()`、windowのあるSELECTに移るものは`misuse of aggregate: sum()`。
+- **INSERT SELECT**: 移った集約のあるSELECTは、他の集約と同じく全行を読んでから行を挿入する。
+- **trigger・view・DML**: NEW / OLDは段に数えない。viewやFROMのsubqueryの中の移る集約、UPDATE・DELETEの中のsubqueryのものも同じ規則で計算する。
+
+### subqueryから読むAS名
+
+本家は名前を内側の名前のscopeから順に探し、各SELECTでFROMの列を、続いてそのSELECTのAS名を見る（`lookupName`。AS名は結果列を解決した後のHAVING・WHERE・ON・ORDER BY・GROUP BYで読める）。WHERE・ON・GROUP BY・HAVINGのsubqueryの名前は、間のどのFROMにもなければ囲むSELECTのAS名になる（`WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)`）。以前のSQLikeはこの名前を`unsupported SQL: result alias in subquery: k`で拒否していた（その前はさらに外のFROMの同名の列を読んでいた）。
+
+SQLikeはこの名前を、結果列の式を置いた場所で読む参照（`$outer`の番号-1、HAVINGでは-2）に置き換える。参照は読まれた時に、Sの行のscopeで結果列のコピーを計算する。コピーのエラーは読んだ時にだけ出る（`abs(-9223372036854775807 - v) AS k`は、kを読む行で`integer overflow`）。collation・affinity・JSON subtypeは結果列のものを使う（`g AS k … WHERE m.x = k`はgのNOCASE）。subqueryの中でAS名の結果列を読む形も同じ参照になるので、AS名のコピーが持ち込むsubquery（`SELECT (SELECT (SELECT v) AS v WHERE v = 2) FROM t`）もその結果列の場所で解決する。
+
+- **集約・window**: HAVINGのコピーはSのgroupの集約を計算する（`HAVING (SELECT c) > 1`、`c`は`count(*)`）。WHERE・ON・GROUP BYのsubqueryがAS名で集約を読めば`misuse of aggregate: count()`、windowを読めば`misuse of aliased window function r`（本家と同じ）。
+- **LIMIT・OFFSET**: 以前どおり囲むSELECTのAS名を読まない（`no such column: k`）。
 
 ## 残る差
 
-- **subqueryから読むAS名**: 本家はWHERE・ON・GROUP BY・HAVINGのsubqueryの名前も、間のFROMにない場合は囲むSELECTのAS名へ解決する（`WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)`）。SQLikeはこの名前を`unsupported SQL: result alias in subquery: k`で拒否する。以前はさらに外のFROMの同名の列を読んでいた。
-- **外側の集約**: 上のとおり明示拒否する。
-- **AS名のコピーが持ち込むsubquery**: AS名の結果列がsubqueryで、WHEREなどがそのAS名を読む形（`SELECT (SELECT (SELECT v) AS v WHERE v = 2) FROM t`）は、コピーしたsubqueryの名前を置いた場所で解決し直すため、`result alias in subquery`で拒否する。本家は結果列で解決した名前のままコピーする。
-- **ORDER BYのsubqueryと集約**: 上のとおり、集約の結果列やRIGHT / FULL JOIN USINGの片方の名前だけをkeyにした列を読むsubqueryは拒否する。
-- **bare column**: GROUP BYの項と等しくない列（`SELECT g, count(*) FROM t GROUP BY lower(g)`、定数の`GROUP BY 'k'`、`*`）と、GROUP BYの列以外を読むsubqueryは、MIN / MAXの代表行がない限り従来どおり拒否する。本家はgroupの最初の行の値を返す。MIN / MAXがあるSELECTの、このSELECTの列を読むsubqueryも拒否する。
+- **EXISTSの結果列**: 本家はEXISTSの結果列を計算しないので、そこに移る集約やAS名で読む集約が置けない場所でもエラーにならない（`WHERE EXISTS (SELECT sum(t.w))`、`WHERE EXISTS (SELECT c)`）。SQLikeは`unsupported SQL: outer aggregate in subquery`・`result alias in subquery: c`で拒否する。
+- **FROMのsubquery・CTEが読むAS名**: 間にFROMのsubqueryやCTEを挟んで囲むSELECTのAS名を読む形（`EXISTS (SELECT 1 FROM (SELECT k AS z))`）は`result alias in subquery: k`で拒否する。
+- **AS名を読む集約の引数**: 移る集約の引数がAS名を読む形（`HAVING (SELECT sum(k) FROM m)`）は`outer aggregate in subquery`で拒否する。
+- **引数の中のCTE・compound・json_each**: 外側の列を読む集約の引数に、CTE・compound・`json_each` / `json_tree`を持つsubqueryがあれば（`sum(t.w + (SELECT 0 UNION ALL SELECT 1))`）、読む列を数えずに`outer aggregate in subquery`で拒否する。
+- **RIGHT / FULL JOIN USINGの片方の名前**: 片方の名前だけをGROUP BYに書いて、subqueryからもう一方の名前を読む形（`SELECT (SELECT k), count(*) FROM l FULL JOIN q USING(k) GROUP BY l.k`）は、両側を合わせた値と片側の値が同じgroupの中で異なりうるので、下のbare columnと同じく拒否する。
+- **bare column**: GROUP BYの項と等しくない列（`SELECT g, count(*) FROM t GROUP BY lower(g)`、定数の`GROUP BY 'k'`、`*`）と、GROUP BYの列以外を読むsubqueryは、MIN / MAXの代表行がない限り従来どおり拒否する。本家はgroupの最初の行の値を返す。MIN / MAXがあるSELECTの、このSELECTの列を読むsubqueryも拒否する。移る集約と並ぶbare column（`SELECT v, (SELECT sum(t.w)) FROM t`）、HAVINGのsubqueryがAS名で読む式のbare column（`count(*) + v AS c … HAVING (SELECT c) > 1`）も同じ。
 - **入力順**: groupの最初の行は、索引・covering index・結合順による本家の入力順（[group-order.md](group-order.md#残る差)）に従う。SQLikeは表の順を使う。GROUP BYの列の値が同じgroupの中で異なりうる（NOCASE・RTRIM、`1`と`1.0`）とき、その差が結果列とsubqueryに見える。
 - **AS名の引用**: `AS 'k'`はSQLikeのparserが`SQL syntax: expected identifier`で拒否する。
-- **エラー文言**: WHEREのAS名が集約関数を指す形（上記）と、行値を指す形（本家`row value misused`）の文言が異なる。
+- **エラー文言**: WHEREのAS名が集約関数を指す形（上記）と、行値を指す形（本家`row value misused`）の文言が異なる。UPDATE・DELETEのWHEREのsubqueryに移る集約は、本家の`misuse of aggregate`に対して`outer aggregate in subquery`で拒否する。
 
 ## 検査
 

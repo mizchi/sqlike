@@ -25,6 +25,8 @@ fn extremum_aggregate(e : Expr) -> Bool {
   }
   match e {
     Call("min", [_]) | Call("max", [_]) => true
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      levels == 0L && extremum_aggregate(x)
     Call(_, args) => args.any(extremum_aggregate)
     Unary(_, e) | Collate(e, _) | Cast(e, _) => extremum_aggregate(e)
     Binary(_, a, b) => extremum_aggregate(a) || extremum_aggregate(b)
@@ -39,6 +41,12 @@ fn extremum_aggregate(e : Expr) -> Bool {
       parts.any(extremum_aggregate) ||
       orders.any(o => extremum_aggregate(o.expression))
     RowNumber(orders) => orders.any(o => extremum_aggregate(o.expression))
+    // A MIN / MAX SQLite gives this SELECT from a subquery.
+    ScalarSelect(_) | Exists(_) =>
+      subquery_lifted_aggregates(e).any(extremum_aggregate)
+    InSelect(x, _) =>
+      extremum_aggregate(x) ||
+      subquery_lifted_aggregates(e).any(extremum_aggregate)
     _ => false
   }
 }
@@ -106,6 +114,11 @@ fn validate_group_output(
           }
       }
     }
+    // An expression of an enclosing SELECT holds one value for every group.
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      if levels == 0L {
+        go(x)
+      }
     Call(name, args) =>
       if !aggregate_name(name, args.length()) {
         for arg in args {
@@ -265,6 +278,12 @@ fn aggregate_references(
   match e {
     Column(q, n) => name(q, n)
     TruthLiteral(v) => name("", if v { "true" } else { "false" })
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      if levels == 0L {
+        go(x)
+      } else {
+        other.val = true
+      }
     ScalarSelect(s) | Exists(s) => subquery(s)
     InSelect(x, s) => {
       go(x)
@@ -327,6 +346,10 @@ fn reject_outer_aggregates(
   }
 
   match e {
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      if levels == 0L {
+        go(x)
+      }
     Call(name, args) =>
       if aggregate_name(name, args.length()) {
         let own = Ref(false)
@@ -385,6 +408,16 @@ fn validate_aggregate_output(
 ) -> Unit raise SqlError {
   if output_probes.val > 0 {
     return
+  }
+  // SQLite cannot compute an aggregate it gives this SELECT from a subquery
+  // once a window function moves the aggregation into a subquery of its own.
+  if FEATURE_WINDOWS &&
+    (
+      select.projections.any(p => first_window_name(p.expression) is Some(_)) ||
+      select.orders.any(o => first_window_name(o.expression) is Some(_))
+    ) &&
+    selection_lifted_aggregates(select).get(0) is Some(Call(name, _)) {
+    fail("misuse of aggregate: " + name + "()")
   }
   if !context.outer.is_empty() &&
     (
@@ -492,6 +525,9 @@ fn validate_grouped_selection(
     validate_group_output(p.expression, scope)
   }
   validate_group_output(select.having, scope)
+  for copy in having_lifted_copies(select) {
+    validate_group_output(copy, scope)
+  }
   guard !select.orders.is_empty() else { return }
   // ORDER BY sees the result columns it names by AS name after the row's own
   // (`query_order_keys`); a subquery reads one only when the column holds a
@@ -501,11 +537,10 @@ fn validate_grouped_selection(
   let shown = slots.map(i => output[i])
   let keyed_shown = slots.map(i => {
     let e = result_column_expression(select, offsets, context.row, i)
-    let constant = !extremes &&
-      !aggregate(e) &&
-      !(FEATURE_WINDOWS && first_window_name(e) is Some(_)) &&
+    // The column's value for the group, as the result row holds it.
+    let constant = !(FEATURE_WINDOWS && first_window_name(e) is Some(_)) &&
       (try {
-        validate_group_output(e, { ..scope, representative: false, })
+        validate_group_output(e, scope)
         true
       } catch {
         _ => false

@@ -270,6 +270,8 @@ fn prepare_in_lists(
         prepare_in_lists(arg, ctx, output)
       }
     }
+    // Resolved in the scope of an enclosing SELECT.
+    Call("$outer", [Literal(Integer(levels)), _, _]) if levels != 0L => ()
     Call(_, args) =>
       for arg in args {
         prepare_in_lists(arg, ctx, output)

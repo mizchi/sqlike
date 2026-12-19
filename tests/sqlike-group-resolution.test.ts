@@ -14,6 +14,11 @@ import { WasmDatabase } from "../adapters/wasm-database.ts";
 // name. Aggregate output compares GROUP BY terms without their COLLATE and
 // with columns resolved, and a subquery of it reads the group's first row,
 // accepted here when it reads only GROUP BY columns of the aggregate SELECT.
+// An aggregate in a subquery whose arguments read columns of an enclosing
+// SELECT and of no SELECT between is an aggregate of that SELECT
+// (sqlite3ReferencesSrcList), and a name in a subquery of WHERE, ON, GROUP BY
+// or HAVING that no FROM clause between has reads the enclosing SELECT's AS
+// name (lookupName).
 // Compared on plain SQL (JS / Wasm), portable AOT (JS / Wasm) and binary
 // defined (JS / Wasm).
 const schema = [
@@ -32,6 +37,10 @@ const schema = [
   "CREATE VIEW c2 AS SELECT v AS v, id FROM c1 WHERE v > 0",
   "CREATE VIEW c3 AS SELECT v AS v, id FROM c2 WHERE v > 0",
   "CREATE VIEW c4 AS SELECT v AS v, count(*) AS n FROM c3 GROUP BY 1",
+  "CREATE VIEW ov AS SELECT (SELECT sum(t.w)) AS s, count(*) AS n FROM t",
+  "CREATE VIEW kv AS SELECT v AS k, id FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)",
+  "CREATE TABLE log(x)",
+  "CREATE TRIGGER tr AFTER INSERT ON log BEGIN INSERT INTO u SELECT (SELECT sum(t.w) + NEW.x) FROM t; INSERT INTO u SELECT v AS k FROM t WHERE (SELECT k) = NEW.x; END",
 ];
 const seed = [
   "INSERT INTO t VALUES(1,'b',2,NULL),(2,'a',1,30),(3,'B',2,10),(4,'c',NULL,20),(5,'a',1,10),(6,'b',3,NULL),(7,'A',2,20),(8,'c',1,30),(9,NULL,3,10)",
@@ -227,6 +236,174 @@ const subqueries = [
   "DELETE FROM u",
 ];
 
+// An aggregate in a subquery that reads columns of an enclosing SELECT and
+// none of a SELECT between is that SELECT's: one in a result column makes it
+// aggregate; one in HAVING or ORDER BY counts when it aggregates.
+const outerAggregates = [
+  "SELECT (SELECT sum(t.w)) FROM t",
+  "SELECT (SELECT max(t.v) FROM m) FROM t",
+  "SELECT (SELECT max(t.v) FROM u) FROM t",
+  "SELECT (SELECT sum(t.w) FROM m WHERE m.id > 100) FROM t",
+  "SELECT v, (SELECT sum(t.v) FROM m) FROM t GROUP BY v",
+  "SELECT v, (SELECT (SELECT sum(t.v))) FROM t GROUP BY v",
+  // A subquery of the argument reads no column of the subquery's own FROM.
+  "SELECT (SELECT sum(t.w + (SELECT 0))) FROM t",
+  "SELECT (SELECT sum(true)) FROM f",
+  "SELECT (SELECT count(*) + sum(t.w) FROM m) FROM t",
+  "SELECT (SELECT count(t.id)) FROM t WHERE v > 1",
+  "SELECT (SELECT sum(t.w)) FROM t WHERE 0",
+  "SELECT (SELECT sum(t.w)) FROM t WHERE v = 2",
+  "SELECT (SELECT sum(t.w)) FROM t GROUP BY g",
+  "SELECT (SELECT sum(t.w) + t.id) FROM t GROUP BY id HAVING id < 3",
+  "SELECT g, (SELECT sum(t.w)) FROM t GROUP BY g HAVING (SELECT count(t.id)) > 1",
+  "SELECT v, (SELECT sum(t.w)) FROM t GROUP BY v HAVING (SELECT sum(t.w)) > 20",
+  "SELECT g, (SELECT sum(t.w) FROM m WHERE m.id = 1) AS s FROM t GROUP BY g HAVING s > 10 ORDER BY s DESC, g",
+  "SELECT (SELECT sum(t.w)) AS s, count(*) FROM t GROUP BY v ORDER BY s, 2",
+  "SELECT v, (SELECT count(*) FROM m WHERE m.id < (SELECT count(t.id))) FROM t GROUP BY v",
+  "SELECT count(*), (SELECT sum(t.w)) FROM t",
+  "SELECT (SELECT avg(t.v) FROM m) + count(*) FROM t",
+  "SELECT (SELECT total(t.v)), (SELECT count(*) FROM m) FROM t",
+  "SELECT (SELECT min(t.v) + max(t.w)) FROM t",
+  // Arguments that read the subquery's own FROM, and windows, stay there.
+  "SELECT (SELECT sum(m.x + t.v) FROM m) FROM t",
+  "SELECT (SELECT sum(x) FROM m) FROM t",
+  "SELECT (SELECT sum(t.w) OVER ()) FROM t",
+  // The innermost SELECT whose FROM the arguments read gets it.
+  "SELECT (SELECT sum(a.v) FROM t AS b) FROM t AS a",
+  "SELECT (SELECT (SELECT sum(a.v) FROM t AS c) FROM t AS b) FROM t AS a",
+  "SELECT (SELECT (SELECT sum(b.v)) FROM t AS b) FROM t AS a",
+  "SELECT (SELECT (SELECT sum(b.v) + count(*)) FROM t AS b WHERE b.id < a.id) FROM t AS a",
+  "SELECT (SELECT sum(t.v) FROM t AS z) FROM t",
+  "SELECT (SELECT sum(v)) FROM t",
+  "SELECT (SELECT sum(v) FROM m) FROM t",
+  // FILTER, DISTINCT, ORDER BY and other aggregate functions.
+  "SELECT (SELECT sum(t.w) FILTER (WHERE t.v > 1)) FROM t",
+  "SELECT (SELECT count(DISTINCT t.v)) FROM t",
+  "SELECT (SELECT group_concat(t.g) FROM m) FROM t",
+  "SELECT (SELECT json_group_array(t.id)) FROM t",
+  "SELECT (SELECT string_agg(t.g, ',')) FROM t",
+  "SELECT (SELECT group_concat(t.id ORDER BY t.id DESC)) FROM t",
+  // EXISTS, IN, compound arms, CTEs, FROM subqueries and views.
+  "SELECT EXISTS (SELECT sum(t.w)) FROM t",
+  "SELECT 2 IN (SELECT max(t.v)) FROM t",
+  "SELECT (SELECT sum(t.w) UNION ALL SELECT 1) FROM t",
+  "SELECT (SELECT 1 UNION ALL SELECT sum(t.w)) FROM t",
+  "SELECT (WITH c AS (SELECT 1) SELECT sum(t.w) FROM c) FROM t",
+  "SELECT (SELECT sum(t.w) FROM (SELECT 1)) FROM t",
+  "SELECT (SELECT sum(t.w) FROM m GROUP BY m.x) FROM t",
+  "WITH c AS (SELECT (SELECT sum(t.w)) AS s FROM t) SELECT * FROM c",
+  "SELECT * FROM (SELECT (SELECT sum(t.w)) AS s FROM t)",
+  "SELECT * FROM ov",
+  "SELECT s + n FROM ov WHERE (SELECT n) > 1",
+  "SELECT v AS k FROM t WHERE (SELECT k) = 2 UNION ALL SELECT (SELECT sum(t.w)) FROM t",
+  // WHERE, LIMIT, DISTINCT and ORDER BY of the subquery and of the SELECT.
+  "SELECT (SELECT m.x FROM m WHERE m.id = (SELECT max(t.v))) FROM t",
+  "SELECT (SELECT max(t.v) WHERE 0) FROM t",
+  "SELECT (SELECT max(t.v) LIMIT 0) FROM t",
+  "SELECT (SELECT 1 ORDER BY sum(t.w)) FROM t",
+  "SELECT DISTINCT (SELECT max(t.v)) FROM t",
+  "SELECT (SELECT sum(t.w)) AS s FROM t ORDER BY s",
+  "SELECT (SELECT sum(t.w)) FROM t LIMIT 0",
+  "SELECT (SELECT sum(t.w)) FROM t LIMIT 1 OFFSET 1",
+  "SELECT (SELECT max(t.v)) FROM t, m",
+  "SELECT (SELECT max(t.v) + max(m.id)) FROM t, m",
+  "SELECT (SELECT max(t.v)) FROM t LEFT JOIN m ON m.id = t.id + 100",
+  // A single MIN / MAX given to the SELECT picks its representative row.
+  "SELECT g, (SELECT max(t.v)) FROM t GROUP BY g ORDER BY 2, 1",
+  "SELECT v FROM t GROUP BY v HAVING (SELECT max(t.w)) > 20",
+  "SELECT v FROM t GROUP BY v ORDER BY (SELECT max(t.w))",
+  "INSERT INTO u SELECT (SELECT sum(t.w)) FROM t",
+  "SELECT rowid, x FROM u",
+  "INSERT INTO log VALUES (3)",
+  "SELECT rowid, x FROM u",
+  "UPDATE u SET x = (SELECT (SELECT sum(t.w)) FROM t) WHERE x = 3",
+  "SELECT rowid, x FROM u",
+  "DELETE FROM u",
+];
+
+// A name in a subquery of WHERE, ON, GROUP BY or HAVING that no FROM clause
+// between has is the enclosing SELECT's AS name: a copy of that result
+// column, resolved where the result column stands.
+const subqueryNames = [
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)",
+  "SELECT v AS k FROM t WHERE (SELECT k) = 1",
+  "SELECT v AS k FROM t WHERE id IN (SELECT k)",
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k) ORDER BY k DESC, id",
+  "SELECT v AS k FROM t WHERE (SELECT count(*) FROM m WHERE m.id <= k) > 2",
+  "SELECT v AS k FROM t WHERE (SELECT k FROM m WHERE m.id = 1) = 2",
+  "SELECT v AS k FROM t WHERE (SELECT k + 1 FROM m LIMIT 1) > 2",
+  "SELECT v AS k FROM t WHERE (SELECT 1 FROM m WHERE m.id = k LIMIT 1) IS NULL",
+  "SELECT v AS k FROM t WHERE (SELECT max(m.id) FROM m WHERE m.id < k) > 1",
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k AND m.id = t.v)",
+  "SELECT v AS k FROM t AS a WHERE EXISTS (SELECT 1 FROM t AS b WHERE b.id = k + a.id)",
+  "SELECT a.v AS k FROM t AS a, t AS b WHERE b.id = a.id AND EXISTS (SELECT 1 FROM m WHERE m.id = k)",
+  "SELECT v + 1 AS k FROM t WHERE EXISTS (SELECT 1 FROM vv WHERE vv.id = k)",
+  "SELECT v + 1 AS k, id FROM t WHERE EXISTS (SELECT 1 FROM vv WHERE vv.v = k - 1 AND vv.id = 2)",
+  'SELECT v AS "true" FROM t WHERE EXISTS (SELECT 1 WHERE true = 2)',
+  // Two levels deep, through a FROM between that lacks the name.
+  "SELECT v AS k, w FROM t WHERE (SELECT (SELECT k)) = 1",
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = (SELECT k))",
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE EXISTS (SELECT 1 FROM u WHERE u.x = k) OR m.id = k)",
+  // A FROM column between, or the subquery's own, comes first.
+  "SELECT v AS x FROM t WHERE EXISTS (SELECT 1 FROM m WHERE x = 'b')",
+  "SELECT v AS v FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = v)",
+  "SELECT w AS v FROM t WHERE EXISTS (SELECT 1 WHERE v = 2)",
+  "SELECT v AS id FROM t WHERE EXISTS (SELECT 1 WHERE id = 2)",
+  // The AS name hides a FROM column further out.
+  "SELECT (SELECT m.x AS v FROM m WHERE EXISTS (SELECT 1 FROM u WHERE u.x = v)) FROM t",
+  // ORDER BY, GROUP BY and compound arms of the subquery.
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m ORDER BY k)",
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m GROUP BY k)",
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 UNION ALL SELECT k WHERE k = 2)",
+  "SELECT v AS k FROM t WHERE 2 = (SELECT k UNION ALL SELECT 7)",
+  // ON and HAVING, aggregate result columns included.
+  "SELECT t.v AS k, m.x FROM t JOIN m ON m.id = (SELECT k)",
+  "SELECT t.v AS k, m.x FROM t LEFT JOIN m ON m.id = (SELECT k + 6)",
+  "SELECT g AS k, count(*) FROM t GROUP BY g HAVING EXISTS (SELECT 1 FROM m WHERE m.x = k)",
+  "SELECT g AS k, count(*) FROM t GROUP BY g HAVING (SELECT count(*) FROM m WHERE m.x = k) > 0",
+  "SELECT v AS k, sum(w) FROM t GROUP BY v HAVING (SELECT k) > 1",
+  "SELECT v AS k, count(*) FROM t GROUP BY v HAVING (SELECT count(*) FROM m WHERE m.id < k) > 1",
+  "SELECT v + 0 AS k, count(*) FROM t GROUP BY v HAVING EXISTS (SELECT 1 FROM m WHERE m.id = k)",
+  "SELECT g, count(*) AS c FROM t GROUP BY g HAVING EXISTS (SELECT 1 FROM m WHERE m.id = c)",
+  "SELECT g, count(*) AS c FROM t GROUP BY g HAVING (SELECT c) > 1",
+  "SELECT g, sum(w) AS s FROM t GROUP BY g HAVING EXISTS (SELECT 1 FROM m WHERE m.id < s / 10)",
+  "SELECT max(v) AS k, g FROM t GROUP BY g HAVING (SELECT k) > 2",
+  "SELECT g, max(v) + w AS c FROM t GROUP BY g HAVING (SELECT c) > 1",
+  // ORDER BY subqueries read the result row's value of the column.
+  "SELECT count(*) AS c, g FROM t GROUP BY g ORDER BY (SELECT c), g",
+  "SELECT v AS k, max(w) FROM t GROUP BY v ORDER BY (SELECT k)",
+  "SELECT w AS v FROM t ORDER BY (SELECT v), id",
+  "SELECT w AS k, v FROM t ORDER BY (SELECT k + v), id",
+  // A copy that holds a subquery resolves it where the result column stands.
+  "SELECT (SELECT max(x) FROM m) AS k FROM t WHERE (SELECT k) IS NOT NULL",
+  "SELECT (SELECT x FROM m WHERE m.id = t.id) AS k, id FROM t WHERE EXISTS (SELECT 1 FROM m AS z WHERE z.x = k)",
+  "SELECT (SELECT (SELECT v) AS v WHERE v = 2) FROM t",
+  // A copy keeps its collation, affinity and JSON subtype.
+  "SELECT g AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.x = k)",
+  "SELECT g AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE k = m.x)",
+  "SELECT g COLLATE BINARY AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.x = k)",
+  "SELECT g AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.x = k COLLATE BINARY)",
+  "SELECT t.v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k COLLATE NOCASE)",
+  "SELECT g AS k FROM t WHERE (SELECT k) = 'a'",
+  "SELECT g AS k FROM t WHERE (SELECT k) IN (SELECT x FROM m)",
+  "SELECT g AS k FROM t WHERE (SELECT 1 FROM m WHERE m.x IN (k))",
+  "SELECT upper(g) AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.x = k)",
+  "SELECT CAST(v AS TEXT) AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.x = k)",
+  "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.x = k)",
+  "SELECT v AS k FROM t WHERE (SELECT 1 WHERE (k, 1) = (2, 1))",
+  "SELECT json_array(v) AS k FROM t WHERE (SELECT json_array(k)) LIKE '%[[%'",
+  // A copy is computed only where it is read.
+  "SELECT abs(-9223372036854775807 - v) AS k FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.x = k)",
+  "SELECT * FROM kv ORDER BY id",
+  "SELECT (SELECT sum(kv.k) FROM m WHERE m.id = 1) FROM kv",
+  "INSERT INTO u SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)",
+  "SELECT rowid, x FROM u",
+  "SELECT v AS id FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.x = id)",
+  "DELETE FROM u WHERE x IN (SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k AND k > 1))",
+  "SELECT rowid, x FROM u",
+  "DELETE FROM u",
+];
+
 // SQLite rejects these too; SQLike rejects them with the same message.
 const failures: [string, RegExp][] = [
   ["SELECT g, count(*) FROM t GROUP BY 3", /^1st GROUP BY term out of range - should be between 1 and 2$/],
@@ -281,26 +458,51 @@ const failures: [string, RegExp][] = [
   ["SELECT g AS k, count(*) FROM t GROUP BY t.k", /^no such column: t\.k$/],
   ["SELECT v AS k, k + 1 FROM t", /^no such column: k$/],
   ["SELECT v AS k, (SELECT count(*) FROM m WHERE m.id = k) FROM t GROUP BY v", /^no such column: k$/],
+  ["SELECT v AS k FROM t WHERE EXISTS (SELECT k FROM m LIMIT k)", /^no such column: k$/],
+  // An aggregate given to a SELECT where none may stand fails as SQLite codes
+  // it; HAVING on a SELECT that does not aggregate fails first.
+  ["SELECT v FROM t WHERE (SELECT sum(t.w)) > 0", /^misuse of aggregate: sum\(\)$/],
+  ["SELECT * FROM t WHERE id = (SELECT max(t.id))", /^misuse of aggregate: max\(\)$/],
+  ["SELECT v FROM t JOIN m ON (SELECT count(t.id)) > 0", /^misuse of aggregate: count\(\)$/],
+  ["SELECT v FROM t ORDER BY (SELECT sum(t.w))", /^misuse of aggregate: sum\(\)$/],
+  ["SELECT count(*) FROM t GROUP BY (SELECT sum(t.w))", /^aggregate functions are not allowed in the GROUP BY clause$/],
+  ["SELECT sum((SELECT max(t.v))) FROM t", /^misuse of aggregate: max\(\)$/],
+  ["SELECT (SELECT sum(t.w)), row_number() OVER () FROM t", /^misuse of aggregate: sum\(\)$/],
+  ["SELECT g, count(*) AS c FROM t WHERE (SELECT c) > 1 GROUP BY g", /^misuse of aggregate: count\(\)$/],
+  ["SELECT g, count(*) AS c FROM t WHERE (SELECT c + 1) > 1 GROUP BY g", /^misuse of aggregate: count\(\)$/],
+  ["SELECT g, count(*) AS c FROM t WHERE (SELECT 1 FROM m WHERE m.id = c) GROUP BY g", /^misuse of aggregate: count\(\)$/],
+  ["SELECT g, count(*) AS c FROM t JOIN m ON (SELECT c) GROUP BY g", /^misuse of aggregate: count\(\)$/],
+  ["SELECT count(*) AS c FROM t GROUP BY (SELECT c)", /^misuse of aggregate: count\(\)$/],
+  ["SELECT count(*) AS c, g FROM t GROUP BY g, (SELECT c)", /^misuse of aggregate: count\(\)$/],
+  ["SELECT row_number() OVER () AS r FROM t WHERE (SELECT r) > 1", /^misuse of aliased window function r$/],
+  ["SELECT row_number() OVER () AS r, count(*) FROM t GROUP BY v HAVING EXISTS (SELECT r)", /^misuse of aliased window function r$/],
+  // A copy is computed where it is read, with its errors.
+  ["SELECT abs(-9223372036854775807 - v) AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)", /^integer overflow$/],
 ];
 
 // SQLite accepts these; SQLike rejects them before running and leaves the
 // database as it was.
 const rejected: [string, RegExp][] = [
-  ["SELECT (SELECT sum(t.w)) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
-  ["SELECT (SELECT max(t.v) FROM m) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
-  ["SELECT v, (SELECT sum(t.v) FROM m) FROM t GROUP BY v", /^unsupported SQL: outer aggregate in subquery$/],
-  ["SELECT v, (SELECT (SELECT sum(t.v))) FROM t GROUP BY v", /^unsupported SQL: outer aggregate in subquery$/],
-  // A subquery of the argument reads no column of the subquery's own FROM.
-  ["SELECT (SELECT sum(t.w + (SELECT 0))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
-  ["SELECT (SELECT sum(true)) FROM f", /^unsupported SQL: outer aggregate in subquery$/],
-  ['SELECT v AS "true" FROM t WHERE EXISTS (SELECT 1 WHERE true = 2)', /^unsupported SQL: result alias in subquery: true$/],
-  ["SELECT (SELECT (SELECT v) AS v WHERE v = 2) FROM t", /^unsupported SQL: result alias in subquery: v$/],
-  ["SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)", /^unsupported SQL: result alias in subquery: k$/],
-  ["SELECT v AS k FROM t WHERE (SELECT k) = 1", /^unsupported SQL: result alias in subquery: k$/],
-  ["SELECT v AS k FROM t WHERE id IN (SELECT k)", /^unsupported SQL: result alias in subquery: k$/],
-  ["SELECT g AS k, count(*) FROM t GROUP BY g HAVING EXISTS (SELECT 1 FROM m WHERE m.x = k)", /^unsupported SQL: result alias in subquery: k$/],
-  // The AS name hides a FROM column further out.
-  ["SELECT (SELECT m.x AS v FROM m WHERE EXISTS (SELECT 1 FROM u WHERE u.x = v)) FROM t", /^unsupported SQL: result alias in subquery: v$/],
+  // An EXISTS never computes its result columns, so SQLite does not report
+  // the aggregate or AS name copy it gives to a SELECT where none may stand.
+  ["SELECT 1 FROM t WHERE EXISTS (SELECT sum(t.w))", /^unsupported SQL: outer aggregate in subquery$/],
+  ["SELECT g, count(*) AS c FROM t WHERE EXISTS (SELECT c) GROUP BY g", /^unsupported SQL: result alias in subquery: c$/],
+  // FROM subqueries and CTEs that read an AS name further out.
+  ["SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM (SELECT k AS z))", /^unsupported SQL: result alias in subquery: k$/],
+  ["SELECT v AS k FROM t WHERE EXISTS (WITH c AS (SELECT k AS z) SELECT 1 FROM c WHERE z = 2)", /^unsupported SQL: result alias in subquery: k$/],
+  // An aggregate whose argument reads an AS name.
+  ["SELECT g AS k, count(*) FROM t GROUP BY g HAVING (SELECT sum(k) FROM m) > 1", /^unsupported SQL: outer aggregate in subquery$/],
+  // An aggregate whose argument holds a CTE, a compound or a table function.
+  ["SELECT (SELECT sum(t.w + (WITH c AS (SELECT 1) SELECT 0 FROM c))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
+  ["SELECT (SELECT sum(t.w + (SELECT 0 UNION ALL SELECT 1))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
+  ["SELECT (SELECT sum(t.w + (SELECT count(*) FROM json_each('[1]')))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
+  // Bare columns and subqueries that read them, as before.
+  ["SELECT v, (SELECT sum(t.w)) FROM t", /^unsupported SQL: bare column in aggregate output$/],
+  ["SELECT v, max(w) FROM t GROUP BY v ORDER BY (SELECT max(t.id))", /^unsupported SQL: bare column in aggregate output$/],
+  ["SELECT v AS k, count(*) FROM t GROUP BY (SELECT k)", /^unsupported SQL: bare column in aggregate output$/],
+  ["SELECT g, count(*) + v AS c FROM t GROUP BY g HAVING (SELECT c) > 1", /^unsupported SQL: bare column in aggregate output$/],
+  ["SELECT g, (SELECT max(t.v) FROM m WHERE m.x = t.g) FROM t GROUP BY g", /^unsupported SQL: subquery in aggregate output$/],
+  ["SELECT g, sum(w) AS s FROM t GROUP BY g HAVING (SELECT s + v) > 0", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT v, (SELECT m.x FROM m WHERE m.id = t.w) FROM t GROUP BY v", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT count(*), (SELECT t.v) FROM t", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT g, max(v), (SELECT m.x FROM m WHERE m.id = t.v) FROM t GROUP BY g", /^unsupported SQL: subquery in aggregate output$/],
@@ -310,14 +512,11 @@ const rejected: [string, RegExp][] = [
   // After a FULL JOIN a USING column's bare and qualified names differ.
   ["SELECT (SELECT k), count(*) FROM l FULL JOIN q USING(k) GROUP BY l.k", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT (SELECT l.k), count(*) FROM l FULL JOIN q USING(k) GROUP BY k", /^unsupported SQL: subquery in aggregate output$/],
-  ["SELECT count(*) AS c, v FROM t GROUP BY v ORDER BY (SELECT c), v", /^unsupported SQL: subquery in aggregate output$/],
-  ["SELECT v AS k, max(w) FROM t GROUP BY v ORDER BY (SELECT k)", /^unsupported SQL: subquery in aggregate output$/],
   ["SELECT g AS k, count(*) FROM t GROUP BY 'k'", /^unsupported SQL: bare column in aggregate output$/],
   ["SELECT g, count(*) FROM t GROUP BY lower(g)", /^unsupported SQL: bare column in aggregate output$/],
   ["SELECT g, count(*) FROM t GROUP BY 1 + 0", /^unsupported SQL: bare column in aggregate output$/],
-  ["INSERT INTO u SELECT (SELECT sum(t.w)) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
-  ["INSERT INTO u SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)", /^unsupported SQL: result alias in subquery: k$/],
   ["INSERT INTO u SELECT (SELECT t.w) FROM t GROUP BY v", /^unsupported SQL: subquery in aggregate output$/],
+  ["INSERT INTO u SELECT v, (SELECT sum(t.w)) FROM t", /^unsupported SQL: bare column in aggregate output$/],
 ];
 
 function open() {
@@ -344,6 +543,14 @@ test("GROUP BY keys under COLLATE and qualified names match SQLite on six paths"
 
 test("subqueries of aggregate output match SQLite on six paths", async () => {
   await compareSixQueries(subqueries, schema, seed);
+});
+
+test("aggregates SQLite gives an enclosing SELECT match SQLite on six paths", async () => {
+  await compareSixQueries(outerAggregates, schema, seed);
+});
+
+test("AS names read by subqueries match SQLite on six paths", async () => {
+  await compareSixQueries(subqueryNames, schema, seed);
 });
 
 test("GROUP BY and AS name errors fail as in SQLite", () => {
@@ -382,7 +589,7 @@ test("GROUP BY resolution: SQLite 3.53.4 and 3.54.1 agree on every query", async
       native.raw.exec(q);
       official.raw.exec(q);
     }
-    for (const sql of [...numbers, ...aliases, ...keys, ...subqueries]) assert.deepEqual(official.values(sql), nativeValues(native, sql), sql);
+    for (const sql of [...numbers, ...aliases, ...keys, ...subqueries, ...outerAggregates, ...subqueryNames]) assert.deepEqual(official.values(sql), nativeValues(native, sql), sql);
     for (const [sql, message] of failures) assert.throws(() => official.values(sql), (e: Error) => message.test(e.message.replace(/^SQLITE_ERROR: sqlite3 result code \d+: /, "")), sql);
     for (const [sql] of rejected.filter(([sql]) => !/^\s*INSERT\b/i.test(sql))) assert.deepEqual(official.values(sql), nativeValues(native, sql), sql);
   } finally {

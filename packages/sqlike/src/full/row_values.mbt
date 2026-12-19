@@ -203,6 +203,7 @@ fn prepare_row_metadata(
           metadata: fields.map(e => row_field_metadata(e, ctx)),
         })
       }
+    Call("$outer", [Literal(Integer(levels)), _, _]) if levels != 0L => ()
     Call(_, args) =>
       for arg in args {
         prepare_row_metadata(arg, ctx, output)

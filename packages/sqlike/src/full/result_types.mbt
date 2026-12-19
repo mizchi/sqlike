@@ -724,6 +724,15 @@ fn Typing::expression(
         _ => any_type()
       }
     }
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), x]) =>
+      if levels == 0L {
+        self.expression(x, outer_scope(ctx, 0), scope)
+      } else {
+        self.expression(x, outer_reading(ctx, levels, tag), {
+          plain: None,
+          grouped: false,
+        })
+      }
     Call(name, args) => self.call(name, args, ctx, scope)
     Collate(x, _) => plain_type(self.expression(x, ctx, scope).mask)
     Cast(x, name) =>
