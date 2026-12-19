@@ -829,7 +829,7 @@ fn walk_lift_candidates(
     walk_lift_candidates(x, deep, name, aggregate)
   }
 
-  fn selection(s : Selection) -> Unit {
+  fn selection(s : Selection, aggregate : (Bool) -> Unit) -> Unit {
     fn sub(x : Expr) -> Unit {
       walk_lift_candidates(x, true, name, aggregate)
     }
@@ -850,11 +850,15 @@ fn walk_lift_candidates(
         sub(source.on)
       }
     }
+    // A CTE body or FROM subquery is prepared before anything in it is
+    // lifted, so an aggregate there is never given to an enclosing SELECT
+    // (one that reads an enclosing row is rejected), and a local one must not
+    // start a lift walk that prepares the body a second time.
     for c in s.ctes {
-      selection(c.1)
+      selection(c.1, _ => ())
     }
     for arm in s.compound.unwrap_or([]) {
-      selection(arm.1)
+      selection(arm.1, aggregate)
     }
   }
 
@@ -862,10 +866,10 @@ fn walk_lift_candidates(
     Column("", n) => name(n, deep)
     TruthLiteral(v) => name(if v { "true" } else { "false" }, deep)
     Call("$outer", _) => ()
-    ScalarSelect(s) | Exists(s) => selection(s)
+    ScalarSelect(s) | Exists(s) => selection(s, aggregate)
     InSelect(x, s) => {
       go(x)
-      selection(s)
+      selection(s, aggregate)
     }
     Unary(_, x) | Cast(x, _) | Collate(x, _) => go(x)
     Binary(_, a, b) => {

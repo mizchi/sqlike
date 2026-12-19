@@ -43,10 +43,14 @@ fn extremum_aggregate(e : Expr) -> Bool {
     RowNumber(orders) => orders.any(o => extremum_aggregate(o.expression))
     // A MIN / MAX SQLite gives this SELECT from a subquery.
     ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
       subquery_lifted_aggregates(e).any(extremum_aggregate)
     InSelect(x, _) =>
       extremum_aggregate(x) ||
-      subquery_lifted_aggregates(e).any(extremum_aggregate)
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        subquery_lifted_aggregates(e).any(extremum_aggregate)
+      )
     _ => false
   }
 }
@@ -412,6 +416,7 @@ fn validate_aggregate_output(
   // SQLite cannot compute an aggregate it gives this SELECT from a subquery
   // once a window function moves the aggregation into a subquery of its own.
   if FEATURE_WINDOWS &&
+    CAP_EXPRESSION_SUBQUERY &&
     (
       select.projections.any(p => first_window_name(p.expression) is Some(_)) ||
       select.orders.any(o => first_window_name(o.expression) is Some(_))
@@ -525,8 +530,10 @@ fn validate_grouped_selection(
     validate_group_output(p.expression, scope)
   }
   validate_group_output(select.having, scope)
-  for copy in having_lifted_copies(select) {
-    validate_group_output(copy, scope)
+  if CAP_EXPRESSION_SUBQUERY {
+    for copy in having_lifted_copies(select) {
+      validate_group_output(copy, scope)
+    }
   }
   guard !select.orders.is_empty() else { return }
   // ORDER BY sees the result columns it names by AS name after the row's own

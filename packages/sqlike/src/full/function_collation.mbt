@@ -25,7 +25,7 @@ fn function_collation(
           })
         }
       Cast(e, _) | Unary("+", e) => function_collation([e], ctx, explicit_only)
-      Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+      Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
         function_collation([e], outer_reading(ctx, levels, tag), explicit_only)
       Unary(_, e) => function_collation([e], ctx, true)
       Binary(_, a, b) => function_collation([a, b], ctx, true)

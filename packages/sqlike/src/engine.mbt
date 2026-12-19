@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 2fdf5c51666845af59cb5ea8d5d6f635073c698a5d0e7beff76f9f04c58afb4e
+// Source SHA256: 7b7d5c9c5725f36509388b7f132ee8c2f69e980616c01402ef6b72e4234cda65
 
 // Source: aggregate_filter.mbt
 
@@ -458,6 +458,9 @@ priv struct AggregateRepresentativePlan {
 fn representative_column(e : Expr) -> Bool {
   match e {
     Column(_, _) | Star(_) | TruthLiteral(_) => true
+    // An expression of an enclosing SELECT holds one value for every group.
+    Call("$outer", [Literal(Integer(levels)), _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      levels == 0L && representative_column(e)
     Call(name, args) =>
       !aggregate_name(name, args.length()) && args.any(representative_column)
     Unary(_, e) | Cast(e, _) | Collate(e, _) => representative_column(e)
@@ -504,6 +507,11 @@ fn representative_extrema(e : Expr, output : Map[String, Expr]) -> Unit {
       }
       output[@json.to_json(e).stringify()] = e
     }
+    // A MIN / MAX of an enclosing SELECT is that SELECT's candidate.
+    Call("$outer", [Literal(Integer(levels)), _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      if levels == 0L {
+        representative_extrema(e, output)
+      }
     Call(_, args) =>
       for arg in args {
         representative_extrema(arg, output)
@@ -576,9 +584,10 @@ fn representative_argument(e : Expr) -> Bool {
 fn aggregate_representative_plan(
   select : Selection,
 ) -> AggregateRepresentativePlan? {
+  let lifted = CAP_EXPRESSION_SUBQUERY
   let expressions = select.projections.map(p => p.expression) +
     [select.having] +
-    having_lifted_copies(select) +
+    (if lifted { having_lifted_copies(select) } else { [] }) +
     select.orders.map(o => {
       representative_order(select, ordering_expression(o.expression))
     })
@@ -587,7 +596,9 @@ fn aggregate_representative_plan(
   }
   let candidates : Map[String, Expr] = Map([])
   // A MIN / MAX SQLite gives this SELECT from a subquery counts as its own.
-  for e in expressions + selection_lifted_aggregates(select) {
+  for
+    e in expressions +
+    (if lifted { selection_lifted_aggregates(select) } else { [] }) {
     representative_extrema(e, candidates)
   }
   guard candidates.length() == 1 && !candidates.contains("unsupported") else {
@@ -672,6 +683,10 @@ fn aggregate_representative_row(
 fn representative_columns(e : Expr, output : Array[Expr]) -> Unit {
   match e {
     Column(_, _) | Star(_) | TruthLiteral(_) => output.push(e)
+    Call("$outer", [Literal(Integer(levels)), _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      if levels == 0L {
+        representative_columns(e, output)
+      }
     Call(name, args) =>
       if !aggregate_name(name, args.length()) {
         for arg in args {
@@ -6926,7 +6941,7 @@ fn expression_affinity(
       .unwrap_or("")
     Cast(_, name) => name
     Collate(e, _) => expression_affinity(e, context)
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_affinity(e, outer_reading(context, levels, tag))
     ScalarSelect(select) =>
       if CAP_EXPRESSION_SUBQUERY {
@@ -6957,7 +6972,7 @@ fn expression_collation(
       find_context(context, "", if value { "true" } else { "false" })
       .map(b => b.collation)
       .unwrap_or("binary")
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_collation(e, outer_reading(context, levels, tag))
     ScalarSelect(_) => "binary"
     _ => "binary"
@@ -7177,6 +7192,10 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       } else {
         fail("catalog capability disabled: expression subquery")
       }
+    // An internal reference that name resolution adds, not a SQL function
+    // call: a catalog that reads an AS name from a subquery may have none.
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         evaluate_call(name, args, ctx)
@@ -7194,12 +7213,6 @@ fn evaluate_call(
 ) -> Value raise SqlError {
   if FEATURE_ROW_VALUES && name == "$row-column" {
     return row_column_value(args, ctx)
-  }
-  if CAP_EXPRESSION_SUBQUERY && name == "$outer" {
-    guard args is [Literal(Integer(levels)), Literal(Integer(tag)), e] else {
-      fail("unsupported SQL: outer reference")
-    }
-    return evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
   }
   if CAP_EXPRESSION_SUBQUERY && name == "$misused-aggregate" {
     guard args is [Literal(Text(message))] else {
@@ -7359,13 +7372,9 @@ fn evaluate_call(
       guard CAP_FUNCTION_NULLIF else {
         fail("catalog capability disabled: nullif")
       }
-      let mut collation = "binary"
-      for arg in args {
-        if arg is Column(_, _) || arg is Collate(_, _) {
-          collation = expression_collation(arg, ctx)
-          break
-        }
-      }
+      // The first operand with a collating sequence decides, as for scalar
+      // min/max: CAST, unary + and lifted outer names keep their column's.
+      let collation = function_collation(args, ctx, false).unwrap_or("binary")
       if values[0] is Null ||
         (
           !(values[1] is Null) &&
@@ -7646,8 +7655,13 @@ fn aggregate(expression : Expr) -> Bool {
     Binary(_, a, b) => aggregate(a) || aggregate(b)
     // An aggregate SQLite gives this SELECT from a subquery's arguments.
     InSelect(e, _) =>
-      aggregate(e) || !subquery_lifted_aggregates(expression).is_empty()
+      aggregate(e) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        !subquery_lifted_aggregates(expression).is_empty()
+      )
     ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
       !subquery_lifted_aggregates(expression).is_empty()
     Between(e, a, b) => aggregate(e) || aggregate(a) || aggregate(b)
     Case(base, arms, otherwise) =>
@@ -11678,7 +11692,7 @@ fn function_collation(
           })
         }
       Cast(e, _) | Unary("+", e) => function_collation([e], ctx, explicit_only)
-      Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+      Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
         function_collation([e], outer_reading(ctx, levels, tag), explicit_only)
       Unary(_, e) => function_collation([e], ctx, true)
       Binary(_, a, b) => function_collation([a, b], ctx, true)
@@ -17544,7 +17558,7 @@ fn json_edit_call(
 ///|
 fn json_subtype(expr : Expr, ctx : Evaluation) -> Bool raise SqlError {
   match expr {
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       json_subtype(e, outer_reading(ctx, levels, tag))
     Column(q, n) => {
       if !FEATURE_JSON_TABLE {
@@ -17683,7 +17697,7 @@ fn json_table_origin(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Unary(_, e) | Cast(e, _) | Collate(e, _) => json_table_origin(e, ctx)
     // RAISE's action is an internal identifier, not a column expression.
     Call("raise", args) => args.length() > 1 && json_table_origin(args[1], ctx)
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       json_table_origin(e, outer_reading(ctx, levels, tag))
     Call(_, args) => args.any(e => json_table_origin(e, ctx))
     Binary(_, a, b) => json_table_origin(a, ctx) || json_table_origin(b, ctx)
@@ -17715,7 +17729,7 @@ fn json_table_ambiguous(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Window(_, args, _, _, _) => args.any(e => json_table_origin(e, ctx))
     Unary(_, e) | Cast(e, _) | Collate(e, _) => json_table_ambiguous(e, ctx)
     Call("min", _) | Call("max", _) => json_table_origin(e, ctx)
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), x]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), x]) if CAP_EXPRESSION_SUBQUERY =>
       json_table_ambiguous(x, outer_reading(ctx, levels, tag))
     Call("coalesce", args)
     | Call("ifnull", args)
@@ -20535,7 +20549,7 @@ fn walk_lift_candidates(
     walk_lift_candidates(x, deep, name, aggregate)
   }
 
-  fn selection(s : Selection) -> Unit {
+  fn selection(s : Selection, aggregate : (Bool) -> Unit) -> Unit {
     fn sub(x : Expr) -> Unit {
       walk_lift_candidates(x, true, name, aggregate)
     }
@@ -20556,11 +20570,15 @@ fn walk_lift_candidates(
         sub(source.on)
       }
     }
+    // A CTE body or FROM subquery is prepared before anything in it is
+    // lifted, so an aggregate there is never given to an enclosing SELECT
+    // (one that reads an enclosing row is rejected), and a local one must not
+    // start a lift walk that prepares the body a second time.
     for c in s.ctes {
-      selection(c.1)
+      selection(c.1, _ => ())
     }
     for arm in s.compound.unwrap_or([]) {
-      selection(arm.1)
+      selection(arm.1, aggregate)
     }
   }
 
@@ -20568,10 +20586,10 @@ fn walk_lift_candidates(
     Column("", n) => name(n, deep)
     TruthLiteral(v) => name(if v { "true" } else { "false" }, deep)
     Call("$outer", _) => ()
-    ScalarSelect(s) | Exists(s) => selection(s)
+    ScalarSelect(s) | Exists(s) => selection(s, aggregate)
     InSelect(x, s) => {
       go(x)
-      selection(s)
+      selection(s, aggregate)
     }
     Unary(_, x) | Cast(x, _) | Collate(x, _) => go(x)
     Binary(_, a, b) => {
@@ -20795,10 +20813,14 @@ fn extremum_aggregate(e : Expr) -> Bool {
     RowNumber(orders) => orders.any(o => extremum_aggregate(o.expression))
     // A MIN / MAX SQLite gives this SELECT from a subquery.
     ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
       subquery_lifted_aggregates(e).any(extremum_aggregate)
     InSelect(x, _) =>
       extremum_aggregate(x) ||
-      subquery_lifted_aggregates(e).any(extremum_aggregate)
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        subquery_lifted_aggregates(e).any(extremum_aggregate)
+      )
     _ => false
   }
 }
@@ -21164,6 +21186,7 @@ fn validate_aggregate_output(
   // SQLite cannot compute an aggregate it gives this SELECT from a subquery
   // once a window function moves the aggregation into a subquery of its own.
   if FEATURE_WINDOWS &&
+    CAP_EXPRESSION_SUBQUERY &&
     (
       select.projections.any(p => first_window_name(p.expression) is Some(_)) ||
       select.orders.any(o => first_window_name(o.expression) is Some(_))
@@ -21277,8 +21300,10 @@ fn validate_grouped_selection(
     validate_group_output(p.expression, scope)
   }
   validate_group_output(select.having, scope)
-  for copy in having_lifted_copies(select) {
-    validate_group_output(copy, scope)
+  if CAP_EXPRESSION_SUBQUERY {
+    for copy in having_lifted_copies(select) {
+      validate_group_output(copy, scope)
+    }
   }
   guard !select.orders.is_empty() else { return }
   // ORDER BY sees the result columns it names by AS name after the row's own
@@ -25562,6 +25587,7 @@ fn select_relation_in(
   // An aggregate SQLite gives this SELECT from a subquery makes its rows wait
   // for the whole input.
   if CAP_STATEMENT_INSERT &&
+    CAP_EXPRESSION_SUBQUERY &&
     each is Some(stream) &&
     !selection_lifted_aggregates(select).is_empty() {
     let relation = select_relation_in(
@@ -26541,7 +26567,7 @@ fn resolve_result_names(
   context : Evaluation,
   keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Selection raise SqlError {
-  let select = if may_lift_outer_names(select) {
+  let select = if CAP_EXPRESSION_SUBQUERY && may_lift_outer_names(select) {
     lift_outer_names(
       select,
       selection_source_context(select, context, conditions=false, keep~),
@@ -27558,8 +27584,13 @@ fn order_aggregate(e : Expr) -> Bool {
       args.any(order_aggregate)
     Binary(_, a, b) => order_aggregate(a) || order_aggregate(b)
     InSelect(x, _) =>
-      order_aggregate(x) || subquery_lifted_aggregates(e).any(order_aggregate)
+      order_aggregate(x) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        subquery_lifted_aggregates(e).any(order_aggregate)
+      )
     ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
       subquery_lifted_aggregates(e).any(order_aggregate)
     Between(e, a, b) =>
       order_aggregate(e) || order_aggregate(a) || order_aggregate(b)
@@ -29935,6 +29966,9 @@ fn row_column_operand(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     TruthLiteral(value) =>
       find_context(ctx, "", if value { "true" } else { "false" }) is Some(_)
     Unary("+", e) | Cast(e, _) => row_column_operand(e, ctx)
+    // A copy of an enclosing result column is a column where that one is.
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      row_column_operand(e, outer_reading(ctx, levels, tag))
     _ => false
   }
 }
@@ -30391,7 +30425,8 @@ fn runtime_json_may_have_subtype(expr : Expr) -> Bool {
     Call("$filter", [input, _])
     | Call("$aggregate-order", [input, ..])
     | Call("$distinct", [input]) => runtime_json_may_have_subtype(input)
-    Call("$outer", [_, _, e]) => runtime_json_may_have_subtype(e)
+    Call("$outer", [_, _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      runtime_json_may_have_subtype(e)
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("iif", args)
@@ -30433,6 +30468,9 @@ fn runtime_json_unsupported_subtype(expr : Expr) -> Bool {
       runtime_json_unsupported_subtype(e)
     Call("min", args) | Call("max", args) =>
       args.any(runtime_json_may_have_subtype)
+    // A copy of an AS name holds what the result column does.
+    Call("$outer", [_, _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      runtime_json_unsupported_subtype(e)
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("iif", args)

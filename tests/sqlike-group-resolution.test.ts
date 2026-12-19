@@ -312,6 +312,12 @@ const outerAggregates = [
   "SELECT g, (SELECT max(t.v)) FROM t GROUP BY g ORDER BY 2, 1",
   "SELECT v FROM t GROUP BY v HAVING (SELECT max(t.w)) > 20",
   "SELECT v FROM t GROUP BY v ORDER BY (SELECT max(t.w))",
+  // A subquery's own MIN / MAX picks its row; an enclosing one read by AS
+  // name is a value of that SELECT.
+  "SELECT max(t.v) AS s FROM t HAVING (SELECT m.x || s || max(m.id) FROM m WHERE m.id < 3) = '232'",
+  "SELECT max(t.v) AS s FROM t HAVING (SELECT m.x || s || min(m.id) FROM m WHERE m.id < 3) = 'b31'",
+  // An aggregate of a CTE body stays there, however deep.
+  "SELECT (WITH c AS (SELECT (WITH c AS (SELECT (WITH c AS (SELECT sum(t.w) AS a FROM t) SELECT a FROM c) AS a) SELECT a FROM c) AS a) SELECT a FROM c) AS a",
   "INSERT INTO u SELECT (SELECT sum(t.w)) FROM t",
   "SELECT rowid, x FROM u",
   "INSERT INTO log VALUES (3)",
@@ -392,6 +398,16 @@ const subqueryNames = [
   "SELECT v AS k FROM t WHERE EXISTS (SELECT 1 FROM m WHERE m.x = k)",
   "SELECT v AS k FROM t WHERE (SELECT 1 WHERE (k, 1) = (2, 1))",
   "SELECT json_array(v) AS k FROM t WHERE (SELECT json_array(k)) LIKE '%[[%'",
+  // NULLIF compares under its first operand's collation, read through a copy,
+  // CAST or unary +.
+  "SELECT g AS k FROM t WHERE (SELECT nullif(k, 'A')) IS NULL",
+  "SELECT g AS k FROM t WHERE (SELECT nullif('A', k)) IS NULL",
+  "SELECT g AS k, count(*) FROM t GROUP BY g HAVING (SELECT nullif(k, 'A')) IS NULL",
+  "SELECT nullif(CAST(g AS TEXT), 'A'), nullif(+g, 'A'), nullif(g || '', 'A') FROM t",
+  // A row value field that copies a column compares under its collation.
+  "SELECT g AS k FROM t WHERE (SELECT (k, 1) = ('A', 1))",
+  "SELECT g AS k FROM t WHERE (SELECT (k, 1) IN (SELECT 'A', 1))",
+  "SELECT g AS k FROM t WHERE (SELECT (k, 1) = ('A' COLLATE BINARY, 1))",
   // A copy is computed only where it is read.
   "SELECT abs(-9223372036854775807 - v) AS k FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.x = k)",
   "SELECT * FROM kv ORDER BY id",
@@ -496,6 +512,11 @@ const rejected: [string, RegExp][] = [
   ["SELECT (SELECT sum(t.w + (WITH c AS (SELECT 1) SELECT 0 FROM c))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
   ["SELECT (SELECT sum(t.w + (SELECT 0 UNION ALL SELECT 1))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
   ["SELECT (SELECT sum(t.w + (SELECT count(*) FROM json_each('[1]')))) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
+  // An aggregate of a CTE body or FROM subquery that reads an enclosing row.
+  ["SELECT (WITH c AS (SELECT sum(t.w) AS s) SELECT s FROM c) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
+  ["SELECT (SELECT s FROM (SELECT sum(t.w) AS s)) FROM t", /^unsupported SQL: outer aggregate in subquery$/],
+  // An aggregate in a subquery's GROUP BY that SQLite gives an enclosing SELECT.
+  ["SELECT (SELECT count(*) FROM m GROUP BY max(t.w)) FROM t", /^aggregate functions are not allowed in the GROUP BY clause$/],
   // Bare columns and subqueries that read them, as before.
   ["SELECT v, (SELECT sum(t.w)) FROM t", /^unsupported SQL: bare column in aggregate output$/],
   ["SELECT v, max(w) FROM t GROUP BY v ORDER BY (SELECT max(t.id))", /^unsupported SQL: bare column in aggregate output$/],

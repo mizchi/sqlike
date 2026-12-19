@@ -56,7 +56,7 @@ fn json_table_origin(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Unary(_, e) | Cast(e, _) | Collate(e, _) => json_table_origin(e, ctx)
     // RAISE's action is an internal identifier, not a column expression.
     Call("raise", args) => args.length() > 1 && json_table_origin(args[1], ctx)
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       json_table_origin(e, outer_reading(ctx, levels, tag))
     Call(_, args) => args.any(e => json_table_origin(e, ctx))
     Binary(_, a, b) => json_table_origin(a, ctx) || json_table_origin(b, ctx)
@@ -88,7 +88,7 @@ fn json_table_ambiguous(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Window(_, args, _, _, _) => args.any(e => json_table_origin(e, ctx))
     Unary(_, e) | Cast(e, _) | Collate(e, _) => json_table_ambiguous(e, ctx)
     Call("min", _) | Call("max", _) => json_table_origin(e, ctx)
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), x]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), x]) if CAP_EXPRESSION_SUBQUERY =>
       json_table_ambiguous(x, outer_reading(ctx, levels, tag))
     Call("coalesce", args)
     | Call("ifnull", args)

@@ -262,6 +262,7 @@ fn select_relation_in(
   // An aggregate SQLite gives this SELECT from a subquery makes its rows wait
   // for the whole input.
   if CAP_STATEMENT_INSERT &&
+    CAP_EXPRESSION_SUBQUERY &&
     each is Some(stream) &&
     !selection_lifted_aggregates(select).is_empty() {
     let relation = select_relation_in(
@@ -1241,7 +1242,7 @@ fn resolve_result_names(
   context : Evaluation,
   keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Selection raise SqlError {
-  let select = if may_lift_outer_names(select) {
+  let select = if CAP_EXPRESSION_SUBQUERY && may_lift_outer_names(select) {
     lift_outer_names(
       select,
       selection_source_context(select, context, conditions=false, keep~),
@@ -2258,8 +2259,13 @@ fn order_aggregate(e : Expr) -> Bool {
       args.any(order_aggregate)
     Binary(_, a, b) => order_aggregate(a) || order_aggregate(b)
     InSelect(x, _) =>
-      order_aggregate(x) || subquery_lifted_aggregates(e).any(order_aggregate)
+      order_aggregate(x) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        subquery_lifted_aggregates(e).any(order_aggregate)
+      )
     ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
       subquery_lifted_aggregates(e).any(order_aggregate)
     Between(e, a, b) =>
       order_aggregate(e) || order_aggregate(a) || order_aggregate(b)

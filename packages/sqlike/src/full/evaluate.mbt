@@ -180,7 +180,7 @@ fn expression_affinity(
       .unwrap_or("")
     Cast(_, name) => name
     Collate(e, _) => expression_affinity(e, context)
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_affinity(e, outer_reading(context, levels, tag))
     ScalarSelect(select) =>
       if CAP_EXPRESSION_SUBQUERY {
@@ -211,7 +211,7 @@ fn expression_collation(
       find_context(context, "", if value { "true" } else { "false" })
       .map(b => b.collation)
       .unwrap_or("binary")
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_collation(e, outer_reading(context, levels, tag))
     ScalarSelect(_) => "binary"
     _ => "binary"
@@ -431,6 +431,10 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       } else {
         fail("catalog capability disabled: expression subquery")
       }
+    // An internal reference that name resolution adds, not a SQL function
+    // call: a catalog that reads an AS name from a subquery may have none.
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         evaluate_call(name, args, ctx)
@@ -448,12 +452,6 @@ fn evaluate_call(
 ) -> Value raise SqlError {
   if FEATURE_ROW_VALUES && name == "$row-column" {
     return row_column_value(args, ctx)
-  }
-  if CAP_EXPRESSION_SUBQUERY && name == "$outer" {
-    guard args is [Literal(Integer(levels)), Literal(Integer(tag)), e] else {
-      fail("unsupported SQL: outer reference")
-    }
-    return evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
   }
   if CAP_EXPRESSION_SUBQUERY && name == "$misused-aggregate" {
     guard args is [Literal(Text(message))] else {
@@ -613,13 +611,9 @@ fn evaluate_call(
       guard CAP_FUNCTION_NULLIF else {
         fail("catalog capability disabled: nullif")
       }
-      let mut collation = "binary"
-      for arg in args {
-        if arg is Column(_, _) || arg is Collate(_, _) {
-          collation = expression_collation(arg, ctx)
-          break
-        }
-      }
+      // The first operand with a collating sequence decides, as for scalar
+      // min/max: CAST, unary + and lifted outer names keep their column's.
+      let collation = function_collation(args, ctx, false).unwrap_or("binary")
       if values[0] is Null ||
         (
           !(values[1] is Null) &&
@@ -900,8 +894,13 @@ fn aggregate(expression : Expr) -> Bool {
     Binary(_, a, b) => aggregate(a) || aggregate(b)
     // An aggregate SQLite gives this SELECT from a subquery's arguments.
     InSelect(e, _) =>
-      aggregate(e) || !subquery_lifted_aggregates(expression).is_empty()
+      aggregate(e) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        !subquery_lifted_aggregates(expression).is_empty()
+      )
     ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
       !subquery_lifted_aggregates(expression).is_empty()
     Between(e, a, b) => aggregate(e) || aggregate(a) || aggregate(b)
     Case(base, arms, otherwise) =>

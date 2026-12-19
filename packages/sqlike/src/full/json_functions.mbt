@@ -716,7 +716,7 @@ fn json_edit_call(
 ///|
 fn json_subtype(expr : Expr, ctx : Evaluation) -> Bool raise SqlError {
   match expr {
-    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) =>
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       json_subtype(e, outer_reading(ctx, levels, tag))
     Column(q, n) => {
       if !FEATURE_JSON_TABLE {

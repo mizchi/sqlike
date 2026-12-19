@@ -9,6 +9,9 @@ priv struct AggregateRepresentativePlan {
 fn representative_column(e : Expr) -> Bool {
   match e {
     Column(_, _) | Star(_) | TruthLiteral(_) => true
+    // An expression of an enclosing SELECT holds one value for every group.
+    Call("$outer", [Literal(Integer(levels)), _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      levels == 0L && representative_column(e)
     Call(name, args) =>
       !aggregate_name(name, args.length()) && args.any(representative_column)
     Unary(_, e) | Cast(e, _) | Collate(e, _) => representative_column(e)
@@ -55,6 +58,11 @@ fn representative_extrema(e : Expr, output : Map[String, Expr]) -> Unit {
       }
       output[@json.to_json(e).stringify()] = e
     }
+    // A MIN / MAX of an enclosing SELECT is that SELECT's candidate.
+    Call("$outer", [Literal(Integer(levels)), _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      if levels == 0L {
+        representative_extrema(e, output)
+      }
     Call(_, args) =>
       for arg in args {
         representative_extrema(arg, output)
@@ -127,9 +135,10 @@ fn representative_argument(e : Expr) -> Bool {
 fn aggregate_representative_plan(
   select : Selection,
 ) -> AggregateRepresentativePlan? {
+  let lifted = CAP_EXPRESSION_SUBQUERY
   let expressions = select.projections.map(p => p.expression) +
     [select.having] +
-    having_lifted_copies(select) +
+    (if lifted { having_lifted_copies(select) } else { [] }) +
     select.orders.map(o => {
       representative_order(select, ordering_expression(o.expression))
     })
@@ -138,7 +147,9 @@ fn aggregate_representative_plan(
   }
   let candidates : Map[String, Expr] = Map([])
   // A MIN / MAX SQLite gives this SELECT from a subquery counts as its own.
-  for e in expressions + selection_lifted_aggregates(select) {
+  for
+    e in expressions +
+    (if lifted { selection_lifted_aggregates(select) } else { [] }) {
     representative_extrema(e, candidates)
   }
   guard candidates.length() == 1 && !candidates.contains("unsupported") else {
@@ -223,6 +234,10 @@ fn aggregate_representative_row(
 fn representative_columns(e : Expr, output : Array[Expr]) -> Unit {
   match e {
     Column(_, _) | Star(_) | TruthLiteral(_) => output.push(e)
+    Call("$outer", [Literal(Integer(levels)), _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      if levels == 0L {
+        representative_columns(e, output)
+      }
     Call(name, args) =>
       if !aggregate_name(name, args.length()) {
         for arg in args {

@@ -57,7 +57,7 @@ SQLikeは各SELECTの名前を解決するとき（`lift_outer_names`）、subqu
 
 本家は名前を内側の名前のscopeから順に探し、各SELECTでFROMの列を、続いてそのSELECTのAS名を見る（`lookupName`。AS名は結果列を解決した後のHAVING・WHERE・ON・ORDER BY・GROUP BYで読める）。WHERE・ON・GROUP BY・HAVINGのsubqueryの名前は、間のどのFROMにもなければ囲むSELECTのAS名になる（`WHERE EXISTS (SELECT 1 FROM m WHERE m.id = k)`）。以前のSQLikeはこの名前を`unsupported SQL: result alias in subquery: k`で拒否していた（その前はさらに外のFROMの同名の列を読んでいた）。
 
-SQLikeはこの名前を、結果列の式を置いた場所で読む参照（`$outer`の番号-1、HAVINGでは-2）に置き換える。参照は読まれた時に、Sの行のscopeで結果列のコピーを計算する。コピーのエラーは読んだ時にだけ出る（`abs(-9223372036854775807 - v) AS k`は、kを読む行で`integer overflow`）。collation・affinity・JSON subtypeは結果列のものを使う（`g AS k … WHERE m.x = k`はgのNOCASE）。subqueryの中でAS名の結果列を読む形も同じ参照になるので、AS名のコピーが持ち込むsubquery（`SELECT (SELECT (SELECT v) AS v WHERE v = 2) FROM t`）もその結果列の場所で解決する。
+SQLikeはこの名前を、結果列の式を置いた場所で読む参照（`$outer`の番号-1、HAVINGでは-2）に置き換える。参照は読まれた時に、Sの行のscopeで結果列のコピーを計算する。コピーのエラーは読んだ時にだけ出る（`abs(-9223372036854775807 - v) AS k`は、kを読む行で`integer overflow`）。collation・affinity・JSON subtypeは結果列のものを使う（`g AS k … WHERE k = m.x`はgのNOCASE）。subqueryの中でAS名の結果列を読む形も同じ参照になるので、AS名のコピーが持ち込むsubquery（`SELECT (SELECT (SELECT v) AS v WHERE v = 2) FROM t`）もその結果列の場所で解決する。
 
 - **集約・window**: HAVINGのコピーはSのgroupの集約を計算する（`HAVING (SELECT c) > 1`、`c`は`count(*)`）。WHERE・ON・GROUP BYのsubqueryがAS名で集約を読めば`misuse of aggregate: count()`、windowを読めば`misuse of aliased window function r`（本家と同じ）。
 - **LIMIT・OFFSET**: 以前どおり囲むSELECTのAS名を読まない（`no such column: k`）。
@@ -65,14 +65,18 @@ SQLikeはこの名前を、結果列の式を置いた場所で読む参照（`$
 ## 残る差
 
 - **EXISTSの結果列**: 本家はEXISTSの結果列を計算しないので、そこに移る集約やAS名で読む集約が置けない場所でもエラーにならない（`WHERE EXISTS (SELECT sum(t.w))`、`WHERE EXISTS (SELECT c)`）。SQLikeは`unsupported SQL: outer aggregate in subquery`・`result alias in subquery: c`で拒否する。
-- **FROMのsubquery・CTEが読むAS名**: 間にFROMのsubqueryやCTEを挟んで囲むSELECTのAS名を読む形（`EXISTS (SELECT 1 FROM (SELECT k AS z))`）は`result alias in subquery: k`で拒否する。
+- **FROMのsubquery・CTEが読むAS名**: 間にFROMのsubqueryやCTEを挟んで囲むSELECTのAS名を読む形（`EXISTS (SELECT 1 FROM (SELECT k AS z))`）は`result alias in subquery: k`で拒否する。`TRUE`・`FALSE`の名前だけは、本家と同じくそこからも囲むSELECTのAS名を読む（`SELECT 0 AS "true" WHERE (WITH c AS (SELECT true AS z) SELECT z FROM c) = 0`）。
+- **CTEの本体・FROMのsubqueryの集約**: subqueryのCTEの本体やFROMのsubqueryにある、外側の列を読む集約（`SELECT (WITH c AS (SELECT sum(t.w) AS s) SELECT s FROM c) FROM t`、`SELECT (SELECT s FROM (SELECT sum(t.w) AS s)) FROM t`）を、本家はtの集約にする。SQLikeは移す前に本体を準備するので`outer aggregate in subquery`で拒否する。本体の中で閉じる集約は移す対象を探さないので、CTEを何段重ねても準備は段数に比例する。
+- **subqueryのGROUP BYの集約**: subqueryのGROUP BYにあって外側のSELECTに移る集約（`SELECT (SELECT count(*) FROM m GROUP BY max(t.w)) FROM t`）を本家は受理する。SQLikeは`aggregate functions are not allowed in the GROUP BY clause`で拒否する。
 - **AS名を読む集約の引数**: 移る集約の引数がAS名を読む形（`HAVING (SELECT sum(k) FROM m)`）は`outer aggregate in subquery`で拒否する。
 - **引数の中のCTE・compound・json_each**: 外側の列を読む集約の引数に、CTE・compound・`json_each` / `json_tree`を持つsubqueryがあれば（`sum(t.w + (SELECT 0 UNION ALL SELECT 1))`）、読む列を数えずに`outer aggregate in subquery`で拒否する。
 - **RIGHT / FULL JOIN USINGの片方の名前**: 片方の名前だけをGROUP BYに書いて、subqueryからもう一方の名前を読む形（`SELECT (SELECT k), count(*) FROM l FULL JOIN q USING(k) GROUP BY l.k`）は、両側を合わせた値と片側の値が同じgroupの中で異なりうるので、下のbare columnと同じく拒否する。
 - **bare column**: GROUP BYの項と等しくない列（`SELECT g, count(*) FROM t GROUP BY lower(g)`、定数の`GROUP BY 'k'`、`*`）と、GROUP BYの列以外を読むsubqueryは、MIN / MAXの代表行がない限り従来どおり拒否する。本家はgroupの最初の行の値を返す。MIN / MAXがあるSELECTの、このSELECTの列を読むsubqueryも拒否する。移る集約と並ぶbare column（`SELECT v, (SELECT sum(t.w)) FROM t`）、HAVINGのsubqueryがAS名で読む式のbare column（`count(*) + v AS c … HAVING (SELECT c) > 1`）も同じ。
+- **読まれない集約のエラー**: 本家は集約をgroupごとに確定するので、結果が読まない分岐の集約（`CASE WHEN 1 THEN 0 ELSE sum(v) END`、移る集約の`(SELECT sum(t.v))`も同じ）が`integer overflow`になれば失敗する。SQLikeは読まれた集約だけを計算するので値を返す。subqueryに移る集約に限らない、以前からの差。
 - **入力順**: groupの最初の行は、索引・covering index・結合順による本家の入力順（[group-order.md](group-order.md#残る差)）に従う。SQLikeは表の順を使う。GROUP BYの列の値が同じgroupの中で異なりうる（NOCASE・RTRIM、`1`と`1.0`）とき、その差が結果列とsubqueryに見える。
 - **AS名の引用**: `AS 'k'`はSQLikeのparserが`SQL syntax: expected identifier`で拒否する。
-- **エラー文言**: WHEREのAS名が集約関数を指す形（上記）と、行値を指す形（本家`row value misused`）の文言が異なる。UPDATE・DELETEのWHEREのsubqueryに移る集約は、本家の`misuse of aggregate`に対して`outer aggregate in subquery`で拒否する。
+- **JSON subtype**: AS名がscalar subqueryの結果列を読む形（`SELECT (SELECT json('[1]')) AS k WHERE (SELECT json_array(k)) = '[[1]]'`）は、直接の形`json_array((SELECT json('[1]')))`と同じく本家3.53.4と3.54.1でsubtypeの扱いが異なるので、`unsupported JSON subtype propagation through scalar subquery or extrema`で拒否する。
+- **エラー文言**: WHEREのAS名が集約関数を指す形（上記）と、行値を指す形（本家`row value misused`）の文言が異なる。AS名で読む結果列のsubqueryが移る集約を持つ形（`SELECT (SELECT sum(t.w)) AS s FROM t WHERE (SELECT s) > 0`、HAVINGも）は、本家の`misuse of aggregate: sum()`に対して`outer aggregate in subquery`で拒否する。UPDATE・DELETEのWHEREのsubqueryに移る集約は、本家の`misuse of aggregate`に対して`outer aggregate in subquery`で拒否する。
 
 ## 検査
 
