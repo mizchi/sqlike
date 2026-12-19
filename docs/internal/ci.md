@@ -15,7 +15,7 @@
 
 共通のcomposite actionは`.github/actions/setup-ci/action.yml`。
 
-- Node 24.22.2、pnpmは`package.json`の10.28.2、just 1.50.0、MoonBit compiler 0.10.20+65efd5b93を使用する。
+- Node 24.24.0、pnpmは`package.json`の10.28.2、just 1.50.0、MoonBit compiler 0.10.20+65efd5b93を使用する。
 - `pnpm install --frozen-lockfile`とpnpm store cacheを使用し、MoonBitは公式installerの後に`moon update`する。
 - integration jobはGo 1.26.2、Litestream 0.5.18、lockfileに対応するPlaywright Chromiumを用意する。LitestreamのLinux x86_64 archiveは固定SHA-256を検証してから展開する。
 - build-graph jobはZ3を追加し、検証条件・結果JSON・ログをartifactへ残す。検証範囲は[ビルド契約](sqlike-build-contract.md)を参照。
