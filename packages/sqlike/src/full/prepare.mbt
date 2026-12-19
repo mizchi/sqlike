@@ -218,6 +218,12 @@ fn prepare_expression(
         prepare_expression(ordering_expression(o.expression), ctx, false, false)
       }
     }
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      prepare_outer(levels, tag, e, ctx, aggregates, windows)
+    Call("$aliased-window", [Literal(Text(label))]) if FEATURE_WINDOWS =>
+      fail("misuse of aliased window function " + label)
+    Call("$misused-aggregate", [Literal(Text(message))]) if CAP_EXPRESSION_SUBQUERY =>
+      fail(message)
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         // IN is a lowered SQL operator, not a variadic function invocation.

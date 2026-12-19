@@ -109,17 +109,20 @@ test("JSON subtype propagation through collations, unary plus and TEXT casts mat
 test("ambiguous JSON subtype propagation is explicitly rejected", () => {
   // SQLite 3.53.4 keeps the subtype through these scalar subqueries and 3.54.1
   // drops it, so either answer would contradict one reference version.
-  for (const expr of [
-    "(SELECT json('{}'))",
-    "coalesce((SELECT json('{}')),'[]')",
-    "max(json('{}'),'')",
-    // Drizzle's nested relation shape.
-    "(SELECT coalesce(json_group_array(json_array(1)),json_array()))",
-    "(SELECT json('{}') UNION ALL SELECT 2)",
-    "(SELECT (SELECT json('{}')))",
-    "(SELECT value FROM json_each('[[1]]'))",
+  for (const sql of [
+    ...[
+      "(SELECT json('{}'))",
+      "coalesce((SELECT json('{}')),'[]')",
+      "max(json('{}'),'')",
+      // Drizzle's nested relation shape.
+      "(SELECT coalesce(json_group_array(json_array(1)),json_array()))",
+      "(SELECT json('{}') UNION ALL SELECT 2)",
+      "(SELECT (SELECT json('{}')))",
+      "(SELECT value FROM json_each('[[1]]'))",
+    ].map((expr) => `SELECT json_array(${expr})`),
+    // An AS name read from a subquery copies its result column.
+    "SELECT (SELECT json('{}')) AS k WHERE (SELECT json_array(k))='[{}]'",
   ]) {
-    const sql = `SELECT json_array(${expr})`;
     const result = JSON.parse(
       sqlRuntime.database_query_values(sqlRuntime.database_open(), sql, "[]"),
     );

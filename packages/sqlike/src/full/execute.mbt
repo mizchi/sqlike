@@ -53,6 +53,7 @@ fn evaluation(
     in_lists: [],
     in_selects: [],
     result_names: [],
+    outer_scopes: [],
     depth: 0,
   }
 }

@@ -41,6 +41,10 @@ priv struct Evaluation {
   // The AS names WHERE, ON, GROUP BY and HAVING subqueries may reach, with
   // the `outer.length()` of the SELECT that has them.
   result_names : Array[(Int32, Array[String])]
+  // The evaluations `outer` holds the rows of, innermost first. Rows an
+  // evaluation starts with (a trigger's NEW / OLD) come after them and have
+  // none. `$outer` evaluates an expression of an enclosing SELECT in its own.
+  outer_scopes : Array[Evaluation]
 }
 
 ///|
@@ -153,6 +157,7 @@ fn Evaluation::nested(ctx : Evaluation) -> Evaluation {
     row: [],
     window_values: Map([]),
     outer: [ctx.row] + ctx.outer,
+    outer_scopes: [ctx] + ctx.outer_scopes,
     group: None,
     position: 0,
     depth: ctx.depth + 1,
@@ -175,6 +180,8 @@ fn expression_affinity(
       .unwrap_or("")
     Cast(_, name) => name
     Collate(e, _) => expression_affinity(e, context)
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      expression_affinity(e, outer_reading(context, levels, tag))
     ScalarSelect(select) =>
       if CAP_EXPRESSION_SUBQUERY {
         selection_template(
@@ -204,6 +211,8 @@ fn expression_collation(
       find_context(context, "", if value { "true" } else { "false" })
       .map(b => b.collation)
       .unwrap_or("binary")
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      expression_collation(e, outer_reading(context, levels, tag))
     ScalarSelect(_) => "binary"
     _ => "binary"
   }
@@ -422,6 +431,10 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
       } else {
         fail("catalog capability disabled: expression subquery")
       }
+    // An internal reference that name resolution adds, not a SQL function
+    // call: a catalog that reads an AS name from a subquery may have none.
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         evaluate_call(name, args, ctx)
@@ -439,6 +452,18 @@ fn evaluate_call(
 ) -> Value raise SqlError {
   if FEATURE_ROW_VALUES && name == "$row-column" {
     return row_column_value(args, ctx)
+  }
+  if CAP_EXPRESSION_SUBQUERY && name == "$misused-aggregate" {
+    guard args is [Literal(Text(message))] else {
+      fail("unsupported SQL: outer reference")
+    }
+    fail(message)
+  }
+  if FEATURE_WINDOWS && name == "$aliased-window" {
+    guard args is [Literal(Text(label))] else {
+      fail("unsupported SQL: outer reference")
+    }
+    fail("misuse of aliased window function " + label)
   }
   if OPT_IN_LIST_LOOKUP && CAP_FUNCTION_IN_LIST && name == "in" {
     if in_list_lookup(args, ctx) is Some(value) {
@@ -586,13 +611,9 @@ fn evaluate_call(
       guard CAP_FUNCTION_NULLIF else {
         fail("catalog capability disabled: nullif")
       }
-      let mut collation = "binary"
-      for arg in args {
-        if arg is Column(_, _) || arg is Collate(_, _) {
-          collation = expression_collation(arg, ctx)
-          break
-        }
-      }
+      // The first operand with a collating sequence decides, as for scalar
+      // min/max: CAST, unary + and lifted outer names keep their column's.
+      let collation = function_collation(args, ctx, false).unwrap_or("binary")
       if values[0] is Null ||
         (
           !(values[1] is Null) &&
@@ -864,10 +885,23 @@ fn aggregate(expression : Expr) -> Bool {
     return false
   }
   match expression {
+    // An expression of an enclosing SELECT is a constant here; a copy placed
+    // in this SELECT is its own.
+    Call("$outer", [Literal(Integer(levels)), _, e]) =>
+      levels == 0L && aggregate(e)
     Call(name, args) =>
       aggregate_name(name, args.length()) || args.any(aggregate)
     Binary(_, a, b) => aggregate(a) || aggregate(b)
-    InSelect(e, _) => aggregate(e)
+    // An aggregate SQLite gives this SELECT from a subquery's arguments.
+    InSelect(e, _) =>
+      aggregate(e) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        !subquery_lifted_aggregates(expression).is_empty()
+      )
+    ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
+      !subquery_lifted_aggregates(expression).is_empty()
     Between(e, a, b) => aggregate(e) || aggregate(a) || aggregate(b)
     Case(base, arms, otherwise) =>
       base.map(aggregate).unwrap_or(false) ||

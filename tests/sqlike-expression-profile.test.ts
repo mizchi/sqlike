@@ -28,6 +28,12 @@ const fixtures = [
     params: [42n], groups: ["subquery"],
   },
   {
+    // Name resolution reads the AS name through an internal reference, which
+    // needs no function call support.
+    name: "subqueryAlias", sql: "SELECT ? AS k WHERE (SELECT k) = 42",
+    params: [42n], groups: ["subquery"],
+  },
+  {
     name: "unused", sql: "SELECT CASE WHEN 0 THEN (SELECT lower(?)) ELSE 'clean' END AS v",
     params: ["HELLO"], groups: ["call", "case", "subquery"],
   },

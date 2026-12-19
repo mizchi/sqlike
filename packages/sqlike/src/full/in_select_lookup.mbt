@@ -155,6 +155,7 @@ fn prepare_in_select(
       prepare_in_select(a, ctx, output)
       prepare_in_select(b, ctx, output)
     }
+    Call("$outer", [Literal(Integer(levels)), _, _]) if levels != 0L => ()
     Call(_, args) =>
       for arg in args {
         prepare_in_select(arg, ctx, output)

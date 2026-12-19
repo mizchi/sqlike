@@ -55,6 +55,8 @@ fn runtime_json_may_have_subtype(expr : Expr) -> Bool {
     Call("$filter", [input, _])
     | Call("$aggregate-order", [input, ..])
     | Call("$distinct", [input]) => runtime_json_may_have_subtype(input)
+    Call("$outer", [_, _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      runtime_json_may_have_subtype(e)
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("iif", args)
@@ -96,6 +98,9 @@ fn runtime_json_unsupported_subtype(expr : Expr) -> Bool {
       runtime_json_unsupported_subtype(e)
     Call("min", args) | Call("max", args) =>
       args.any(runtime_json_may_have_subtype)
+    // A copy of an AS name holds what the result column does.
+    Call("$outer", [_, _, e]) if CAP_EXPRESSION_SUBQUERY =>
+      runtime_json_unsupported_subtype(e)
     Call("coalesce", args)
     | Call("ifnull", args)
     | Call("iif", args)

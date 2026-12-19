@@ -164,6 +164,9 @@ fn row_column_operand(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     TruthLiteral(value) =>
       find_context(ctx, "", if value { "true" } else { "false" }) is Some(_)
     Unary("+", e) | Cast(e, _) => row_column_operand(e, ctx)
+    // A copy of an enclosing result column is a column where that one is.
+    Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
+      row_column_operand(e, outer_reading(ctx, levels, tag))
     _ => false
   }
 }
@@ -203,6 +206,7 @@ fn prepare_row_metadata(
           metadata: fields.map(e => row_field_metadata(e, ctx)),
         })
       }
+    Call("$outer", [Literal(Integer(levels)), _, _]) if levels != 0L => ()
     Call(_, args) =>
       for arg in args {
         prepare_row_metadata(arg, ctx, output)

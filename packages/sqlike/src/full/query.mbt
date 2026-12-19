@@ -257,7 +257,31 @@ fn select_relation_in(
   let mut metadata = prepared
   guard depth <= 16 else { fail("SQL query recursion limit") }
   let parts = Ref(None)
+  let original = select
   let select = resolve_result_names(select, context, keep=parts)
+  // An aggregate SQLite gives this SELECT from a subquery makes its rows wait
+  // for the whole input.
+  if CAP_STATEMENT_INSERT &&
+    CAP_EXPRESSION_SUBQUERY &&
+    each is Some(stream) &&
+    !selection_lifted_aggregates(select).is_empty() {
+    let relation = select_relation_in(
+      original,
+      context,
+      existence,
+      prepared~,
+      source_only~,
+      group_order~,
+      scope~,
+      noop~,
+    )
+    for row in relation.rows {
+      if !stream.offer(row) {
+        break
+      }
+    }
+    return { rows: [], template: relation.template, }
+  }
   let output_template = if FEATURE_UPDATE_FROM && source_only {
     []
   } else {
@@ -1064,6 +1088,8 @@ fn names_alias(e : Expr, aliases : Array[(String, Projection)]) -> Bool {
     Unary(_, x) | Cast(x, _) | Collate(x, _) | InSelect(x, _) => go(x)
     Binary(_, a, b) => go(a) || go(b)
     Between(a, b, c) => go(a) || go(b) || go(c)
+    // Resolved already, in the scope it is evaluated in.
+    Call("$outer", _) => false
     Call(_, args) => args.iter().any(go)
     Case(base, arms, other) =>
       base.map(go).unwrap_or(false) ||
@@ -1114,7 +1140,15 @@ fn substitute_aliases(
         if FEATURE_WINDOWS && first_window_name(target.expression) is Some(_) {
           fail("misuse of aliased window function " + target.label)
         }
-        target.expression
+        // A subquery of the copy resolves where the result column stands,
+        // where this SELECT's AS names are not visible.
+        if CAP_EXPRESSION_SUBQUERY &&
+          has_subquery(target.expression) &&
+          !(FEATURE_ROW_VALUES && row_value_expression(target.expression)) {
+          outer_call(0, -1, target.expression)
+        } else {
+          target.expression
+        }
       }
       None => e
     }
@@ -1208,6 +1242,14 @@ fn resolve_result_names(
   context : Evaluation,
   keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Selection raise SqlError {
+  let select = if CAP_EXPRESSION_SUBQUERY && may_lift_outer_names(select) {
+    lift_outer_names(
+      select,
+      selection_source_context(select, context, conditions=false, keep~),
+    )
+  } else {
+    select
+  }
   let numbered = select.groups
     .iter()
     .any(g => order_integer(skip_collations(g)) is Some(_))
@@ -1230,7 +1272,13 @@ fn resolve_result_names(
       select.groups.iter().any(g => names_alias(g, aliases))
     )
   guard numbered || named else { return select }
-  let row = selection_source_context(select, context, conditions=false, keep~).row
+  let row = selection_source_context(
+      select,
+      context,
+      conditions=false,
+      parts=keep.val,
+      keep~,
+    ).row
   fn copy(e : Expr) -> Expr raise SqlError {
     substitute_aliases(e, aliases, row)
   }
@@ -1779,7 +1827,13 @@ fn limit_scope(
   base : Evaluation,
 ) -> Evaluation raise SqlError {
   // LIMIT and OFFSET see no enclosing query, nor its AS names.
-  let scope = { ..base, row: [], outer: [], result_names: [], }
+  let scope = {
+    ..base,
+    row: [],
+    outer: [],
+    outer_scopes: [],
+    result_names: [],
+  }
   guard CAP_QUERY_CTE &&
     !select.ctes.is_empty() &&
     (has_subquery(select.limit) || has_subquery(select.offset)) else {
@@ -2195,6 +2249,8 @@ fn selection_windows(select : Selection) -> Bool {
 /// DISTINCT or FILTER.
 fn order_aggregate(e : Expr) -> Bool {
   match e {
+    Call("$outer", [Literal(Integer(levels)), _, x]) =>
+      levels == 0L && order_aggregate(x)
     Call(name, args) =>
       (
         aggregate_name(name, args.length()) &&
@@ -2202,7 +2258,15 @@ fn order_aggregate(e : Expr) -> Bool {
       ) ||
       args.any(order_aggregate)
     Binary(_, a, b) => order_aggregate(a) || order_aggregate(b)
-    InSelect(e, _) => order_aggregate(e)
+    InSelect(x, _) =>
+      order_aggregate(x) ||
+      (
+        CAP_EXPRESSION_SUBQUERY &&
+        subquery_lifted_aggregates(e).any(order_aggregate)
+      )
+    ScalarSelect(_) | Exists(_) =>
+      CAP_EXPRESSION_SUBQUERY &&
+      subquery_lifted_aggregates(e).any(order_aggregate)
     Between(e, a, b) =>
       order_aggregate(e) || order_aggregate(a) || order_aggregate(b)
     Case(base, arms, otherwise) =>
