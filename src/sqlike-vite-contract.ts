@@ -14,6 +14,12 @@ export interface SqlikeAotOptions {
   optimizers?: readonly SqlikeOptimizer[];
   /** Generated @mizchi/sqlike/aot types. Default: src/sqlike-aot.generated.d.ts. */
   dts?: string | false;
+  /**
+   * Parameter and row types written to `dts`, inferred from the schema by
+   * describeCatalog. `declared` (default) trusts declared column types;
+   * `sound` assumes only what SQLite enforces; `false` keeps untyped values.
+   */
+  types?: "declared" | "sound" | false;
   /** Production build asset. Default: sqlike-aot-report.json. */
   reportFile?: string | false;
 }

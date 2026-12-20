@@ -54,6 +54,47 @@ import { sqliteInt64, sqliteBytes } from '@mizchi/sqlike/drizzle';
 
 transactionのcallbackは同期関数です。入れ子transactionはsavepointとして扱い、例外やRETURNINGのdecode失敗はその範囲をrollbackします。
 
+## DDLとの差の検査
+
+`compareDrizzleSchema(ddl, schema, options)`（Node専用entryの`@mizchi/sqlike/drizzle/compiler`）は、Drizzleのtable定義がDDLの許す値を表しているかを調べます。各tableを`SELECT *`で、各列を1列のINSERTで[`describeCatalog`](describe-types.md)に型付けさせるので、名前はSQLikeと同じ規則（ASCIIの大文字小文字を区別しない）で解決されます。差がなければ配列は空です。
+
+```ts
+import { compareDrizzleSchema } from '@mizchi/sqlike/drizzle/compiler';
+import * as schema from './schema.js';
+
+// ddlStatements: the CREATE statements of the database, as strings
+const differences = compareDrizzleSchema(ddlStatements, schema, { casing: 'snake_case' });
+for (const d of differences) console.error(d.message);
+```
+
+| `kind` | 意味 |
+| --- | --- |
+| `missingTable` | DDLにその名前のtable / viewがない |
+| `missingColumn` | Drizzleの列がDDLのtableにない |
+| `extraColumn` | DDLの列をDrizzleが定義していない |
+| `type` | DDLの列が、Drizzleの列が読まない記憶クラスの値を持ちうる |
+| `nullable` | DDLの列はNULLを持ちうるが、Drizzleでは`notNull()` |
+| `notNull` | DDLの列はNOT NULLだが、DrizzleはNULLを書きうる |
+
+各差には`table`、`column`、DDL側の`ddl`（`types` / `nullable` / `declared`）、Drizzle側の`drizzle`（`columnType` / `types` / `notNull`）と`message`が入ります。Drizzleの列が読む記憶クラスは、その列が書き、その列の型へ戻せるものです。
+
+| Drizzleの列 | 読む記憶クラス |
+| --- | --- |
+| `integer()`、`integer({ mode: 'timestamp' \| 'timestamp_ms' })`、`real()`、`numeric({ mode: 'number' })` | INTEGER、REAL |
+| `integer({ mode: 'boolean' })`、`numeric({ mode: 'bigint' })`、`sqliteInt64()` | INTEGER |
+| `text()`、`text({ mode: 'json' })` | TEXT |
+| `numeric()` | INTEGER、REAL、TEXT |
+| `blob()`の各mode、`sqliteBytes()` | BLOB |
+
+`schema`はtableを含むobjectか配列で、relationsなどtable以外の値は無視します。`drizzle(client, { casing })`を使う場合は同じ`casing`を渡してください。
+
+- `types: 'declared'`（既定）は宣言された型を信じます。`'sound'`はSQLiteが強制すること（STRICT、NOT NULL、INTEGER PRIMARY KEY、affinityの変換、`typeof()`を調べるCHECK制約）だけを仮定するため、STRICTでないtableでCHECKが型を固定していないTEXT列はBLOBを、INTEGER列はTEXTを持ちうるとして差になります。
+- 独自の`customType`の列は、型の差を検査しません（`drizzle.types`は`null`）。
+- `text({ enum })`や`$type<T>()`で狭めた型はDrizzleの宣言として信じ、検査しません。
+- 安全な`number`にならない整数、JSONとして読めない文字列の読み込みは、型の差がなくてもエラーになります。
+- Drizzleの`sqliteView`は検査しません。viewを`sqliteTable`で定義した場合は、viewを読んで比べます。
+- SQLikeが読めないDDLは`SQL describe: …`のエラーになります。
+
 ## Relational query
 
 `drizzle(client, { schema })`にtableとrelationsを渡すと、`db.query.*`の`findMany` / `findFirst`を使えます。Drizzleは関連行をSQLのJSON関数で組み立てるため、接続には全機能版の`@mizchi/sqlike/full`を使います。既定の`@mizchi/sqlike`では`catalog capability disabled: function json_group_array`で拒否されます。

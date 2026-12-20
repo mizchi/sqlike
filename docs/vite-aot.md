@@ -84,6 +84,26 @@ The plugin writes `src/sqlike-aot.generated.d.ts` after a successful compilation
 | `artifact` | Compiled program definition |
 | `runtime` | The single selected engine namespace |
 | `metadata` | Requirements, exports, fingerprints and byte counts |
+| `rowObjects` | Turn result rows into objects keyed by column name |
+
+Each query's parameters and result rows are typed from the schema with [`describeCatalog`](describe-types.md), the same inference that resolves names when the query runs:
+
+```ts
+import { openDatabase, queries, rowObjects } from '@mizchi/sqlike/aot';
+
+const db = openDatabase();
+db.execute(queries.add, [1n, 'Offline note']);     // params: [bigint | number | null, string]
+const result = db.execute(queries.get, [1n]);
+result.rows;                 // [bigint, string][]
+result.names;                // ["id", "title"]
+rowObjects(result);          // { id: bigint; title: string }[]
+db.execute(queries.add, [1n, 2n]);                 // type error: title is TEXT
+db.execute(queries.get);                           // type error: get needs its parameter
+```
+
+The module also exports the types `SqlikeQueries` (each query's `params`, `row`, `names` and `object`), `SqlikeQueryName`, `SqlikeParams<N>`, `SqlikeRow<N>`, `SqlikeObject<N>` and `SqlikeExecution<N>`. With `api: 'connection'`, `prepare(name)` returns a statement whose `values()` and `get()` are typed by the same query, and `rowObjects(statement, rows)` names its rows. The rows must come from that statement: the types reject rows of another shape, but not rows of another query with the same column types. Called with a union of query names, `execute`, `values` and a statement's methods take only the parameters that every one of those queries accepts. `rowObjects` assigns columns in order, so a later column with the same name replaces an earlier one, as the object type says; every name, `__proto__` included, is an own property.
+
+`types` chooses the inference: `'declared'` (default) trusts declared column types, `'sound'` assumes only what SQLite enforces (STRICT types, NOT NULL, the INTEGER PRIMARY KEY and affinity conversions), and `false` keeps the untyped `Value` parameters and rows. A query that the inference cannot describe keeps `Value` types. The types are checked against the values the generated engine returns for the describe test corpus.
 
 Set `dts` to another relative `.d.ts` path, or `false` to disable generation. Existing files without the plugin's generated-file header are not overwritten. Type generation is part of the Vite build, so run Vite once before a separate typecheck on a clean checkout.
 

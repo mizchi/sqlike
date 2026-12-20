@@ -117,16 +117,155 @@ fn Typing::nullable_binding(self : Typing, b : Binding) -> Binding {
 }
 
 ///|
-/// The storage classes a column can hold. `declared` trusts the declared type
-/// (BOOLEAN reads INTEGER; DATE and TIME read the three SQLite date forms);
-/// `sound` assumes only what SQLite enforces: STRICT types and NOT NULL, the
-/// INTEGER PRIMARY KEY, and the conversions of the column affinity.
-fn Typing::column_type(self : Typing, table : Table, index : Int32) -> SqlType {
+/// What a CHECK constraint can evaluate to: a set of TRUE (1), FALSE (2) and
+/// NULL (4). SQLite rejects a row only when a CHECK is FALSE.
+const CHECK_TRUE : Int32 = 1
+
+///|
+const CHECK_FALSE : Int32 = 2
+
+///|
+const CHECK_NULL : Int32 = 4
+
+///|
+const CHECK_ANY : Int32 = 7
+
+///|
+fn check_combine(a : Int32, b : Int32, conjunction : Bool) -> Int32 {
+  let mut out = 0
+  for x in [CHECK_TRUE, CHECK_FALSE, CHECK_NULL] {
+    for y in [CHECK_TRUE, CHECK_FALSE, CHECK_NULL] {
+      if (a & x) != 0 && (b & y) != 0 {
+        out = out |
+          (if conjunction {
+            if x == CHECK_FALSE || y == CHECK_FALSE {
+              CHECK_FALSE
+            } else if x == CHECK_TRUE && y == CHECK_TRUE {
+              CHECK_TRUE
+            } else {
+              CHECK_NULL
+            }
+          } else if x == CHECK_TRUE || y == CHECK_TRUE {
+            CHECK_TRUE
+          } else if x == CHECK_FALSE && y == CHECK_FALSE {
+            CHECK_FALSE
+          } else {
+            CHECK_NULL
+          })
+      }
+    }
+  }
+  out
+}
+
+///|
+fn check_holds(holds : Bool) -> Int32 {
+  if holds {
+    CHECK_TRUE
+  } else {
+    CHECK_FALSE
+  }
+}
+
+///|
+fn check_column(e : Expr, table : Table, index : Int32) -> Bool {
+  match e {
+    Column(q, n) =>
+      (q == "" || identifier(q) == identifier(table.name)) &&
+      identifier(n) == identifier(table.columns[index].name)
+    _ => false
+  }
+}
+
+///|
+/// The values a CHECK expression can take on a row whose column `index`
+/// holds storage class `class` (the name `typeof` returns). Only `typeof` of
+/// that column compared with text literals (`=`, `==`, IS, `!=`, `<>`,
+/// IS NOT, IN), `IS [NOT] NULL` of it, AND, OR and NOT are read; any other
+/// expression can be anything.
+fn check_truth(e : Expr, table : Table, index : Int32, class : String) -> Int32 {
+  let kind = fn(x : Expr) -> Bool {
+    x is Call("typeof", [arg]) && check_column(arg, table, index)
+  }
+  match e {
+    Binary("and", l, r) =>
+      check_combine(
+        check_truth(l, table, index, class),
+        check_truth(r, table, index, class),
+        true,
+      )
+    Binary("or", l, r) =>
+      check_combine(
+        check_truth(l, table, index, class),
+        check_truth(r, table, index, class),
+        false,
+      )
+    Unary("not", x) => {
+      let t = check_truth(x, table, index, class)
+      (if (t & CHECK_TRUE) != 0 { CHECK_FALSE } else { 0 }) |
+      (if (t & CHECK_FALSE) != 0 { CHECK_TRUE } else { 0 }) |
+      (t & CHECK_NULL)
+    }
+    Binary(op, l, r) => {
+      let equal = op == "=" || op == "==" || op == "is"
+      guard equal || op == "!=" || op == "<>" || op == "is not" else {
+        return CHECK_ANY
+      }
+      match (l, r) {
+        (x, Literal(Text(name))) | (Literal(Text(name)), x) if kind(x) =>
+          check_holds((name == class) == equal)
+        (x, Literal(Null)) if (op == "is" || op == "is not") &&
+          check_column(x, table, index) =>
+          check_holds((class == "null") == equal)
+        _ => CHECK_ANY
+      }
+    }
+    Call("in", arguments) if arguments.length() > 0 && kind(arguments[0]) => {
+      let mut found = false
+      for i in 1..<arguments.length() {
+        match arguments[i] {
+          Literal(Text(name)) => found = found || name == class
+          _ => return CHECK_ANY
+        }
+      }
+      check_holds(found)
+    }
+    _ => CHECK_ANY
+  }
+}
+
+///|
+/// The storage classes (and NULL) that every CHECK of the table admits in
+/// column `index`. SQLite checks the value after the column affinity converts
+/// it, on every INSERT and UPDATE, and ALTER TABLE ADD COLUMN checks existing
+/// rows; `PRAGMA ignore_check_constraints` is assumed off.
+fn check_admits(table : Table, index : Int32) -> Int32 {
+  let mut mask = 0
+  for class in [
+    ("null", TYPE_NULL),
+    ("integer", TYPE_INTEGER),
+    ("real", TYPE_REAL),
+    ("text", TYPE_TEXT),
+    ("blob", TYPE_BLOB),
+  ] {
+    let (name, bit) = class
+    if table.checks.all(e => check_truth(e, table, index, name) != CHECK_FALSE) {
+      mask = mask | bit
+    }
+  }
+  mask
+}
+
+///|
+/// The storage classes a non-NULL value of a column can have. `declared`
+/// trusts the declared type (BOOLEAN reads INTEGER; DATE and TIME read the
+/// three SQLite date forms); `sound` assumes only what SQLite enforces: STRICT
+/// types, the INTEGER PRIMARY KEY, and the conversions of the column affinity.
+fn column_values(table : Table, index : Int32, sound : Bool) -> Int32 {
   let c = table.columns[index]
   let strict = FEATURE_STRICT && table.strict == Some(true)
-  let ipk = integer_primary(table) == index
   let declared = c.declared.to_upper()
-  let values = if ipk {
+  if integer_primary(table) == index {
     TYPE_INTEGER
   } else if strict {
     match declared {
@@ -138,16 +277,11 @@ fn Typing::column_type(self : Typing, table : Table, index : Int32) -> SqlType {
     }
   } else {
     match affinity_name(c.declared) {
-      "integer" => if self.sound { TYPE_VALUES } else { TYPE_INTEGER }
-      "real" =>
-        if self.sound {
-          TYPE_REAL | TYPE_TEXT | TYPE_BLOB
-        } else {
-          TYPE_REAL
-        }
-      "text" => if self.sound { TYPE_TEXT | TYPE_BLOB } else { TYPE_TEXT }
+      "integer" => if sound { TYPE_VALUES } else { TYPE_INTEGER }
+      "real" => if sound { TYPE_REAL | TYPE_TEXT | TYPE_BLOB } else { TYPE_REAL }
+      "text" => if sound { TYPE_TEXT | TYPE_BLOB } else { TYPE_TEXT }
       "numeric" =>
-        if self.sound {
+        if sound {
           TYPE_VALUES
         } else if declared.contains("BOOL") {
           TYPE_INTEGER
@@ -157,16 +291,36 @@ fn Typing::column_type(self : Typing, table : Table, index : Int32) -> SqlType {
           TYPE_INTEGER | TYPE_REAL
         }
       _ =>
-        if !self.sound && declared.contains("BLOB") {
+        if !sound && declared.contains("BLOB") {
           TYPE_BLOB
         } else {
           TYPE_VALUES
         }
     }
   }
+}
+
+///|
+/// The storage classes a column can hold: those of `column_values`, narrowed
+/// by the table's CHECK constraints (`check_admits`). When the CHECKs admit
+/// none of the declared types, `declared` takes what they admit of `sound`.
+fn Typing::column_type(self : Typing, table : Table, index : Int32) -> SqlType {
+  let c = table.columns[index]
+  let strict = FEATURE_STRICT && table.strict == Some(true)
+  let ipk = integer_primary(table) == index
+  let admits = if table.checks.is_empty() {
+    TYPE_ANY
+  } else {
+    check_admits(table, index)
+  }
+  let mut values = column_values(table, index, self.sound) & admits
+  if values == 0 && !self.sound {
+    values = column_values(table, index, true) & admits
+  }
   let not_null = c.not_null ||
     ipk ||
-    (c.primary > 0 && (table.without_rowid || strict))
+    (c.primary > 0 && (table.without_rowid || strict)) ||
+    (admits & TYPE_NULL) == 0
   {
     mask: values | (if not_null { 0 } else { TYPE_NULL }),
     origin: Some({
@@ -1253,6 +1407,33 @@ fn Typing::note_inserted(
 }
 
 ///|
+/// The result columns of the PRAGMAs a catalog may read, in the order of
+/// `prepared_names`, as SQLite's pragma.c fills them. A column name is NULL
+/// for the rowid and expression keys of `index_info` / `index_xinfo`, a
+/// default and a foreign key target column may be absent, and
+/// `foreign_key_check` has no rowid for a WITHOUT ROWID child.
+fn pragma_types(name : String) -> Array[SqlType] {
+  let i = plain_type(TYPE_INTEGER)
+  let t = plain_type(TYPE_TEXT)
+  let maybe = plain_type(TYPE_TEXT | TYPE_NULL)
+  match name {
+    "index_list" => [i, t, i, t, i]
+    "index_info" => [i, i, maybe]
+    "index_xinfo" => [i, i, maybe, i, t, i]
+    "table_info" => [i, t, t, i, maybe, i]
+    "table_xinfo" => [i, t, t, i, maybe, i, i]
+    "foreign_key_list" => [i, i, t, t, maybe, t, t, t]
+    "foreign_key_check" => [t, plain_type(TYPE_INTEGER | TYPE_NULL), t, i]
+    "encoding" => [t]
+    "recursive_triggers"
+    | "foreign_keys"
+    | "defer_foreign_keys"
+    | "schema_version" => [i]
+    _ => []
+  }
+}
+
+///|
 /// The kind and result column types of a catalog statement.
 fn Typing::statement(
   self : Typing,
@@ -1263,7 +1444,7 @@ fn Typing::statement(
   let scope = { plain: None, grouped: true, }
   match statement {
     PreparedTransaction(_, _) => ("transaction", [])
-    PreparedPragma(_, _) => ("pragma", [])
+    PreparedPragma(name, _) => ("pragma", pragma_types(name))
     PreparedSelect(select) =>
       ("select", self.selection(select, evaluation(store, params, [])))
     PreparedInsert(insertion) => {

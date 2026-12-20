@@ -12,6 +12,7 @@ export type {
   NativeExecution,
 } from "../../src/sqlike-native-runtime.ts";
 export type { Value } from "../../src/contract.ts";
+export { rowObjects } from "../../src/aot-row-objects.ts";
 export type { SqlikeAotBuildInfo } from "../../src/sqlike-vite-contract.ts";
 export {
   openAotExecutor,

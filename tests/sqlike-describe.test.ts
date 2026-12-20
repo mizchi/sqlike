@@ -4,12 +4,21 @@ import { NodeDatabase } from "../adapters/node-database.ts";
 import { describeCatalog } from "../scripts/describe-catalog.ts";
 import { nativeValues } from "./compatibility/native-values.ts";
 import { sixPaths } from "./compatibility/six-paths.ts";
+import {
+  adversarial,
+  adversarialValues,
+  classOf,
+  conforming,
+  mismatches,
+  reads,
+  schema,
+  writes,
+} from "./compatibility/describe-corpus.ts";
 import type { Value } from "../src/contract.ts";
 import type {
   CatalogDescription,
   DescribeTypes,
   DescribedQuery,
-  StorageClass,
 } from "../src/describe-contract.ts";
 
 // describeCatalog infers each query's parameter and result column types from
@@ -19,137 +28,6 @@ import type {
 // and for soundness: every value native SQLite (and, for `declared`, the six
 // SQLike paths) returns has a described storage class, or is null where the
 // column is described nullable, on empty and seeded tables.
-const schema = [
-  "CREATE TABLE t(id INTEGER PRIMARY KEY, n INT NOT NULL, s TEXT, d DATETIME, b BOOLEAN, x, r REAL, z BLOB, m NUMERIC)",
-  "CREATE TABLE u(id INTEGER PRIMARY KEY, t_id INTEGER, v REAL NOT NULL, w TEXT NOT NULL DEFAULT '')",
-  "CREATE TABLE st(a INTEGER PRIMARY KEY, b TEXT NOT NULL, c ANY, k TEXT, f REAL) STRICT",
-  "CREATE TABLE wr(k TEXT PRIMARY KEY, v INTEGER) WITHOUT ROWID",
-  "CREATE TABLE g(a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) VIRTUAL, c TEXT AS (a || 'x'))",
-  "CREATE VIEW v AS SELECT id, s AS label, n + 1 AS m FROM t",
-  'CREATE TABLE tf("true" TEXT, "false" INT NOT NULL)',
-];
-
-// Rows whose values conform to the declared types.
-const conforming = [
-  "INSERT INTO t VALUES(1,3,'a','2024-01-02 03:04:05',1,'x',1.5,x'00ff',10),(2,-2,NULL,1700000000,0,7,2,NULL,2.5),(3,0,'b',2460000.5,NULL,NULL,NULL,x'',NULL),(4,5,'',NULL,1,x'01',-0.5,x'61',0)",
-  "INSERT INTO u VALUES(1,1,1.0,'p'),(2,1,2.5,''),(3,3,-1,'q'),(4,NULL,0,'r'),(5,9,4,'a')",
-  "INSERT INTO st VALUES(1,'x',1,'k',1.0),(2,'y','t',NULL,NULL),(3,'',x'00',NULL,2.5),(4,'z',NULL,'m',-3),(5,'w',1.5,'n',0)",
-  "INSERT INTO wr VALUES('a',1),('b',NULL),('c',-7)",
-  "INSERT INTO g(a) VALUES(1),(NULL),(-4)",
-  "INSERT INTO tf VALUES('a',1),(NULL,0)",
-];
-
-// Every storage class, extreme integers and numeric-looking text in every
-// column that is not STRICT, for `sound`.
-const adversarialValues = [
-  "9223372036854775807",
-  "-9223372036854775808",
-  "0",
-  "1",
-  "-1",
-  "1.5",
-  "-0.0",
-  "1e308",
-  "'abc'",
-  "'12'",
-  "'1.5'",
-  "''",
-  "' 7'",
-  "x'00'",
-  "x''",
-  "'2024-01-01'",
-  // Infinities make NaN, which SQLite reads as NULL: inf - inf, inf * 0.
-  "1e999",
-  "-1e999",
-  "'1e999'",
-];
-const rotate = (i: number, j: number) =>
-  adversarialValues[(i + j * 3) % adversarialValues.length];
-const adversarial = [
-  `INSERT INTO t VALUES${adversarialValues.map((_, i) => `(${i + 1},${Array.from({ length: 8 }, (_, j) => rotate(i, j)).join(",")})`).join(",")}`,
-  "INSERT INTO t VALUES(100,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL)",
-  `INSERT INTO u VALUES${adversarialValues.map((_, i) => `(${i + 1},${rotate(i, 1)},${rotate(i, 2)},${rotate(i, 3)})`).join(",")}`,
-  "INSERT INTO u VALUES(100,NULL,0,'')",
-  "INSERT INTO st VALUES(1,'x',9223372036854775807,'k',1e308),(2,'y','t',NULL,NULL),(3,'',x'00',NULL,-0.0),(4,'z',NULL,'m',-9223372036854775808),(5,'w',1.5,'',0)",
-  `INSERT INTO wr VALUES${adversarialValues.map((_, i) => `('k${i}',${rotate(i, 0)})`).join(",")},('n',NULL)`,
-  `INSERT INTO g(a) VALUES${adversarialValues.map((_, i) => `(${rotate(i, 0)})`).join(",")},(NULL)`,
-  `INSERT INTO tf VALUES${adversarialValues.map((_, i) => `(${rotate(i, 1)},${rotate(i, 2)})`).join(",")},(NULL,0)`,
-];
-
-const reads = [
-  "SELECT id, n, s, d, b, x, r, z, m, rowid, _rowid_, oid FROM t",
-  "SELECT * FROM v",
-  "SELECT t.*, u.* FROM t LEFT JOIN u ON u.t_id = t.id",
-  "SELECT t.id, t.s, u.v FROM u RIGHT JOIN t ON u.t_id = t.id",
-  "SELECT t.id, t.n, u.id, u.w FROM t FULL JOIN u ON u.t_id = t.id",
-  "SELECT id, n, v FROM t JOIN u USING (id)",
-  "SELECT id, n, v FROM t LEFT JOIN u USING (id)",
-  "SELECT id, n, v FROM t RIGHT JOIN u USING (id)",
-  "SELECT id, n, v FROM t FULL JOIN u USING (id)",
-  "SELECT * FROM t NATURAL JOIN u",
-  "SELECT a.id, b.s FROM t AS a CROSS JOIN t AS b",
-  "SELECT count(*), count(s), sum(n), total(n), avg(n), min(s), max(r), group_concat(s), sum(r), sum(x), sum(m), avg(x), min(x), max(z), string_agg(s, ',') FROM t",
-  "SELECT n, sum(n), max(s), count(*) FROM t GROUP BY n",
-  "SELECT b, sum(r), avg(r), sum(DISTINCT n) FROM t GROUP BY b HAVING count(*) > 0",
-  "SELECT json_group_array(s), json_group_object(coalesce(s, ''), n) FROM t",
-  "SELECT max(n) FROM t WHERE 0",
-  "SELECT count(*) FROM t GROUP BY n",
-  "SELECT id, max(n) FROM t",
-  "SELECT row_number() OVER w, rank() OVER w, dense_rank() OVER w, ntile(2) OVER w, percent_rank() OVER w, cume_dist() OVER w, lag(s) OVER w, lead(s, 1, 'z') OVER w, first_value(s) OVER w, last_value(r) OVER w, nth_value(n, 2) OVER w, sum(n) OVER w, count(*) OVER w, avg(r) OVER w FROM t WINDOW w AS (ORDER BY id)",
-  "SELECT sum(n) OVER (ORDER BY id ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING), max(s) OVER (ORDER BY id ROWS BETWEEN 2 PRECEDING AND 1 PRECEDING), count(*) OVER (ORDER BY id ROWS 1 PRECEDING EXCLUDE CURRENT ROW), min(n) OVER (ORDER BY id ROWS 1 PRECEDING EXCLUDE CURRENT ROW) FROM t",
-  "SELECT n + 1, n - r, n * 2, n / 2, n % 3, r / 0, n / 0, -n, +s, ~n, n << 1, n >> 1, n & 3, n | 4 FROM t",
-  "SELECT s || 'x', s || n, n = 1, s IS NULL, s IS NOT NULL, n BETWEEN 0 AND 2, s LIKE 'a%', s GLOB 'a*', n IN (1, 2), s IN (SELECT w FROM u), EXISTS (SELECT 1 FROM u), NOT b, b AND n, b OR n, s IS 'a' FROM t",
-  "SELECT CASE WHEN n > 0 THEN 'p' WHEN n < 0 THEN 1 END, CASE n WHEN 3 THEN r ELSE 0 END, CASE WHEN b THEN z ELSE s END FROM t",
-  "SELECT CAST(n AS TEXT), CAST(s AS INTEGER), CAST(r AS REAL), CAST(x AS BLOB), CAST(m AS NUMERIC), CAST(s AS NUMERIC), CAST(d AS INT) FROM t",
-  "SELECT abs(n), abs(x) FROM t",
-  "SELECT abs(r) FROM t",
-  "SELECT length(s), length(z), lower(s), upper(s), trim(s), ltrim(s, 'a'), rtrim(s), substr(s, 2), substr(z, 1, 1), substring(s, 1, 2), replace(s, 'a', 'b'), instr(s, 'a'), hex(z), quote(s), typeof(x), unicode(s), char(65, 66) FROM t",
-  "SELECT coalesce(s, n), ifnull(s, 'x'), nullif(n, 3), iif(b, s, n), round(r), round(r, 1), sign(n), printf('%d', n), format('%s', s), concat(s, n), concat_ws('-', s, n), likely(n), unlikely(s), octet_length(s), unhex(hex(s)), changes(), last_insert_rowid() FROM t",
-  "SELECT ceil(r), floor(r), trunc(r), ceil(n), floor(x), trunc(m), ceil(s), floor(z), max(n, r), min(s, n), max(x, z), sign(r), round(n), round(x, 2) FROM t",
-  "SELECT date(d), time(d), datetime(d), julianday(d), unixepoch(d), strftime('%Y', d), unixepoch(d, 'subsec'), date('now') IS NOT NULL FROM t",
-  "SELECT json(json_quote(s)), json_array(n, s), json_object('a', n), json_quote(s) FROM t",
-  "SELECT json_extract('{\"a\":1}', '$.a'), json_type('[1]'), json_valid(s), json_array_length('[1,2]'), '{\"a\":[1]}' -> '$.a', '{\"a\":2}' ->> '$.a' FROM t",
-  'SELECT key, value, type, atom, id, parent, fullkey, path FROM json_each(\'[1,"a",null,1.5,{"b":2}]\')',
-  'SELECT key, value, type, atom, id, parent, fullkey, path FROM json_tree(\'{"a":[1,{"b":null}]}\')',
-  "SELECT (SELECT count(*) FROM u WHERE u.t_id = t.id), (SELECT v FROM u WHERE u.t_id = t.id LIMIT 1), (SELECT max(v) FROM u), (SELECT w FROM u ORDER BY id) FROM t",
-  "SELECT (SELECT sum(n) FROM t WHERE n > 100), (SELECT 1), (SELECT count(*) FROM t)",
-  // Aggregates of the enclosing SELECT and AS names read by subqueries.
-  "SELECT (SELECT max(t.n)), (SELECT count(t.s) FROM u), (SELECT total(t.r) FROM u WHERE u.id > 100) FROM t",
-  "SELECT n, (SELECT sum(t.n) FROM u WHERE u.id = 1) FROM t GROUP BY n",
-  "SELECT s AS k, n FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.w = k)",
-  "SELECT s, count(*) AS c FROM t GROUP BY s HAVING (SELECT c) > 0",
-  "SELECT * FROM (SELECT id, s FROM t WHERE n > 0) AS q",
-  "WITH q AS (SELECT id, s, n * 2 AS k FROM t) SELECT * FROM q",
-  "WITH RECURSIVE c(x, y) AS (SELECT 1, 'a' UNION ALL SELECT x + 1, y || 'b' FROM c WHERE x < 4) SELECT x, y FROM c",
-  "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x / 2.0 FROM c WHERE x > 0.1) SELECT x FROM c",
-  "SELECT id, s FROM t UNION SELECT v, w FROM u",
-  "SELECT n FROM t INTERSECT SELECT t_id FROM u",
-  "SELECT s FROM t EXCEPT SELECT w FROM u",
-  "SELECT 1 UNION ALL SELECT 'a' UNION ALL SELECT NULL",
-  "VALUES (1, 'a'), (2.5, NULL)",
-  "SELECT * FROM (VALUES (1, 'a'), (2, x'00'))",
-  "SELECT a, b, c, k, f, a + f, typeof(c), rowid FROM st",
-  "SELECT k, v FROM wr",
-  "SELECT a, b, c FROM g",
-  "SELECT type, name, tbl_name, sql FROM sqlite_schema",
-  "SELECT s FROM t ORDER BY s LIMIT 2 OFFSET 1",
-  "SELECT DISTINCT b FROM t",
-  'SELECT true, false, true + 0, "true", (SELECT true) FROM tf',
-  "SELECT v - v, v * 0, v + v, v / v, v * 2, v - 1, v * id, -v, v + 1e999, v * 1e999, v % 0.5, id % 0.5, id % 2.0, id % -1.5 FROM u",
-  "SELECT total(v), sum(v), avg(v), sum(w), total(w), total(id) FROM u",
-  "SELECT (v + 0) * 0, (1e999 + 0) * 0, (1e999 + 0) * 2, -(-1e999) - 1e999, abs(-1e999) - 1e999, (SELECT 1e999) * 0 FROM u",
-  "SELECT total(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END), sum(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END), avg(id + 1e999 - 1e999) FROM u",
-  "SELECT sum(CASE WHEN id > 2 THEN 1e999 ELSE -1e999 END) OVER (), total(v) OVER () FROM u",
-  "SELECT k FROM (SELECT id AS k FROM t) FULL JOIN (SELECT t_id AS k FROM u) USING (k)",
-  "SELECT iif(b, 1, n > 0, 'x'), iif(b, 1, n > 0, 'x', 2.5), iif(b, s), iif(b, s, z) FROM t",
-];
-const writes = [
-  "UPDATE t SET s = s || 'x' WHERE id = 1 RETURNING id, s, n + 1",
-  "DELETE FROM u WHERE id = 2 RETURNING *",
-  "INSERT INTO u(t_id, v) VALUES (2, 3) RETURNING id, w, v",
-  "INSERT INTO st(b) VALUES ('q') RETURNING *",
-];
-
 function catalog(sqls: string[], types: DescribeTypes = "declared") {
   return describeCatalog(
     { schema, queries: sqls.map((sql, i) => ({ name: `q${i}`, sql })) },
@@ -163,33 +41,6 @@ function described(d: CatalogDescription) {
   });
 }
 
-function classOf(value: Value): StorageClass | null {
-  if (value === null) return null;
-  if (typeof value === "bigint") return "integer";
-  if (typeof value === "number") return "real";
-  if (typeof value === "string") return "text";
-  if (value instanceof Uint8Array) return "blob";
-  throw Error(`unexpected value ${String(value)}`);
-}
-function mismatches(q: DescribedQuery, rows: Value[][], label: string) {
-  const out: string[] = [];
-  for (const row of rows) {
-    if (row.length !== q.columns.length)
-      out.push(
-        `${label}: ${row.length} values for ${q.columns.length} columns`,
-      );
-    row.forEach((value, i) => {
-      const c = q.columns[i];
-      const k = classOf(value);
-      if (!c) return;
-      if (k === null ? !c.nullable : !c.types.includes(k))
-        out.push(
-          `${label}: ${c.name} returned ${k ?? "null"}, described ${c.tsType}`,
-        );
-    });
-  }
-  return [...new Set(out)];
-}
 
 function nativeDatabase(seed: string[]) {
   const db = new NodeDatabase(":memory:", false);
@@ -262,8 +113,7 @@ test("declared types: result columns and parameters", () => {
     "[bigint, string, bigint | number | string | Uint8Array | null, string | null, number | null]",
     "[string, bigint | null]",
     "[bigint, bigint | null, bigint]",
-    // PRAGMA results are not typed.
-    "[bigint | number | string | Uint8Array | null]",
+    "[bigint]",
     "[]",
   ]);
   assert.deepEqual(
@@ -528,4 +378,255 @@ test("describe failures", () => {
       ),
     /declared or sound/,
   );
+});
+
+// CHECK constraints that test typeof() of a column, or IS [NOT] NULL, narrow
+// its type; SQLite rejects a row when a CHECK is false, after the column
+// affinity converts the value. Each column has a table of its own, so a value
+// one CHECK rejects does not keep the others from being stored.
+const checks: [string, string, string, string][] = [
+  // [declared type, CHECK, declared rowType, sound rowType]
+  ["INTEGER", "typeof(v) = 'integer'", "bigint", "bigint"],
+  ["TEXT", "v IS NULL OR typeof(v) = 'text'", "string | null", "string | null"],
+  ["", "typeof(v) IN ('integer', 'real')", "bigint | number", "bigint | number"],
+  ["REAL", "typeof(v) <> 'text' AND v IS NOT NULL", "number", "number | Uint8Array"],
+  ["BLOB", "typeof(v) NOT IN ('null', 'blob')", "bigint | number | string", "bigint | number | string"],
+  // JSON reads INTEGER and REAL under `declared`; the CHECK admits only TEXT.
+  ["JSON", "typeof(v) == 'text'", "string", "string"],
+  ["", "NOT (typeof(v) IS 'blob' OR typeof(v) IS 'null')", "bigint | number | string", "bigint | number | string"],
+  ["TEXT", "'text' = typeof(c7.v)", "string", "string"],
+  ["INTEGER", "v IS NOT NULL", "bigint", "bigint | number | string | Uint8Array"],
+  // Not narrowed: other expressions, and an OR with one.
+  ["INTEGER", "v > 0", "bigint | null", "bigint | number | string | Uint8Array | null"],
+  ["TEXT", "typeof(v) = 'text' OR v > 5", "string | null", "string | Uint8Array | null"],
+  ["TEXT", "typeof(v) = 'TEXT' COLLATE NOCASE", "string | null", "string | Uint8Array | null"],
+];
+const checkSchema = [
+  ...checks.map(
+    ([type, check], i) =>
+      `CREATE TABLE c${i}(id INTEGER PRIMARY KEY, v ${type} CHECK(${check}))`,
+  ),
+  "CREATE TABLE cs(id INTEGER PRIMARY KEY, v ANY CHECK(typeof(v) != 'blob')) STRICT",
+  "CREATE TABLE cp(id INTEGER PRIMARY KEY, a, b, c, CHECK(typeof(a) = 'integer' AND typeof(b) = 'text'), CHECK(typeof(c) = 'real' OR typeof(a) = 'text'))",
+];
+const checkTables = [...checks.map((_, i) => `c${i}`), "cs"];
+
+test("CHECK constraints on typeof() and NULL narrow column types", () => {
+  for (const [m, types] of (["declared", "sound"] as const).entries()) {
+    const d = described(
+      describeCatalog(
+        {
+          schema: checkSchema,
+          queries: [
+            ...checkTables.map((t) => ({ name: t, sql: `SELECT v FROM ${t}` })),
+            { name: "cp", sql: "SELECT a, b, c FROM cp" },
+            { name: "add", sql: "INSERT INTO c0(v) VALUES (?)" },
+            { name: "set", sql: "UPDATE c1 SET v = ? WHERE id = ?" },
+          ],
+        },
+        { types },
+      ),
+    );
+    assert.deepEqual(
+      d.slice(0, checks.length + 1).map((q) => q.rowType),
+      [...checks.map((c) => `[${c[2 + m]}]`), "[bigint | number | string | null]"],
+      types,
+    );
+    // Each column is narrowed by its own CHECKs alone: c stays any value,
+    // although a TEXT a, the other way to pass the second CHECK, fails the first.
+    assert.equal(
+      d[checks.length + 1]!.rowType,
+      "[bigint, string, bigint | number | string | Uint8Array | null]",
+    );
+    assert.equal(d.at(-2)!.paramsType, "[bigint | number]");
+    assert.equal(d.at(-1)!.paramsType, "[string | null, bigint | number]");
+  }
+});
+
+test("CHECK-narrowed types hold for every value native SQLite and the six paths store", async () => {
+  const values = ["NULL", ...adversarialValues];
+  const steps = [
+    ...checkTables.flatMap((t) =>
+      values.map((v, i) => ({
+        name: `${t}_${i}`,
+        sql: `INSERT INTO ${t}(v) VALUES(${v})`,
+        write: true,
+      })),
+    ),
+    ...checkTables.map((t) => ({
+      name: `r_${t}`,
+      sql: `SELECT v FROM ${t} ORDER BY id`,
+      write: false,
+    })),
+  ];
+  const native = new NodeDatabase(":memory:", false);
+  const paths = await sixPaths(checkSchema, steps);
+  const failures: string[] = [];
+  let stored = 0;
+  try {
+    checkSchema.forEach((sql) => native.raw.exec(sql));
+    const accepted = steps.map((step) => {
+      if (!step.write) return true;
+      try {
+        native.raw.exec(step.sql);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    const rows = new Map(
+      checkTables.map((t) => [t, nativeValues(native, `SELECT v FROM ${t} ORDER BY id`)]),
+    );
+    for (const [p, path] of paths.entries()) {
+      for (const [i, step] of steps.entries())
+        if (step.write)
+          assert.equal(
+            await path.execute(step.name).then(
+              () => true,
+              () => false,
+            ),
+            accepted[i],
+            `path ${p}: ${step.sql}`,
+          );
+      for (const t of checkTables)
+        assert.deepEqual(await path.execute(`r_${t}`), rows.get(t), `path ${p}: ${t}`);
+    }
+    for (const types of ["declared", "sound"] as const) {
+      const d = described(
+        describeCatalog(
+          {
+            schema: checkSchema,
+            queries: checkTables.map((t) => ({ name: t, sql: `SELECT v FROM ${t}` })),
+          },
+          { types },
+        ),
+      );
+      // `declared` holds for values of the declared type; when the CHECKs
+      // admit none of them, it takes what they admit of `sound`.
+      const plain = described(
+        describeCatalog(
+          {
+            schema: checkSchema
+              .filter((sql) => !sql.startsWith("CREATE TABLE cp"))
+              .map((sql) => sql.replace(/ CHECK\(.*\)\)/, ")")),
+            queries: checkTables.map((t) => ({ name: t, sql: `SELECT v FROM ${t}` })),
+          },
+          { types },
+        ),
+      );
+      for (const [i, t] of checkTables.entries()) {
+        const all = rows.get(t)!;
+        stored += all.length;
+        const own = plain[i]!.columns[0]!;
+        const kept =
+          types === "sound" || d[i]!.columns[0]!.types.some((c) => !own.types.includes(c))
+            ? all
+            : all.filter((row) =>
+                row[0] === null ? own.nullable : own.types.includes(classOf(row[0]!)!),
+              );
+        failures.push(...mismatches(d[i]!, kept, `${types} ${t}`));
+      }
+    }
+  } finally {
+    native.close();
+    await Promise.all(paths.map((p) => p.close()));
+  }
+  assert.deepEqual(failures, []);
+  assert.ok(stored > 100, `${stored} rows stored`);
+});
+
+// The PRAGMAs a catalog may read, with foreign key violations (one in a
+// WITHOUT ROWID child), expression and partial indexes, generated columns and
+// defaults, so every nullable result column holds NULL on some row. The
+// foreign keys are deferred, so the violations stand until the transaction
+// ends, on native SQLite and on every path, which all enforce foreign keys.
+const deferred = "DEFERRABLE INITIALLY DEFERRED";
+const pragmaSchema = [
+  "CREATE TABLE p(id INTEGER PRIMARY KEY, k TEXT UNIQUE)",
+  `CREATE TABLE ch(id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p(id) ON DELETE CASCADE ${deferred}, pk TEXT REFERENCES p ${deferred}, n INT NOT NULL DEFAULT 3, g INT AS (n * 2))`,
+  `CREATE TABLE wch(k TEXT PRIMARY KEY, p_id INTEGER REFERENCES p(id) ${deferred}) WITHOUT ROWID`,
+  "CREATE INDEX ch_expr ON ch(lower(pk), n DESC)",
+  "CREATE UNIQUE INDEX ch_part ON ch(n COLLATE NOCASE) WHERE n > 0",
+];
+const pragmaSeed = [
+  "INSERT INTO p VALUES(1, 'a')",
+  "BEGIN",
+  "INSERT INTO ch(id, p_id, pk, n) VALUES(1, 1, NULL, 1), (2, 9, 'x', 2)",
+  "INSERT INTO wch VALUES('w', 8)",
+];
+const pragmas: [string, string][] = [
+  ["PRAGMA table_info(ch)", "[bigint, string, string, bigint, string | null, bigint]"],
+  ["PRAGMA table_xinfo(ch)", "[bigint, string, string, bigint, string | null, bigint, bigint]"],
+  ["PRAGMA index_list(ch)", "[bigint, string, bigint, string, bigint]"],
+  ["PRAGMA index_info(ch_expr)", "[bigint, bigint, string | null]"],
+  ["PRAGMA index_xinfo(ch_expr)", "[bigint, bigint, string | null, bigint, string, bigint]"],
+  ["PRAGMA index_xinfo(ch_part)", "[bigint, bigint, string | null, bigint, string, bigint]"],
+  ["PRAGMA foreign_key_list(ch)", "[bigint, bigint, string, string, string | null, string, string, string]"],
+  ["PRAGMA foreign_key_check", "[string, bigint | null, string, bigint]"],
+  ["PRAGMA foreign_key_check(wch)", "[string, bigint | null, string, bigint]"],
+  ["PRAGMA table_info(nosuch)", "[bigint, string, string, bigint, string | null, bigint]"],
+  ["PRAGMA encoding", "[string]"],
+  ["PRAGMA schema_version", "[bigint]"],
+  ["PRAGMA foreign_keys", "[bigint]"],
+  ["PRAGMA defer_foreign_keys", "[bigint]"],
+  ["PRAGMA recursive_triggers", "[bigint]"],
+];
+
+test("PRAGMA result types hold on native SQLite and the six paths", async () => {
+  const d = described(
+    describeCatalog({
+      schema: pragmaSchema,
+      queries: pragmas.map(([sql], i) => ({ name: `p${i}`, sql })),
+    }),
+  );
+  assert.deepEqual(
+    d.map((q) => [q.kind, q.rowType]),
+    pragmas.map(([, rowType]) => ["pragma", rowType]),
+  );
+  const steps = [
+    ...pragmaSeed.map((sql, i) => ({ name: `seed${i}`, sql, write: true })),
+    ...pragmas.map(([sql], i) => ({ name: `p${i}`, sql })),
+    { name: "rollback", sql: "ROLLBACK", write: true },
+  ];
+  const native = new NodeDatabase(":memory:", false);
+  const paths = await sixPaths(pragmaSchema, steps);
+  const failures: string[] = [];
+  const nulls = new Set<string>();
+  const results: Value[][][][] = [];
+  try {
+    [...pragmaSchema, ...pragmaSeed].forEach((sql) => native.raw.exec(sql));
+    results.push(pragmas.map(([sql]) => nativeValues(native, sql)));
+    native.raw.exec("ROLLBACK");
+    for (const path of paths) {
+      for (const [i] of pragmaSeed.entries()) await path.execute(`seed${i}`);
+      const rows: Value[][][] = [];
+      for (const [i] of pragmas.entries()) rows.push(await path.execute(`p${i}`));
+      await path.execute("rollback");
+      results.push(rows);
+    }
+    for (const [r, result] of results.entries())
+      for (const [i, rows] of result.entries()) {
+        failures.push(...mismatches(d[i]!, rows, `${r ? `path ${r - 1}` : "native"} ${pragmas[i]![0]}`));
+        for (const row of rows)
+          row.forEach((v, c) => v === null && nulls.add(`${i}.${c}`));
+      }
+  } finally {
+    native.close();
+    await Promise.all(paths.map((p) => p.close()));
+  }
+  // The paths return native SQLite's rows; a foreign_key_check of every table
+  // lists them in another order (recorded in docs/internal/describe-types.md).
+  const key = (rows: Value[][]) =>
+    rows.map((row) => JSON.stringify(row, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
+  for (const [r, result] of results.entries())
+    for (const [i, rows] of result.entries())
+      if (pragmas[i]![0] === "PRAGMA foreign_key_check")
+        assert.deepEqual(key(rows).sort(), key(results[0]![i]!).sort(), `path ${r - 1}`);
+      else assert.deepEqual(rows, results[0]![i], `path ${r - 1}: ${pragmas[i]![0]}`);
+  assert.deepEqual(failures, []);
+  // Every nullable PRAGMA column read NULL on some path.
+  for (const [i, q] of d.entries())
+    for (const [c, column] of q.columns.entries())
+      if (column.nullable && i !== 9)
+        assert.ok(nulls.has(`${i}.${c}`), `${pragmas[i]![0]} ${column.name}`);
 });
