@@ -364,7 +364,11 @@ test(
         .poll(() => reports.length, { timeout: 15_000 })
         .toBeGreaterThan(completed);
       assert.equal(reports.at(-1)!.fingerprint, initial.fingerprint);
-      assert.equal(failures.length, 1);
+      // One save can reach Rolldown's watcher as two changes; each rebuild of
+      // the mixed entry reports the same diagnostic and publishes nothing.
+      assert.ok(failures.length > 0);
+      for (const message of failures)
+        assert.match(message, /SQLIKE_AOT_MIXED_MODE/);
     } finally {
       await watcher?.close();
       await rm(root, { recursive: true, force: true });
