@@ -16,6 +16,7 @@
 - [x] AOTのmetadata / 実行IR再利用、通常SQLのprepared cache、索引ブロック化、INSERT / UPDATE / DELETEの主要改善。通常式PK検索・JSON tableの単純集約・JS AOTのtyped bind / 結果も実装。[改善記録](docs/internal/performance-next.md)
 - [x] 最小CRUDと全機能版のJS / Wasm容量を計測し、英語・日本語READMEへ反映。[CRUD](measurements/sqlike-crud-size-current.json) / [entry別](measurements/sqlike-entrypoints-current.json)
 - [x] **B03c（portable AOT）**: 公開APIを選択し、実行用4 exportとengineなしの小さいhostを追加。既定15 exportとJS nativeの14 exportは維持。
+- [x] **JS / Wasmのサイズ予算**: 動的SQL（full / baseline）・binary defined・portable AOT・4文のCRUD catalogのAOTの5構成をPRごとにビルドし、JS minifiedとWasmの未圧縮・Brotliを`size-budget.json`の記録と比べるCIの`size` jobを追加。記録から0.5%（最小512 B）を超えて増えても減っても失敗し、`just size-update`で同じPRに記録させる。最初の記録で、subqueryの外側の集約がCRUDだけのAOTをWasmで4.3%増やしていたのを見つけて除去した。[判定と更新の手順](docs/internal/size-budget.md)
 
 直近のローカル確認はMoonBit 96件×JS / Wasm、Node 582件、Chromium 73件、型チェック・本家Litestream復元。601ケースの共有差分監査は各環境3,598一致・4件AOT prepare拒否・4件対象外で、不一致0。全機能監査は508 probe一致・230 atomic拒否で、SQLite全機能互換は未達。これらの件数は固定のKPIではない。CRC binary化・logical snapshotの行chunk化・旧形式移行に加え、outbox満杯時の保留とACK回収後の再開、Vite AOTのproduction/dev/watchと独立tarball consumerを検査した。
 
@@ -146,6 +147,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 
 ```sh
 just build-graph-check
+just size-check
 LITESTREAM_BIN=/path/to/litestream just check
 just differential-audit
 just measure-crud-size

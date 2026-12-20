@@ -241,6 +241,16 @@ build-size:
     pnpm build:moon-wasm
     pnpm exec tsx scripts/measure-build-size.ts
 
+# Fail when a watched JS / Wasm engine grows past size-budget.json (CI job `size`).
+size-check:
+    pnpm build:core
+    pnpm exec tsx scripts/check-size-budget.ts
+
+# Record the current engine sizes in size-budget.json to accept a change.
+size-update:
+    pnpm build:core
+    pnpm exec tsx scripts/check-size-budget.ts --update
+
 # Browser JS/Worker/Wasm totals, Brotli11, exact emitted-bundle smoke, README table.
 bundle-size:
     pnpm build:core

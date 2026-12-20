@@ -1,0 +1,53 @@
+{
+  "format": "sqlike-size-budget@1",
+  "tolerance": {
+    "ratio": 0.005,
+    "bytes": 512
+  },
+  "toolchain": {
+    "node": "v24.22.2",
+    "moonc": "v0.10.21+06da1ed44"
+  },
+  "artifacts": {
+    "full/js": {
+      "raw": 992237,
+      "brotli": 180237
+    },
+    "full/wasm": {
+      "raw": 885928,
+      "brotli": 271165
+    },
+    "baseline/js": {
+      "raw": 711353,
+      "brotli": 132915
+    },
+    "baseline/wasm": {
+      "raw": 639639,
+      "brotli": 200969
+    },
+    "defined/js": {
+      "raw": 847483,
+      "brotli": 155920
+    },
+    "defined/wasm": {
+      "raw": 761755,
+      "brotli": 233809
+    },
+    "aot/js": {
+      "raw": 862452,
+      "brotli": 157106
+    },
+    "aot/wasm": {
+      "raw": 777553,
+      "brotli": 236839
+    },
+    "aot-crud/js": {
+      "raw": 460209,
+      "brotli": 88598
+    },
+    "aot-crud/wasm": {
+      "raw": 422540,
+      "brotli": 133743
+    }
+  }
+}

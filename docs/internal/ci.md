@@ -1,10 +1,11 @@
 # PRの回帰ゲート
 
-`.github/workflows/ci.yml`はPR・mainへのpush・手動起動で実行する。現行ソースでは4 jobを独立したUbuntu 24.04 runnerで並行実行し、ローカルでは同じjust recipeを使う。新しいbuild-graph jobを含む現行差分のLinux実行確認は[TODOのR03](../../TODO.md)に残す。
+`.github/workflows/ci.yml`はPR・mainへのpush・手動起動で実行する。現行ソースでは5 jobを独立したUbuntu 24.04 runnerで並行実行し、ローカルでは同じjust recipeを使う。新しいbuild-graph jobを含む現行差分のLinux実行確認は[TODOのR03](../../TODO.md)に残す。
 
 | job | recipe | 検証範囲 |
 | --- | --- | --- |
 | build-graph | `just build-graph-check` | Z3の依存閉包検証、生成drift、staging、外部MoonBit consumer、JS / Wasm AOT、API選択、optimizer全無効の差分 |
+| size | `just size-check` | 代表的なエンジン5構成のJS / Wasmの未圧縮・Brotliサイズを`size-budget.json`と比較（[サイズ予算](size-budget.md)） |
 | typecheck | `just ci-typecheck` | JSを生成してから通常 / Workersの型チェック |
 | core | `just ci-node` | MoonBit JS / Wasm、Node全回帰、任意機能の除去、独立npm consumer、本家Litestream復元 |
 | browser | `just ci-browser` | Chromium E2E、IndexedDB・再起動・同期 / ACK消失・実DO、対応済みSQL差分、成功出力とatomic拒否 |
@@ -33,7 +34,7 @@ LITESTREAM_BIN=/path/to/litestream just ci-browser
 
 coreのNodeテストにはChromiumを使う独立consumer検証もあるため、core jobにもChromiumを入れる。browser jobの差分checkerはそのrunで生成したNode / Chromiumの記録を照合する。
 
-性能・容量・heapの全量再計測は`just p0-measure`へ残す。PRでは決定的な互換性と機能の除去を検査し、runnerの速度を基準マシンの閾値と比較しない。npmの公開は既存のtag専用workflowで扱う。
+性能・容量・heapの全量再計測は`just p0-measure`へ残す。PRでは決定的な互換性と機能の除去を検査し、runnerの速度を基準マシンの閾値と比較しない。成果物のサイズは同じtoolchainで決定的なので、size jobで記録と比べる。npmの公開は既存のtag専用workflowで扱う。
 
 ## Linuxでの実行記録
 

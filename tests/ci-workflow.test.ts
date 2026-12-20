@@ -9,7 +9,7 @@ test("CI preserves a failing check's exit status while retaining its log", () =>
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
   const explicitBash = /^defaults:\n  run:\n    shell: bash$/m.test(workflow);
   const pipelines = [...workflow.matchAll(/^\s+(just [^\n]+\| tee (generated\/ci\/[^\s]+))$/gm)];
-  assert.equal(pipelines.length, 4);
+  assert.equal(pipelines.length, 5);
   const directory = mkdtempSync(join(tmpdir(), "sqlike-ci-failure-"));
   try {
     mkdirSync(join(directory, "generated/ci"), { recursive: true });
