@@ -189,7 +189,7 @@ test("Vite generated types check parameters, rows and objects for the execute AP
     assert.equal(
       await typecheck(
         root,
-        `import { openDatabase, queries, rowObjects, type SqlikeObject, type SqlikeParams } from "@mizchi/sqlike/aot";
+        `import { openDatabase, queries, rowObjects, type SqlikeObject, type SqlikeParams, type SqlikeQueryName } from "@mizchi/sqlike/aot";
 const db = openDatabase();
 db.execute(queries.add, [1n, "a", 2.5]);
 db.execute(queries.add, [null, "b", null]);
@@ -214,6 +214,15 @@ const score: number = got.rows[0]![2];
 db.execute("nope");
 // @ts-expect-error no such column
 rowObjects(got)[0]!.tag;
+// A union of query names takes only parameters that every one of them accepts.
+const either = Math.random() < 0.5 ? queries.get : queries.stats;
+// @ts-expect-error get needs its parameter
+db.execute(either);
+// @ts-expect-error stats takes none
+db.execute(either, [1n]);
+declare const any: SqlikeQueryName;
+// @ts-expect-error any query
+db.execute(any);
 export { row, names, total, params, label, typed, score };
 `,
       ),
@@ -261,6 +270,13 @@ q.get(["x"]);
 db.values(queries.get);
 // @ts-expect-error rows of another query
 rowObjects(q, db.values(queries.stats));
+// @ts-expect-error the names are frozen
+q.names.reverse();
+const either = Math.random() < 0.5 ? queries.get : queries.stats;
+// @ts-expect-error get needs its parameter
+db.values(either);
+// @ts-expect-error get needs its parameter
+db.prepare(either).values();
 db.close();
 export { one, many, names, objects, stats };
 `,

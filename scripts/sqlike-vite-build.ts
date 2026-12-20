@@ -110,7 +110,7 @@ ${shared}  export const rowObjects: typeof import(${core}).rowObjects;
   const statement = connection
     ? `  /** A prepared SELECT of one catalog query. */
   export interface SqlikeStatement<N extends SqlikeQueryName> {
-    readonly names: SqlikeQueries[N]["names"];
+    readonly names: Readonly<SqlikeQueries[N]["names"]>;
     values(...params: SqlikeBind<N>): SqlikeRow<N>[];
     get(...params: SqlikeBind<N>): SqlikeRow<N> | undefined;
     finalize(): void;
@@ -132,7 +132,9 @@ ${queryTypes(result.metadata.queries, description).join("")}  }
   export type SqlikeParams<N extends SqlikeQueryName> = SqlikeQueries[N]["params"];
   export type SqlikeRow<N extends SqlikeQueryName> = SqlikeQueries[N]["row"];
   /** Parameters may be omitted only for a query that takes none. */
-  export type SqlikeBind<N extends SqlikeQueryName> = [] extends SqlikeParams<N> ? [params?: SqlikeParams<N>] : [params: SqlikeParams<N>];
+  export type SqlikeBindOne<N extends SqlikeQueryName> = [] extends SqlikeParams<N> ? [params?: SqlikeParams<N>] : [params: SqlikeParams<N>];
+  /** For a union of query names, the parameters every one of them accepts. */
+  export type SqlikeBind<N extends SqlikeQueryName> = (N extends SqlikeQueryName ? (bind: SqlikeBindOne<N>) => void : never) extends (bind: infer B extends unknown[]) => void ? B : never;
   export type SqlikeExecution<N extends SqlikeQueryName> = Omit<import(${core}).NativeExecution, "names" | "rows"> & { names: SqlikeQueries[N]["names"]; rows: SqlikeRow<N>[] };
   /** A result row keyed by column name, as rowObjects returns it. */
   export type SqlikeObject<N extends SqlikeQueryName> = SqlikeQueries[N]["object"];

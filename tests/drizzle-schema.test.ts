@@ -168,6 +168,17 @@ test("Drizzle column names, casing, views and custom columns", () => {
       ["type", "Events", "wide"],
     ],
   );
+  // Each definition of a table is named by its own columns.
+  const older = sqliteTable("events", { id: integer().primaryKey() });
+  const newer = sqliteTable("events", {
+    id: integer().primaryKey(),
+    startsAt: integer({ mode: "timestamp" }).notNull(),
+  });
+  const others = ["note", "bytes", "wide", "tag"].map((c) => ["extraColumn", "events", c]);
+  assert.deepEqual(
+    brief(compareDrizzleSchema(schema, [older, newer], { casing: "snake_case" })),
+    [["extraColumn", "events", "starts_at"], ...others, ...others],
+  );
   assert.throws(
     () => compareDrizzleSchema(schema, {}, { types: "exact" as never }),
     /declared or sound/,

@@ -50,12 +50,14 @@ export function compareDrizzleSchema(
     throw Error("describe types must be declared or sound");
   if (casing !== undefined && casing !== "snake_case" && casing !== "camelCase")
     throw Error("casing must be snake_case or camelCase");
-  const names = new CasingCache(casing);
   const tables = Object.values(drizzleSchema).filter(
     (value): value is SQLiteTable => is(value, SQLiteTable),
   );
   const configs = tables.map((table) => {
     const config = getTableConfig(table);
+    // Drizzle caches names by table name, so two definitions of one table
+    // each need their own cache.
+    const names = new CasingCache(casing);
     return {
       name: config.name,
       columns: config.columns.map((column) => ({
