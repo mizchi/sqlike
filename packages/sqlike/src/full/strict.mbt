@@ -71,13 +71,18 @@ impl @json.ToJson for Source with fn to_json(self) {
 }
 
 ///|
-fn validate_strict_columns(columns : Array[ColumnDef]) -> Unit raise SqlError {
+fn validate_strict_columns(
+  table : String,
+  columns : Array[ColumnDef],
+) -> Unit raise SqlError {
   guard FEATURE_STRICT else { fail("feature disabled: strictTables") }
   for col in columns {
+    let name = trace_unmarked(table) + "." + trace_unmarked(col.name)
+    guard col.declared != "" else { fail("missing datatype for " + name) }
     guard ["INT", "INTEGER", "REAL", "TEXT", "BLOB", "ANY"].contains(
       col.declared,
     ) else {
-      fail("unknown datatype for STRICT column: " + col.name)
+      fail("unknown datatype for " + name + ": \"" + col.declared + "\"")
     }
   }
 }
@@ -92,20 +97,25 @@ fn column_affinity(table : Table, col : ColumnDef) -> String {
 }
 
 ///|
+/// Whether a STRICT column can hold the value.
+fn strict_value(col : ColumnDef, value : Value) -> Bool {
+  match value {
+    Null => true
+    Integer(_) => ["INT", "INTEGER", "REAL", "ANY"].contains(col.declared)
+    Real(_) => ["REAL", "ANY"].contains(col.declared)
+    Text(_) => ["TEXT", "ANY"].contains(col.declared)
+    Blob(_) => ["BLOB", "ANY"].contains(col.declared)
+  }
+}
+
+///|
 fn check_strict_values(
   table : Table,
   values : Array[Value],
 ) -> Unit raise SqlError {
   guard FEATURE_STRICT else { fail("feature disabled: strictTables") }
   for i, col in table.columns {
-    let valid = match values[i] {
-      Null => true
-      Integer(_) => ["INT", "INTEGER", "REAL", "ANY"].contains(col.declared)
-      Real(_) => ["REAL", "ANY"].contains(col.declared)
-      Text(_) => ["TEXT", "ANY"].contains(col.declared)
-      Blob(_) => ["BLOB", "ANY"].contains(col.declared)
-    }
-    guard valid else {
+    guard strict_value(col, values[i]) else {
       fail("datatype constraint failed: " + table.name + "." + col.name)
     }
   }

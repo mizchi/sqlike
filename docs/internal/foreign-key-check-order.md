@@ -64,10 +64,8 @@ PRAGMA foreign_key_check;
 - **32-bitのSQLite**: 公式SQLite WASMなど32-bitのbuildは、hashの要素が31以上で表の順が違う。SQLikeは64-bitの本家に合わせる。
 - **履歴のない画像**: 論理画像・binary画像・AOT / defined catalogは記録の順を持たない。表の間に作ったview、最初のAUTOINCREMENTの表を消した後の`sqlite_sequence`の位置（AUTOINCREMENTの表が残っていなければ`sqlite_sequence`自体）は、本家が開き直した順と違うことがある。
 - **公開時の検査**: 本家の接続（node-databaseなど）はこの状態を公開でき、そのsnapshotは本家・SQLikeのどちらの受け側でも`importSnapshot`が導入できない（子への挿入が`no such table`で失敗し、呼び出し側のtransactionの中では`foreign_keys`を切れない）。
-- **未対応として拒否するALTER**: SQLikeが拒否するADD COLUMNのCHECK・生成列、生成列を持つschemaへのALTERは、hashを変えない。本家はこれらを成功しても失敗しても読み直す。RENAMEの名前の検査の後の失敗も読み直さない。
+- **未対応として拒否するALTER**: SQLikeが拒否する空の表への`ADD COLUMN … STORED`と`DEFAULT (random())`は、hashを変えない。本家はこれらを成功させて読み直す。その他のALTERの検査と読み直しは[本家と同じ](alter-table.md)。
 - **調査で見つけた別の差**（[TODO](../../TODO.md)に記録）:
   - WITHOUT ROWIDの表の制約`PRIMARY KEY(a DESC, b)`のDESCを捨てる。また、表を走査するSELECTは主キーのDESCを無視して昇順に返す（`foreign_key_check`とUPDATE FROMはDESCに従う）。
-  - `ALTER TABLE t RENAME COLUMN a TO a`を`duplicate column name`で拒否する（本家は成功する）。
-  - `ALTER TABLE t RENAME TO sqlite_x`が成功する（本家は`object name reserved for internal use`）。
   - 親の表を消した子に対し、外部キーの列を変えないUPDATEも`no such table`で失敗する（本家は成功する）。SQLikeの公開時の検査はこの状態を作るschemaの変更を拒否するため、外部キーを強制しない接続か、その状態の画像を開いた場合に起きる。また、子に書くtriggerを持つ文は、対象の行がなくても本家ではtriggerのcompileで失敗するが、SQLikeは成功する。
   - 外部キーの不一致の文言が`foreign key mismatch: c`（本家は`foreign key mismatch - "c" referencing "p"`）。

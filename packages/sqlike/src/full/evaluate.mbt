@@ -18,6 +18,8 @@ priv struct Binding {
   join_column : JoinColumn?
   // 0: ordinary/primitive; 1: direct TVF container; 2: relation provenance.
   json_value : Int32
+  // A trigger's new or old row: only a name qualified by new or old reads it.
+  pseudo : Bool
 }
 
 ///|
@@ -67,6 +69,7 @@ fn binding(name : String, value : Value) -> Binding {
     readable: true,
     join_column: None,
     json_value: 0,
+    pseudo: false,
   }
 }
 
@@ -91,7 +94,7 @@ fn find_binding(
       continue
     }
     if scope == "" {
-      if matches_identifier(b.qualifier, "excluded") {
+      if b.pseudo || matches_identifier(b.qualifier, "excluded") {
         continue
       }
       // Projected columns take precedence; retain the first duplicate label.
@@ -107,7 +110,13 @@ fn find_binding(
       found = Some(b)
     }
   }
-  guard !ambiguous else { fail("ambiguous column name: " + name) }
+  guard !ambiguous else {
+    fail(
+      "ambiguous column name: " +
+      (if qualifier == "" { "" } else { qualifier + "." }) +
+      name,
+    )
+  }
   found
 }
 
@@ -825,6 +834,7 @@ fn row_environment(
   table : Table,
   row : StoredRow,
   qualifier : String,
+  pseudo~ : Bool = false,
 ) -> Environment {
   let result = table.columns.mapi((i, c) => {
     qualifier,
@@ -837,6 +847,7 @@ fn row_environment(
     readable: true,
     join_column: None,
     json_value: 0,
+    pseudo,
   })
   if !table.without_rowid {
     let ipk = integer_primary(table)
@@ -857,6 +868,7 @@ fn row_environment(
           readable: true,
           join_column: None,
           json_value: 0,
+          pseudo,
         })
       }
     }
@@ -968,6 +980,7 @@ fn project(
         } else {
           0
         },
+        pseudo: false,
       })
     }
   }

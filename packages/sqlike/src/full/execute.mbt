@@ -320,12 +320,14 @@ fn conflict_row(
 }
 
 ///|
+/// A CHECK reads `row.id` as the rowid.
 fn check_row(
   store : Store,
   table : Table,
-  values : Array[Value],
+  row : StoredRow,
   params : Array[Value],
 ) -> Unit raise SqlError {
+  let values = row.values
   if FEATURE_STRICT && table.strict == Some(true) {
     check_strict_values(table, values)
   }
@@ -345,11 +347,7 @@ fn check_row(
     }
   }
   if !table.checks.is_empty() {
-    let ctx = evaluation(
-      store,
-      params,
-      row_environment(table, { id: 0L, values, }, table.name),
-    )
+    let ctx = evaluation(store, params, row_environment(table, row, table.name))
     for check in table.checks {
       if truth(evaluate(check, ctx)) == 0 {
         fail("CHECK constraint failed: " + table.name)
@@ -581,7 +579,7 @@ fn check_updated_row(
   policy~ : String? = None,
 ) -> Bool raise SqlError {
   let values = next.values
-  check_row(store, table, values, params) catch {
+  check_row(store, table, next, params) catch {
     SqlError(message) =>
       if policy == Some("ignore") && ignorable_row_constraint(message) {
         return false
@@ -1036,7 +1034,7 @@ fn insert_rows(
       after = generated_row(store, table, { id, values, })
       values = after.values
     }
-    check_row(store, table, values, params) catch {
+    check_row(store, table, { id, values, }, params) catch {
       SqlError(message) =>
         if stmt.conflict == "ignore" && ignorable_row_constraint(message) {
           return
@@ -1528,10 +1526,10 @@ fn execute_statement(
     | CreateTableAs(_, _, _)
     | CreateObject(_, _)
     | Drop(_, _, _)
-    | AddColumn(_, _, _)
-    | RenameColumn(_, _, _, _)
+    | AddColumn(_, _)
+    | RenameColumn(_, _, _, _, _)
     | RenameTable(_, _)
-    | DropColumn(_, _))
+    | DropColumn(_, _, _))
   if FEATURE_FOREIGN_KEYS && schema {
     // The hash as it was before this statement changed the schema.
     ignore(store_schema_hash(store))
@@ -1684,77 +1682,19 @@ fn execute_statement(
         PreparedDelete(name, predicate, returning),
         params,
       )
-    AddColumn(name, col, definition) => {
-      let table = get_table(store, name)
-      guard !has_generated_columns(table) &&
-        (!FEATURE_GENERATED_COLUMNS || !generated_column(col)) else {
-        fail("unsupported ALTER ADD with generated columns")
-      }
-      guard !table.columns.any(c => identifier(c.name) == identifier(col.name)) else {
-        fail("duplicate column name")
-      }
-      prepare_default(store, col)
-      guard table.rows.is_empty() || literal_default(col.default_value) else {
-        fail("Cannot add a column with non-constant default")
-      }
-      let value : Value = if table.rows.is_empty() {
-        Null
-      } else {
-        apply_affinity(
-          evaluate(col.default_value, evaluation(store, params, [])),
-          column_affinity(table, col),
-        )
-      }
-      guard !col.not_null || !(value is Null) || table.rows.is_empty() else {
-        fail("NOT NULL constraint failed")
-      }
-      // SQLite parses the STRICT type and checks the rows once it has
-      // rewritten and reloaded the schema.
-      schema_hash_rewritten(store)
-      if table.strict == Some(true) {
-        validate_strict_columns([col])
-      }
-      if FEATURE_STRICT && table.strict == Some(true) && !table.rows.is_empty() {
-        let candidate = { ..table, columns: [col], }
-        check_strict_values(candidate, [value])
-      }
-      table.columns.push(col)
-      replace_table_rows(
-        store,
-        table,
-        table.rows.map(row => { ..row, values: row.values + [value], }),
-      )
-      let bytes = @utf8.encode(table.sql)
-      let mut end = bytes.length() - 1
-      while end >= 0 && bytes[end] != b')' {
-        end -= 1
-      }
-      guard end >= 0 else { fail("corrupt table SQL") }
-      table.sql = @utf8.decode_lossy(bytes[0:end]) +
-        ", " +
-        definition +
-        @utf8.decode_lossy(bytes[end:])
-      schema_changed(store)
-      []
-    }
-    RenameColumn(name, old, new, quoted) => {
-      migrate_schema(store, name, name, old, new, false, quoted~)
-      []
-    }
-    RenameTable(name, next) => {
-      migrate_schema(store, name, next, "", "", false)
-      []
-    }
-    DropColumn(name, column) => {
-      migrate_schema(store, name, name, column, column, true)
+    AddColumn(_, _)
+    | RenameColumn(_, _, _, _, _)
+    | RenameTable(_, _)
+    | DropColumn(_, _, _) => {
+      execute_alter(store, stmt, params)
       []
     }
   }
   let reload = stmt
-    is (AddColumn(_, _, _)
-    | RenameColumn(_, _, _, _)
+    is (AddColumn(_, _)
+    | RenameColumn(_, _, _, _, _)
     | RenameTable(_, _)
-    | DropColumn(_, _))
+    | DropColumn(_, _, _))
   // CREATE ... IF NOT EXISTS and DROP ... IF EXISTS may change nothing, which
   // leaves `DBFLAG_SchemaChange` unset in a transaction.
   if schema &&
@@ -1763,7 +1703,7 @@ fn execute_statement(
       store,
       reload~,
       renamed=if stmt is RenameTable(from, to) {
-        Some((from, to))
+        Some((from.name, to))
       } else {
         None
       },

@@ -64,6 +64,13 @@ fn using_pairs(
     let ri = right
       .mapi((i, b) => (i, b))
       .filter(p => !p.1.hidden && identifier(p.1.name) == identifier(name))
+    guard !li.is_empty() && !ri.is_empty() else {
+      fail(
+        "cannot join using column " +
+        name +
+        " - column not present in both tables",
+      )
+    }
     guard li.length() == 1 &&
       ri.length() == 1 &&
       !pairs.any(p => p.0 == li[0].0) else {

@@ -80,38 +80,60 @@ fn unique_failure(table : Table, index : UniqueIndex) -> String {
 }
 
 ///|
-fn deterministic_index_expression(table : Table, e : Expr) -> Bool {
+/// Every operand is visited: SQLite names a column the table does not have
+/// before it rejects anything else in the expression.
+fn deterministic_index_operands(
+  table : Table,
+  operands : Array[Expr],
+) -> Bool raise SqlError {
+  let mut ok = true
+  for operand in operands {
+    if !deterministic_index_expression(table, operand) {
+      ok = false
+    }
+  }
+  ok
+}
+
+///|
+fn deterministic_index_expression(
+  table : Table,
+  e : Expr,
+) -> Bool raise SqlError {
   match e {
     Literal(_) | TruthLiteral(_) => true
-    Column("", name) =>
-      table.columns.any(c => matches_identifier(c.name, identifier(name)))
+    // An index cannot read the rowid: SQLite resolves its names to the
+    // table's columns only.
+    Column("", name) => {
+      guard table.columns.any(c => matches_identifier(c.name, identifier(name))) else {
+        fail("no such column: " + name)
+      }
+      true
+    }
     Unary(_, e) | Cast(e, _) => deterministic_index_expression(table, e)
     Collate(e, name) =>
-      ["binary", "nocase", "rtrim"].contains(identifier(name)) &&
-      deterministic_index_expression(table, e)
-    Binary(_, a, b) =>
-      deterministic_index_expression(table, a) &&
-      deterministic_index_expression(table, b)
-    Between(e, a, b) =>
       deterministic_index_expression(table, e) &&
-      deterministic_index_expression(table, a) &&
-      deterministic_index_expression(table, b)
-    Case(base, arms, other) =>
-      base.map(e => deterministic_index_expression(table, e)).unwrap_or(true) &&
-      arms.all(p => {
-        deterministic_index_expression(table, p.0) &&
-        deterministic_index_expression(table, p.1)
-      }) &&
-      deterministic_index_expression(table, other)
+      ["binary", "nocase", "rtrim"].contains(identifier(name))
+    Binary(_, a, b) => deterministic_index_operands(table, [a, b])
+    Between(e, a, b) => deterministic_index_operands(table, [e, a, b])
+    Case(base, arms, other) => {
+      let operands = base.map(b => [b]).unwrap_or([])
+      for arm in arms {
+        operands.push(arm.0)
+        operands.push(arm.1)
+      }
+      operands.push(other)
+      deterministic_index_operands(table, operands)
+    }
     Call(name, args) =>
+      deterministic_index_operands(table, args) &&
       [
         "abs", "typeof", "hex", "length", "lower", "upper", "ifnull", "coalesce",
         "json_extract", "substr", "substring", "instr", "replace", "trim", "ltrim",
         "rtrim", "concat", "concat_ws", "octet_length", "nullif", "iif", "if", "unicode",
         "char", "unhex", "sign", "round", "quote", "zeroblob", "in", "unistr", "unistr_quote",
         "likely", "unlikely", "likelihood",
-      ].contains(name) &&
-      args.all(e => deterministic_index_expression(table, e))
+      ].contains(name)
     _ => false
   }
 }

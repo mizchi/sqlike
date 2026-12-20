@@ -45,7 +45,7 @@ fn validate_store_rows(
       )
     }
     if table.strict == Some(true) {
-      validate_strict_columns(table.columns)
+      validate_strict_columns(table.name, table.columns)
     }
     guard !names.contains(schema_name_key("table", table.name)) &&
       table.columns.length() > 0 &&
@@ -70,7 +70,7 @@ fn validate_store_rows(
           guard !n.is_nan() else { fail("invalid Moon SQL image real") }
         }
       }
-      check_row(store, table, row.values, [])
+      check_row(store, table, row, [])
       guard conflict_row(store, table, row.values, Some(row.id)) is None else {
         fail("invalid Moon SQL image UNIQUE constraint")
       }

@@ -50,7 +50,8 @@ fn Parser::foreign_reference(p : Parser) -> ForeignReference raise SqlError {
       }
     } else if p.peek() == "not" &&
       p.position + 1 < p.tokens.length() &&
-      p.tokens[p.position + 1].word == "deferrable" {
+      p.tokens[p.position + 1].kind == 0 &&
+      identifier(p.tokens[p.position + 1].word) == "deferrable" {
       p.position += 2
       if p.take("initially") {
         if !p.take("immediate") {

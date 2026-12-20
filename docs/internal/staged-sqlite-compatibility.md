@@ -159,7 +159,7 @@ SQLite側も約6〜11%変動しており、絶対時間の増分を機能追加�
 - [x] **1. 集約内ORDER BY** — 文字列連結・JSON配列の順序指定。既存のJSON監査probeの拒否も解消する。任意機能`aggregateOrderBy`として追加。[対応範囲と容量](aggregate-order-by.md)
 - [x] **2. 行値比較** — 複合キー・カーソルページング、比較・BETWEEN・CASE・複合INを任意機能`rowValues`へ追加。NULL・affinity・collation・短絡評価を差分検証し、適合する索引では複合キー全体を探索する。[対応範囲と残り](row-values.md)
 - [x] **3. UPDATE FROM** — 任意機能`updateFrom`として、別表・集計結果・自己結合の更新、snapshot、trigger / FK、RETURNINGに対応。複数の元行が一致する入力は書き込み前に拒否する。[対応範囲・容量・計測](update-from.md)
-- [x] **4. 生成列（VIRTUALの初期範囲）** — 任意機能`generatedColumns`。依存順、JSON由来の値、制約・索引、再開、SQLite画像 / LTXを検証。STORED・REAL affinity・ALTER等は残す。[対応範囲と費用](generated-columns.md)
+- [x] **4. 生成列（VIRTUALの初期範囲）** — 任意機能`generatedColumns`。依存順、JSON由来の値、制約・索引、再開、SQLite画像 / LTXを検証。STORED・REAL affinity等は残す。生成列を持つ表のALTERは[本家と同じ規則](alter-table.md)で扱う。[対応範囲と費用](generated-columns.md)
 - [x] **5. json_each / json_treeの初期範囲** — 任意機能`jsonTableFunctions`。通常SQL JSONから独立し、相関JOIN・path・型・ID・失敗時rollbackを検証。JSONBや複合root等は残す。[対応範囲と費用](json-table-functions.md)
 - [x] **6. 式DEFAULT / CREATE TABLE AS SELECTの初期範囲** — 行ごとの不足列評価、CTASのmetadataと初期行、JSON / binary AOT、IndexedDB再開、SQLite画像 / LTXを比較。[対応・拒否範囲と測定](schema-expressions.md)。CTAS compound affinity等の後続はS06へ残す
 - [ ] **7. format / printf・日時等の追加関数** — consumerで必要な関数群から追加。書式処理・乱数・timezone・数学関数を一括でcoreへ入れない
@@ -185,7 +185,7 @@ window関数への引数内ORDER BY、`count(* ORDER BY …)`、scalar関数のO
 | [ ] S03 scalar拡張 | format / printfの`%j / %J`（3.54.1のみ）、random / randomblob、残る数学関数 | 書式処理・乱数源・数学関数群を別の任意実装にする。丸め・型・overflow、乱数源の注入と同期時の扱いを固定する |
 | [ ] S04 問い合わせの残り | trigger本体のUPDATE FROM、row valueのsubquery operand等の残り、CTE MATERIALIZED指定 | 行値の通常比較・BETWEEN・CASE・INは上記で追加。[先頭WITHのUPDATEと行値SET](update-with.md)も追加し、[文で一度だけ計算するCTE](cte-materialization.md)は計算時点を揃えられる形だけ受理する。必要なIRだけcompilerから記録。名前解決、複数一致、順序、実体化と非決定関数の評価回数を検証する |
 | [ ] S05 集約・windowの残り | 代表行規則の残り | 引数内ORDER BYは上記で追加。[named WINDOWとEXCLUDE](named-window.md)は既存windowFunctions内に追加。window拡張は既存windowFunctions内。集約拡張は容量に応じて分離し、既存の小さい集約を維持する。tie・NULL・frame・代表行の規則を本家と比較する |
-| [ ] S06 schema | VIRTUALのREAL affinity / ALTER・STORED生成列、引用付きDEFAULT式、CTAS compound affinity等の後続、TEMP、ATTACH / DETACH | schema compilerとruntime評価を分離。生成列は保存形式・再開時の再計算・table_xinfo・制約を含めて設計する。複数DB名前空間は独立した拡張にする |
+| [ ] S06 schema | VIRTUALのREAL affinity・STORED生成列、引用付きDEFAULT式、CTAS compound affinity等の後続、TEMP、ATTACH / DETACH | schema compilerとruntime評価を分離。生成列は保存形式・再開時の再計算・table_xinfo・制約を含めて設計する。複数DB名前空間は独立した拡張にする |
 | [ ] S07 trigger・競合 | BEFOREの書込、INSTEAD OF、RAISE(FAIL / ROLLBACK)、INSERT OR FAIL / ROLLBACK | 既存triggersに必要な追加能力を明示する。部分成功・文rollback・transaction rollbackを区別し、host transactionと同期journalの契約も検証する |
 | [ ] S08 JSON・日時の残り | JSON集約window・NULL label、json_each/treeの複合root等の残り、JSON5 / JSONB、timediff・timezone modifier | 通常JSONの小さい追加とtable-valued / JSONB / timezone実装を別に扱う。sqlJsonやdateTimeを選ぶだけで全拡張が入らない構成を目指す |
 | [ ] S09 管理・診断の残り | 索引宣言順・方向の保存、その他PRAGMA、ANALYZE、REINDEX、VACUUM、EXPLAIN、integrity_check | 不足するmetadataはversionと移行を含めて追加する。planner・整合性検査・保守処理は別entry。実際に検査・再構築せず成功扱いにする実装はしない |

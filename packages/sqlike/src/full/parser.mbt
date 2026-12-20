@@ -16,6 +16,9 @@ priv struct Parser {
   mut derived : Int32
   parameter_names : Map[String, Int32]
   mut depth : Int32
+  // The column names of PRIMARY KEY, UNIQUE and FOREIGN KEY table
+  // constraints, which a table keeps only as column positions.
+  listed : Array[String]
 }
 
 ///|
@@ -289,6 +292,7 @@ fn lex(sql : String) -> Parser raise SqlError {
     derived: 0,
     parameter_names: Map([]),
     depth: 0,
+    listed: [],
   }
 }
 
@@ -315,9 +319,10 @@ fn Parser::take(p : Parser, word : String) -> Bool {
 ///|
 fn Parser::expect(p : Parser, word : String) -> Unit raise SqlError {
   guard p.take(word) else {
-    fail(
-      "SQL syntax: expected " + word + ", found " + p.tokens[p.position].word,
-    )
+    let token = p.tokens[p.position]
+    // SQLite's parser reports a statement cut short this way.
+    guard token.kind != 4 || token.word != "" else { fail("incomplete input") }
+    fail("SQL syntax: expected " + word + ", found " + token.word)
   }
 }
 
@@ -329,6 +334,17 @@ fn Parser::name(p : Parser) -> String raise SqlError {
   }
   p.position += 1
   t.word
+}
+
+///|
+/// SQLite's `nm`: an identifier or a string.
+fn Parser::alter_name(p : Parser) -> String raise SqlError {
+  if p.tokens[p.position].kind == 1 {
+    p.position += 1
+    p.tokens[p.position - 1].word
+  } else {
+    p.name()
+  }
 }
 
 ///|
@@ -399,10 +415,11 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
     Literal(sql_number(token.word))
   } else if word == "null" {
     Literal(Null)
-  } else if word == "true" {
-    TruthLiteral(true)
-  } else if word == "false" {
-    TruthLiteral(false)
+  } else if (word == "true" || word == "false") &&
+    trace_split(token.word) is None {
+    // A traced `true` (`trace_lex`) stays a name: it reads a column of that
+    // name where one is in scope.
+    TruthLiteral(word == "true")
   } else if ["current_timestamp", "current_date", "current_time"].contains(word) {
     CurrentTime(
       if word == "current_timestamp" {
@@ -1240,7 +1257,7 @@ fn row_assignment_mismatch(columns : Int32, values : Int32) -> String {
 ///|
 fn Parser::column_def(
   p : Parser,
-) -> (ColumnDef, Bool, Bool, Array[Expr], ForeignReference?) raise SqlError {
+) -> (ColumnDef, Bool, Bool, Array[Expr], ForeignReference?, Bool) raise SqlError {
   let name = p.name()
   let types : Array[String] = []
   while p.tokens[p.position].kind == 0 &&
@@ -1248,7 +1265,7 @@ fn Parser::column_def(
           "primary", "not", "null", "unique", "check", "default", "references", "collate",
           "constraint", "generated", "as",
         ].contains(p.peek()) {
-    types.push(p.name())
+    types.push(trace_unmarked(p.name()))
   }
   let declared = types.join(" ").to_upper()
   let mut not_null = false
@@ -1259,6 +1276,7 @@ fn Parser::column_def(
   let mut default_value : Expr = Literal(Null)
   let mut default_source : String? = Some("")
   let mut generated : Expr? = None
+  let mut stored = false
   let mut collation = "binary"
   let checks : Array[Expr] = []
   let mut foreign : ForeignReference? = None
@@ -1295,10 +1313,10 @@ fn Parser::column_def(
       }
       generated = Some(p.expression(1))
       p.expect(")")
-      guard !p.take("stored") else {
-        fail("unsupported STORED generated column")
+      stored = p.take("stored")
+      if !stored {
+        ignore(p.take("virtual"))
       }
-      ignore(p.take("virtual"))
     } else if p.take("default") {
       let begin = p.position
       let token = p.tokens[begin]
@@ -1394,6 +1412,7 @@ fn Parser::column_def(
     auto,
     checks,
     foreign,
+    stored,
   )
 }
 
@@ -1483,23 +1502,28 @@ fn parse_statement(
           if p.take("foreign") {
             p.expect("key")
             let names = p.names()
+            p.listed.append(names)
             p.expect("references")
             references.push((names, p.foreign_reference()))
           } else if p.take("primary") {
             p.expect("key")
             for n in p.names(ordered=true) {
               primary.push(n)
+              p.listed.push(n)
             }
           } else if p.take("unique") {
-            uniques.push(p.names())
+            let names = p.names()
+            p.listed.append(names)
+            uniques.push(names)
           } else if p.take("check") {
             p.expect("(")
             checks.push(p.expression(1))
             p.expect(")")
           } else {
-            let (col, unique, auto, col_checks, fk) = p.column_def()
+            let (col, unique, auto, col_checks, fk, stored) = p.column_def()
+            guard !stored else { fail("unsupported STORED generated column") }
             guard !columns.any(c => identifier(c.name) == identifier(col.name)) else {
-              fail("duplicate column name")
+              fail("duplicate column name: " + trace_unmarked(col.name))
             }
             let index = columns.length()
             columns.push(col)
@@ -1531,7 +1555,13 @@ fn parse_statement(
                 break
               }
             }
-            guard i >= 0 else { fail("unknown foreign key column") }
+            guard i >= 0 else {
+              fail(
+                "unknown column \"" +
+                trace_unmarked(name) +
+                "\" in foreign key definition",
+              )
+            }
             i
           })
           foreign_keys.push(make_foreign_key(indices, reference))
@@ -1554,7 +1584,7 @@ fn parse_statement(
           }
         }
         if strict {
-          validate_strict_columns(columns)
+          validate_strict_columns(name, columns)
         }
         guard !without_rowid || !primary.is_empty() else {
           fail("PRIMARY KEY missing on WITHOUT ROWID table")
@@ -1879,33 +1909,67 @@ fn parse_statement(
     }
   } else if p.take("alter") {
     p.expect("table")
-    let table = p.name()
+    let first = p.alter_name()
+    let target : AlterTarget = if p.take(".") {
+      { schema: first, name: p.alter_name(), }
+    } else {
+      { schema: "", name: first, }
+    }
     if p.take("add") {
       ignore(p.take("column"))
       let start = p.tokens[p.position].start
-      let (col, unique, auto, checks, fk) = p.column_def()
-      guard col.primary == 0 &&
-        !unique &&
-        !auto &&
-        checks.is_empty() &&
-        fk is None else {
-        fail("unsupported ALTER ADD constraint")
+      let (column, unique, _, checks, foreign, stored) = p.column_def()
+      // SQLite inserts the text from the name to the end of the statement,
+      // comments included, less a final `;` and white space.
+      let next = p.tokens[p.position]
+      let mut end = if next.word == ";" || next.word == "" {
+        next.end
+      } else {
+        p.tokens[p.position - 1].end
       }
-      let end = p.tokens[p.position - 1].end
-      AddColumn(table, col, @utf8.decode_lossy(p.source[start:end]))
+      while end > start &&
+            (
+              p.source[end - 1] == b';' ||
+              p.source[end - 1] == b' ' ||
+              (p.source[end - 1] >= b'\t' && p.source[end - 1] <= b'\r')
+            ) {
+        end -= 1
+      }
+      AddColumn(target, {
+        column,
+        unique,
+        checks: !checks.is_empty(),
+        foreign: foreign is Some(_),
+        stored,
+        definition: @utf8.decode_lossy(p.source[start:end]),
+      })
     } else if p.take("drop") {
       ignore(p.take("column"))
-      DropColumn(table, p.name())
+      let token = p.tokens[p.position]
+      let name = p.alter_name()
+      DropColumn(
+        target,
+        @utf8.decode_lossy(p.source[token.start:token.end]),
+        name,
+      )
     } else {
       p.expect("rename")
       if p.take("to") {
-        RenameTable(table, p.name())
+        RenameTable(target, p.alter_name())
       } else {
         ignore(p.take("column"))
-        let old = p.name()
+        let token = p.tokens[p.position]
+        let old = p.alter_name()
         p.expect("to")
-        let quoted = p.tokens[p.position].kind == 2
-        RenameColumn(table, old, p.name(), quoted)
+        let quoted = p.tokens[p.position].kind == 1 ||
+          p.tokens[p.position].kind == 2
+        RenameColumn(
+          target,
+          @utf8.decode_lossy(p.source[token.start:token.end]),
+          old,
+          p.alter_name(),
+          quoted,
+        )
       }
     }
   } else {
