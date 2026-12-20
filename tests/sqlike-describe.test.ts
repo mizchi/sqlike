@@ -614,15 +614,10 @@ test("PRAGMA result types hold on native SQLite and the six paths", async () => 
     native.close();
     await Promise.all(paths.map((p) => p.close()));
   }
-  // The paths return native SQLite's rows; a foreign_key_check of every table
-  // lists them in another order (recorded in docs/internal/describe-types.md).
-  const key = (rows: Value[][]) =>
-    rows.map((row) => JSON.stringify(row, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
+  // The paths return native SQLite's rows in its order.
   for (const [r, result] of results.entries())
     for (const [i, rows] of result.entries())
-      if (pragmas[i]![0] === "PRAGMA foreign_key_check")
-        assert.deepEqual(key(rows).sort(), key(results[0]![i]!).sort(), `path ${r - 1}`);
-      else assert.deepEqual(rows, results[0]![i], `path ${r - 1}: ${pragmas[i]![0]}`);
+      assert.deepEqual(rows, results[0]![i], `path ${r - 1}: ${pragmas[i]![0]}`);
   assert.deepEqual(failures, []);
   // Every nullable PRAGMA column read NULL on some path.
   for (const [i, q] of d.entries())

@@ -365,17 +365,7 @@ fn execute_update_from(
   if from.hash is Some(hash) && hashed {
     update_from_buckets(hash, sources, integers, keys)
   }
-  let targets = table.rows.copy()
-  if table.without_rowid {
-    let fields = primary_key(table).map(i => {
-      column: i,
-      collation: table.columns[i].collation,
-      descending: table.columns[i].primary_desc.unwrap_or(false),
-    })
-    targets.sort_by((a, b) => compare_index_rows(store, fields, a, b))
-  } else {
-    targets.sort_by((a, b) => a.id.compare(b.id))
-  }
+  let targets = scan_rows(store, table)
   let pending : Array[PendingFromUpdate] = []
   let mut visits = 0
   for previous in targets {

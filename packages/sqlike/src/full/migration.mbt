@@ -278,6 +278,8 @@ fn migrate_schema(
       fail("table already exists")
     }
   } else if !drop {
+    // SQLite finds a duplicate name once the schema is rewritten.
+    schema_hash_rewritten(store)
     guard !table.columns.any(c => identifier(c.name) == identifier(new_column)) else {
       fail("duplicate column name")
     }
@@ -288,6 +290,8 @@ fn migrate_schema(
       !table.unique_keys.any(key => key.contains(index)) else {
       fail("cannot drop PRIMARY KEY or UNIQUE column")
     }
+    // SQLite finds the references to the column once the schema is rewritten.
+    schema_hash_rewritten(store)
   }
   let rename : Rename = {
     store: original,

@@ -317,6 +317,16 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
   }
   file.validate_pages()
   validate_image(candidate)
+  if FEATURE_FOREIGN_KEYS {
+    // The schema records in rowid order, as SQLite loads them.
+    candidate.schema_hash = Some(
+      schema_hash_of(
+        schema
+        .filter(entry => entry.kind == "table" || entry.kind == "view")
+        .map(entry => entry.name),
+      ),
+    )
+  }
   candidate
 }
 

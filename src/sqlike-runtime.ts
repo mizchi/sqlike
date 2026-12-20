@@ -2,6 +2,7 @@ import type { ResultCell, Value } from "./contract.ts";
 import type { BrowserDatabase } from "./backend-contract.ts";
 import { aotBindings, aotValue } from "./aot-values.ts";
 import { createSqlStatementCache } from "./sql-statement-cache.ts";
+import { missingForeignKeyParent } from "./foreign-key-parents.ts";
 /** Opaque handles belong to the injected generated runtime, including Wasm GC. */
 export interface CompiledRuntime<Handle = unknown> {
   aot_open(artifact: string, image: string): Handle;
@@ -111,8 +112,12 @@ export function openSql<Handle, PreparedHandle = unknown>(
     throw Error("runtime does not support SQL statement cache");
   let db = runtime.database_open(),
     active = false,
-    closed = false;
+    closed = false,
+    // The schema version whose foreign key parents need no check: the opened
+    // one, or the last one whose foreign keys named only existing tables.
+    parentsChecked: number;
   if (image !== undefined) checked(runtime.database_restore(db, image));
+  parentsChecked = runtime.database_version(db);
   const clearStatements = () => { statements?.clear(); };
   const restoreConnection = (before: Handle) => {
     runtime.database_copy_connection_state(before, db);
@@ -180,11 +185,16 @@ export function openSql<Handle, PreparedHandle = unknown>(
         const result = body();
         if (result && typeof (result as { then?: unknown }).then === "function")
           throw Error("transaction must be synchronous");
-        if (
-          execute("PRAGMA foreign_keys")[0]?.foreign_keys === 1n &&
-          execute("PRAGMA foreign_key_check").length
-        )
-          throw Error("FOREIGN KEY constraint failed");
+        if (execute("PRAGMA foreign_keys")[0]?.foreign_keys === 1n) {
+          if (execute("PRAGMA foreign_key_check").length)
+            throw Error("FOREIGN KEY constraint failed");
+          const version = runtime.database_version(db);
+          if (version !== parentsChecked) {
+            const missing = missingForeignKeyParent((sql) => execute(sql));
+            if (missing) throw Error(missing);
+            parentsChecked = version;
+          }
+        }
         return result;
       } catch (e) {
         restoreConnection(before);

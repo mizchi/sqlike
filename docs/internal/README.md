@@ -55,6 +55,7 @@
 | [group-order.md](group-order.md) | GROUP BYのgroupの順、本家が捨てるFROMのsubquery・view・CTEのORDER BYと平坦化、残る差 |
 | [group-resolution.md](group-resolution.md) | GROUP BYの列番号・AS名、WHERE / ON / HAVINGのAS名、collation付きkey、集約の結果列のsubqueryと外側の集約 |
 | [describe-types.md](describe-types.md) | DDLからのクエリ型推論（declared / sound）、本家で確かめた型・出所の規則、健全性の検査と見つかった値の差 |
+| [foreign-key-check-order.md](foreign-key-check-order.md) | `PRAGMA foreign_key_check`の表・行・外部キーの順序、schemaのhash表と読み直しの規則、32-bitと画像で残る差 |
 | [sqlike-app-features.md](sqlike-app-features.md) | 一般的なアプリ向けの追加機能 |
 | [sqlike-development.md](sqlike-development.md) | SQLike の互換性と速度 |
 | [sqlike-feature-profiles.md](sqlike-feature-profiles.md) | 機能を選択するランタイム |

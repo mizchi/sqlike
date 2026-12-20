@@ -23,6 +23,7 @@ pub fn database_autocommit(db : Database) -> Bool {
 ///|
 /// Rollback restores schema/data/dirty edits, retaining connection-local counters.
 fn restore_transaction(store : Store, state : Store) -> Unit {
+  schema_hash_rollback(store, state)
   let copy = copy_store(state)
   store.tables.clear()
   for table in copy.tables {
@@ -78,6 +79,7 @@ fn execute_transaction(
     } else {
       restore_transaction(store, tx.frames[0].store)
     }
+    schema_hash_commit(store)
     tx.frames.clear()
     tx.explicit = false
     store.deferred = false
@@ -102,6 +104,7 @@ fn execute_transaction(
       if tx.frames.is_empty() {
         store.deferred = false
         tx.explicit = false
+        schema_hash_commit(store)
       }
     }
   }

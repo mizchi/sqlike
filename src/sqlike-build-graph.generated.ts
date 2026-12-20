@@ -21,7 +21,8 @@ export const sqlikeBuildGraph = {
       "files": [
         "model.mbt",
         "row_pages.mbt",
-        "primary_index.mbt"
+        "primary_index.mbt",
+        "schema_hash.mbt"
       ]
     },
     {

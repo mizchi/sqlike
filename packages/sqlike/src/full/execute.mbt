@@ -359,61 +359,119 @@ fn check_row(
 }
 
 ///|
+/// Foreign key violations. For `PRAGMA foreign_key_check` (`check` is its
+/// table, "" for every table) as `pragma.c` codes it: the tables of the schema
+/// hash in order, each child row in scan order, and for a row its foreign keys
+/// in list order (`fkid` 0, the last one declared, first). The parent is named
+/// as REFERENCES wrote it, and a missing parent table fails every child key
+/// without NULL. Without `check` only whether one exists matters: tables with
+/// rows, and the deferred keys left out in a transaction when `immediate`.
 fn foreign_key_errors(
   store : Store,
   immediate~ : Bool = false,
-  definitions~ : Bool = false,
-  only_table~ : String? = None,
+  check~ : String? = None,
 ) -> Array[Environment] raise SqlError {
   if !FEATURE_FOREIGN_KEYS {
     return []
   }
+  // Views and the schema table are in SQLite's table hash but have no key.
+  let keyless = (name : String) => {
+    has_name(["sqlite_master", "sqlite_schema"], name) ||
+    store.objects.any(o => o.kind == "view" && same_name(o.name, name))
+  }
+  let tables = match check {
+    None => store.tables.filter(t => !t.rows.is_empty())
+    Some("") => schema_hash_tables(store)
+    Some(name) => if keyless(name) { [] } else { [get_table(store, name)] }
+  }
   let errors : Array[Environment] = []
-  for table in store.tables {
-    if (only_table is Some(name) && identifier(table.name) != identifier(name)) ||
-      (!definitions && table.rows.is_empty()) {
-      continue
-    }
-    for i, fk in table.foreign_keys {
+  for table in tables {
+    let keys : Array[(Int64, ForeignKey, Array[Int32], Table?)] = []
+    for k, fk in table.foreign_keys.rev() {
       if immediate &&
         !store.transactions.frames.is_empty() &&
         fk.initially_deferred == Some(true) {
         continue
       }
-      let parent = get_table(store, fk.parent)
-      let targets = foreign_targets(parent, fk)
-      guard unique_keys(store, parent).any(k => {
-        k.length() == targets.length() && targets.all(i => k.contains(i))
-      }) else {
-        fail("foreign key mismatch: " + table.name)
+      let parent = match
+        store.tables.search_by(t => same_name(t.name, fk.parent)) {
+        Some(i) => Some(store.tables[i])
+        // A view or schema table as parent; DML validation keeps its error.
+        None if keyless(fk.parent) =>
+          fail(
+            if check is None {
+              "no such table: " + fk.parent
+            } else {
+              "foreign key mismatch: " + table.name
+            },
+          )
+        // A missing parent table fails the keys without NULL, as in SQLite,
+        // whose writes to the child fail in `prepare_foreign_table` instead.
+        None => None
       }
-      let columns = foreign_columns(fk)
-      for row in table.rows {
-        if columns.any(i => row.values[i] is Null) {
+      if parent is Some(parent) {
+        let targets = foreign_targets(parent, fk)
+        guard unique_keys(store, parent).any(k => {
+          k.length() == targets.length() && targets.all(i => k.contains(i))
+        }) else {
+          fail("foreign key mismatch: " + table.name)
+        }
+      }
+      keys.push((k.to_int64(), fk, foreign_columns(fk), parent))
+    }
+    if keys.is_empty() {
+      continue
+    }
+    let rows = if check is None {
+      table.rows.iter()
+    } else {
+      scan_rows(store, table).iter()
+    }
+    for row in rows {
+      for key in keys {
+        let (fkid, fk, columns, parent) = key
+        if columns.any(i => row.values[i] is Null) ||
+          (
+            parent is Some(p) &&
+            p.rows.any(r => foreign_matches(store, p, r, row, fk))
+          ) {
           continue
         }
-        if !parent.rows.any(r => foreign_matches(store, parent, r, row, fk)) {
-          errors.push([
-            binding("table", Text(table.name)),
-            binding(
-              "rowid",
-              if table.without_rowid {
-                Null
-              } else {
-                Integer(row.id)
-              },
-            ),
-            binding("parent", Text(parent.name)),
-            binding(
-              "fkid",
-              Integer((table.foreign_keys.length() - 1 - i).to_int64()),
-            ),
-          ])
-        }
+        errors.push([
+          binding("table", Text(table.name)),
+          binding(
+            "rowid",
+            if table.without_rowid {
+              Null
+            } else {
+              Integer(row.id)
+            },
+          ),
+          binding("parent", Text(fk.parent)),
+          binding("fkid", Integer(fkid)),
+        ])
       }
     }
   }
   errors
+}
+
+///|
+/// A full scan in SQLite's order: rowid, or the PRIMARY KEY of a WITHOUT ROWID
+/// table with its collations and DESC.
+fn scan_rows(store : Store, table : Table) -> Array[StoredRow] {
+  let rows = table.rows.copy()
+  if table.without_rowid {
+    let fields = primary_key(table).map(i => {
+      column: i,
+      collation: table.columns[i].collation,
+      descending: table.columns[i].primary_desc.unwrap_or(false),
+    })
+    rows.sort_by((a, b) => compare_index_rows(store, fields, a, b))
+  } else {
+    rows.sort_by((a, b) => a.id.compare(b.id))
+  }
+  rows
 }
 
 ///|
@@ -1381,15 +1439,7 @@ fn execute_pragma(
     return rows
   }
   if name == "foreign_key_check" {
-    if table != "" {
-      let target = get_table(store, table)
-      return foreign_key_errors(
-        store,
-        definitions=true,
-        only_table=Some(target.name),
-      )
-    }
-    return foreign_key_errors(store, definitions=true)
+    return foreign_key_errors(store, check=Some(table))
   }
   if name == "schema_version" {
     guard value is None else { fail("schema_version is read only") }
@@ -1473,6 +1523,20 @@ fn execute_statement(
   stmt : ParsedStatement,
   params : Array[Value],
 ) -> Array[Environment] raise SqlError {
+  let schema = stmt
+    is (CreateTable(_, _)
+    | CreateTableAs(_, _, _)
+    | CreateObject(_, _)
+    | Drop(_, _, _)
+    | AddColumn(_, _, _)
+    | RenameColumn(_, _, _, _)
+    | RenameTable(_, _)
+    | DropColumn(_, _))
+  if FEATURE_FOREIGN_KEYS && schema {
+    // The hash as it was before this statement changed the schema.
+    ignore(store_schema_hash(store))
+  }
+  let objects = store.tables.length() + store.objects.length()
   let result : Array[Environment] = match stmt {
     Transaction(op, name) => return execute_transaction(store, op, name)
     Select(select) => return select_rows(store, select, params, 0)
@@ -1626,9 +1690,6 @@ fn execute_statement(
         (!FEATURE_GENERATED_COLUMNS || !generated_column(col)) else {
         fail("unsupported ALTER ADD with generated columns")
       }
-      if table.strict == Some(true) {
-        validate_strict_columns([col])
-      }
       guard !table.columns.any(c => identifier(c.name) == identifier(col.name)) else {
         fail("duplicate column name")
       }
@@ -1646,6 +1707,12 @@ fn execute_statement(
       }
       guard !col.not_null || !(value is Null) || table.rows.is_empty() else {
         fail("NOT NULL constraint failed")
+      }
+      // SQLite parses the STRICT type and checks the rows once it has
+      // rewritten and reloaded the schema.
+      schema_hash_rewritten(store)
+      if table.strict == Some(true) {
+        validate_strict_columns([col])
       }
       if FEATURE_STRICT && table.strict == Some(true) && !table.rows.is_empty() {
         let candidate = { ..table, columns: [col], }
@@ -1682,6 +1749,25 @@ fn execute_statement(
       migrate_schema(store, name, name, column, column, true)
       []
     }
+  }
+  let reload = stmt
+    is (AddColumn(_, _, _)
+    | RenameColumn(_, _, _, _)
+    | RenameTable(_, _)
+    | DropColumn(_, _))
+  // CREATE ... IF NOT EXISTS and DROP ... IF EXISTS may change nothing, which
+  // leaves `DBFLAG_SchemaChange` unset in a transaction.
+  if schema &&
+    (reload || objects != store.tables.length() + store.objects.length()) {
+    schema_hash_update(
+      store,
+      reload~,
+      renamed=if stmt is RenameTable(from, to) {
+        Some((from, to))
+      } else {
+        None
+      },
+    )
   }
   result
 }
@@ -1755,6 +1841,7 @@ fn database_exec_inner(
         if tracks_changes {
           previous.last_rowid = db.store.last_rowid
         }
+        schema_hash_failed(previous, db.store)
         db.store = previous
         if tracks_changes {
           db.store.triggers.failed_statement = true

@@ -352,6 +352,7 @@ impl Binary for Store with fn read(r) {
     primary_indexes: Map([]),
     declaration_sources: Map([]),
     generated_plans: Map([]),
+    schema_hash: None,
     dirty: dirty_state(),
     transactions: transaction_runtime(),
     triggers: trigger_runtime(),
