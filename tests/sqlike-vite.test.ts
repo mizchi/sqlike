@@ -514,6 +514,17 @@ const db=openDatabase(); window.demo={value:db.execute(queries.get,['x']).rows[0
         },
       });
       await server.listen();
+      // Chokidar drops a change to a file within 50 ms of the previous one
+      // (`_throttle`; nothing is emitted later), and Vite reports a broken
+      // import of main.ts in about that time.
+      let mainChanged = 0;
+      server.watcher.on("change", (file) => {
+        if (resolve(file) === main) mainChanged = Date.now();
+      });
+      const pastThrottle = () =>
+        new Promise((done) =>
+          setTimeout(done, Math.max(0, mainChanged + 100 - Date.now())),
+        );
       const page = await browser.newPage();
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -599,6 +610,7 @@ const db=openDatabase(); window.demo={value:db.execute(queries.get,['x']).rows[0
         "SQLIKE_AOT_MIXED_MODE",
       );
       await expect(page.locator("vite-error-overlay")).toContainText("legacy.ts");
+      await pastThrottle();
       await writeFile(main, mainSource);
       await page
         .locator("vite-error-overlay")
