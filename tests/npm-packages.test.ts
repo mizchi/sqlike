@@ -303,6 +303,13 @@ assert.deepEqual(db.values('SELECT id,title FROM task'),[[1n,'ok']]);
   const prepared=await openDrizzlePrepared(DefinedDatabase,compiled);
   assert.deepEqual((await prepared.execute('add',{id:1n})).rows,[[1n,'compiled']]);
   await prepared.close();
+  // The compiler entry recognizes the custom columns of the adapter entry.
+  const {compareDrizzleSchema}=await import('@mizchi/sqlike/drizzle/compiler');
+  const {sqliteInt64}=await import('@mizchi/sqlike/drizzle');
+  const wide=sqliteTable('wide',{id:integer().primaryKey(),n:sqliteInt64()});
+  const differences=compareDrizzleSchema([ddl,'CREATE TABLE wide(id INTEGER PRIMARY KEY,n REAL)'],{task,wide});
+  assert.deepEqual(differences.map(d=>[d.kind,d.table,d.column]),[['type','wide','n']]);
+  assert.match(differences[0].message,/sqliteInt64 reads only integer/);
 }
 {
   // Relational queries build JSON in SQL, so they need the full engine.

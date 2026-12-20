@@ -28,6 +28,16 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 `declared`は整数演算の桁あふれを仮定せず、読むREALの値は有限とする。`sound`では整数の`+ - * /`がREALになりうる。無限大に出会いうる算術（`inf - inf`、`inf * 0`、`inf / inf`、REALの`sum` / `total` / `avg`）はNaNになり、本家はNULLを返すので、`sound`ではNULL可にする。REAL / TEXT / BLOBは無限大を読みうる（`'1e999'`）。`declared`はREALの算術が無限大へ桁あふれしないとも仮定するが、式に書いた無限大のリテラルは式のどこにあっても数える（`(1e999 + 0) * 0`、`total(CASE … THEN 1e999 ELSE -1e999 END)`はNULL可）。
 
+### CHECK制約
+
+本家はaffinityで変換した後の値でCHECKを評価し、偽の行だけを拒否する（NULLは通す）。INSERT / UPDATEごとに検査し、ALTER TABLE ADD COLUMNも既存の行を検査する（SQLikeは制約付きのADD COLUMNを拒否する）。`check_admits`は、列の各記憶クラス（NULLを含む）について、表の全CHECKを{真, 偽, NULL}の集合として3値論理で抽象評価し、どれかが必ず偽になるクラスを除く。読むのは`typeof(列)`とtext literalの比較（`=` / `==` / `IS` / `!=` / `<>` / `IS NOT` / `IN`）、`列 IS [NOT] NULL`、AND / OR / NOTだけで、それ以外の式は3値すべてを取りうるとする。`typeof()`の結果は照合順序を持たないので、literalとはBINARYで比べる（`'TEXT'`は一致しない。`COLLATE`付きのliteralは読まない）。列は表名で修飾してもよい。結果は上の表の型と交わる。`declared`で交わりが空（JSON列に`typeof(j) = 'text'`）なら、CHECKが`sound`の型から許すものを使う。NULLを除けばNOT NULLと同じ扱いで、INSERT / UPDATEのパラメータもNULLを許さない。`PRAGMA ignore_check_constraints`は本家にだけあり、使わずに書いたデータを仮定する。
+
+### PRAGMA
+
+catalogが読めるPRAGMAの結果列は、本家の`pragma.c`が埋める型にする。NULLになるのは`index_info` / `index_xinfo`の式とrowidのkeyの`name`、既定値のない列の`dflt_value`、親の主キーを暗黙に参照する外部キーの`to`、WITHOUT ROWIDの子の`foreign_key_check`の`rowid`だけ。`index_xinfo`の`coll`はrowidのkeyでも`BINARY`。
+
+検査（`tests/sqlike-describe.test.ts`）では、遅延外部キーの違反をtransaction内に置き、15のPRAGMAを本家と6経路で実行して、値が型に入ること、NULL可の列が実際にNULLを返すこと、各経路の行が本家と一致することを確かめる。表を指定しない`foreign_key_check`だけは行の順序が違う（既存の差）。本家は表をschemaのhashの順（10表未満では作成の逆順、それ以上はbucketの数がallocatorに依存する）に、各表で行ごとに外部キーを定義の逆順に調べる。SQLikeは表を作成順に、外部キーごとに全行を調べる。
+
 ## 本家で確かめた規則
 
 3.53.4 / 3.54.1の`sqlite3_column_table_name` / `origin_name` / `decltype`と値を[プローブ](#検証)で確かめ、推論規則にした。
@@ -51,6 +61,14 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 `tests/sqlike-vite-types.test.ts`は、このページの検証と同じコーパス（`tests/compatibility/describe-corpus.ts`）をVite pluginでビルドし、生成したengineが空・宣言に従うデータ（`declared`）・敵対データ（`sound`）で返す全ての値と列名が、d.tsに書いた型に入ることを確かめる。d.tsの各行が`describeCatalog`の結果と一致することも見る。execute / connectionの両APIで、型の合う呼出しが通り、型の違う引数・引数の不足と過多・NULL可の列の非NULL扱い・未知のクエリと列が型エラーになることを`tsc`で確かめる。
 
+## Drizzleのschemaとの差
+
+`scripts/drizzle-schema-check.ts`の`compareDrizzleSchema`は、Drizzleの各table（`is(value, SQLiteTable)`の値）を`getTableConfig`で読み、列名を`CasingCache`の`getColumnCasing`で決める。tableごとに`SELECT * FROM t`、列ごとに`INSERT INTO t(c) VALUES (?)`を一つのcatalogにして`describeCatalog`へ渡す。読取りが`error`ならmissingTable。列はASCIIの大文字小文字を畳んだ名前で対応させ、対応しないDrizzle列はmissingColumn、残ったDDL列はextraColumn。型は列のclass（`columnType`）が読む記憶クラス、つまりDrizzleがその列に書き、その列のTSの型へ戻すものに、DDL列の`types`が入らなければ差にする。booleanにREALの1.0を読むと`true`になるが、Drizzleが書かない値なので差に含める。NULLは、Drizzleの`notNull`とDDL列の`nullable`（nullable）、Drizzleが書きうるNULLとINSERTのパラメータの`nullable`（notNull、INTEGER PRIMARY KEYと、INSERTできないview・生成列は除く）で比べる。SQLikeが読めないDDL（列の`ON CONFLICT`、`VARCHAR(10)`のような引数付きの型名など）は`describeCatalog`と同じく`SQL describe: …`で失敗する。
+
+SQLikeの`sqliteBytes` / `sqliteInt64`は`adapters/drizzle-columns.ts`に置き、Drizzleが列に保持する`fromDriver`の関数で見分ける（`sqlikeColumnReads`）。npmの各entryはこのmoduleをchunkで共有するので、`@mizchi/sqlike/drizzle`の列を`@mizchi/sqlike/drizzle/compiler`で見分けられる（`tests/npm-packages.test.ts`）。それ以外の`customType`は`fromDriver`が任意なので型を検査しない。
+
+`tests/drizzle-schema.test.ts`は、差の種類・文言・casing・view・独自列をgoldenで固定し、健全性を検査する。16種類のDrizzle列（標準15種と独自列1種）×9つの宣言型（INTEGER / REAL / TEXT / BLOB / NUMERIC / なし / BOOLEAN / DATETIME / JSON）とSTRICTの5型の表へ、NULLと敵対データの19値を全列に入れる。本家と6経路が同じ値を受理・拒否して同じ行を返すこと、本家・公式SQLite WASM・SQLike JS / Wasmの4 clientでDrizzleが列ごとに同じ結果を返すことを確かめる。そのうえで両モードについて、型の差がない列では、記述した型に入る値（`declared`は宣言に従う値、`sound`は全ての値）が列のTSの型に読めるか、安全でない整数のRangeError・JSON / BigIntとして読めない文字列のSyntaxErrorで拒否されることを見る。差が挙げる記憶クラスは実際にその列に入ることも確かめる。検査した値は`declared`で874、`sound`で464。
+
 ## 検証
 
 `tests/sqlike-describe.test.ts`。
@@ -70,7 +88,5 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 ## 残り
 
-- Drizzleのschemaと推論結果の差の検査。
-- `sound`で`CHECK(typeof(x) = 'integer')`などのCHECK制約による型の絞り込み。
-- PRAGMAの結果の型（現在は全型・NULL可）。
+- CHECK制約の絞り込みは`typeof()`と`IS [NOT] NULL`だけを読む。列どうしを組み合わせた推論（`CHECK(typeof(c) = 'real' OR typeof(a) = 'text')`と`typeof(a) = 'integer'`からcをREALに絞る）、`COLLATE`付きのliteral、範囲の比較は扱わない。
 - SQLikeが拒否する文（主キーへの関数従属によるbare columnなど）は`error`になる。

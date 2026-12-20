@@ -26,7 +26,6 @@ import {
   BaseSQLiteDatabase,
   SQLiteSyncDialect,
   SQLiteTransaction,
-  customType,
 } from "drizzle-orm/sqlite-core";
 import {
   SQLiteSession,
@@ -335,23 +334,7 @@ function requireSynchronousResult<T>(result: T): T {
   return result;
 }
 
-export const sqliteBytes = customType<{
-  data: Uint8Array;
-  driverData: Uint8Array;
-}>({
-  dataType: () => "blob",
-  toDriver: (value) => value.slice(),
-  fromDriver: (value) => Uint8Array.from(value),
-});
-export const sqliteInt64 = customType<{ data: bigint; driverData: bigint }>({
-  dataType: () => "integer",
-  toDriver: (value) => value,
-  fromDriver: (value) => {
-    if (typeof value !== "bigint")
-      throw TypeError("expected int64 driver value");
-    return value;
-  },
-});
+export { sqliteBytes, sqliteInt64 } from "./drizzle-columns.ts";
 
 type Schema = TablesRelationalConfig;
 type Config<T extends Record<string, unknown>> = Pick<

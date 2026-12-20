@@ -2,7 +2,7 @@
 
 `describeCatalog()` reads a catalog's DDL and named queries and returns the storage classes and nullability of each query's parameters and result columns. Names are resolved by SQLike's own SQL preparation, the same code that runs the query, so `*`, views, CTEs, USING joins, GROUP BY numbers and AS names resolve as they do at run time. No database is opened and no row is read.
 
-Unreleased. It runs in Node (`@mizchi/sqlike/compiler`). The [Vite plugin](vite-aot.md#generated-types-and-reports) writes these types into its generated declarations.
+Unreleased. It runs in Node (`@mizchi/sqlike/compiler`). The [Vite plugin](vite-aot.md#generated-types-and-reports) writes these types into its generated declarations, and [`compareDrizzleSchema`](drizzle.md#ddlとの差の検査) uses them to find where Drizzle table definitions disagree with the DDL.
 
 ```ts
 import { describeCatalog } from '@mizchi/sqlike/compiler';
@@ -52,6 +52,21 @@ describeCatalog(source, { types: 'sound' });
 
 A column is NOT NULL when it is declared NOT NULL, is the INTEGER PRIMARY KEY, or is part of the PRIMARY KEY of a STRICT or WITHOUT ROWID table. Other PRIMARY KEY columns allow NULL, as in SQLite.
 
+### CHECK constraints
+
+SQLite rejects a row when one of its CHECK constraints is false, after the column affinity has converted the value. A CHECK that tests `typeof()` of a column narrows that column's type in both modes:
+
+```sql
+CREATE TABLE events(
+  id INTEGER PRIMARY KEY,
+  at INTEGER CHECK(typeof(at) = 'integer'),              -- bigint
+  note TEXT CHECK(note IS NULL OR typeof(note) = 'text'), -- string | null
+  score CHECK(typeof(score) IN ('integer', 'real'))       -- bigint | number
+)
+```
+
+The CHECK may compare `typeof(column)` with a text literal (`=`, `==`, `IS`, `!=`, `<>`, `IS NOT`, `IN`, `NOT IN`), test `column IS [NOT] NULL`, and combine these with AND, OR and NOT. Any other part of a CHECK is taken to be possibly true, so `CHECK(typeof(a) = 'integer' OR a > 0)` does not narrow `a`. A column is narrowed by each CHECK on its own: a class is excluded only when a CHECK is false for it whatever the other columns hold. Under `declared`, a CHECK that admits none of the declared classes, such as `typeof(j) = 'text'` on a JSON column, gives the classes it admits. The narrowing assumes the data was written with `PRAGMA ignore_check_constraints` off.
+
 ## What is typed
 
 - **Expressions and functions**: operators, CASE, CAST, COLLATE, LIKE / GLOB, IN, EXISTS, the scalar, date, JSON and window functions SQLike implements, with each function's NULL rules (`x / 0` and `date('bad')` are NULL; `hex`, `quote`, `typeof`, `concat` never are). `x % y` is NULL when `y` reads as the integer 0, as `7 % 0.5` does. `iif(c1, v1, c2, v2, …, [else])` is the union of its values, nullable without an else. `TRUE` and `FALSE` take the type of a column of that name when there is one. `abs(text)` is REAL; `sum` is INTEGER over integers, REAL over reals.
@@ -61,6 +76,7 @@ A column is NOT NULL when it is declared NOT NULL, is the INTEGER PRIMARY KEY, o
 - **Subqueries**: a scalar subquery is nullable unless it always returns one row (no FROM, or an aggregate without GROUP BY, and no LIMIT 0, OFFSET or HAVING).
 - **CTEs, views, FROM subqueries, VALUES and compounds**: a compound unions the types of its arms. A recursive CTE is typed to a fixpoint.
 - **`json_each` / `json_tree`, `sqlite_schema` and RETURNING.**
+- **PRAGMA**: the result columns of the PRAGMAs a catalog can read (`table_info`, `table_xinfo`, `index_list`, `index_info`, `index_xinfo`, `foreign_key_list`, `foreign_key_check`, `encoding`, `schema_version`, `foreign_keys`, `defer_foreign_keys`, `recursive_triggers`), as SQLite fills them. Only these may be NULL: the name of an expression or rowid key in `index_info` / `index_xinfo`, `dflt_value` of a column without a default, `to` of a foreign key to the parent's primary key, and the `rowid` of a WITHOUT ROWID child in `foreign_key_check`.
 - **Parameters**: a parameter takes the types of what it is compared with (`=`, `<`, IS, LIKE, IN, BETWEEN, a CASE base) or written to (INSERT VALUES, the result columns of every arm of INSERT SELECT after `*` expands, UPDATE SET). UPDATE … FROM types SET and WHERE against the target joined to the FROM sources. LIMIT and OFFSET take integers. A value compared with IS, or written to a nullable column or the INTEGER PRIMARY KEY, may be NULL. A parameter with no such context accepts any value.
 
 ## The result
@@ -82,8 +98,7 @@ A schema SQLike cannot load throws `SQL describe: …`.
 
 ## Limits
 
-- PRAGMA results are not typed (any value, nullable).
-- CHECK constraints such as `CHECK(typeof(x) = 'integer')` do not narrow `sound` types.
+- CHECK constraints narrow types only through `typeof()` and `IS [NOT] NULL` tests (see [CHECK constraints](#check-constraints)).
 - `declared` can be wrong for data that does not conform: a non-STRICT INTEGER column can hold `'abc'`, and a REAL column `1e999`. Use STRICT tables or `sound` when that matters.
 - Types are inferred per statement; they do not track values across statements.
 

@@ -6,6 +6,8 @@ import { nativeValues } from "./compatibility/native-values.ts";
 import { sixPaths } from "./compatibility/six-paths.ts";
 import {
   adversarial,
+  adversarialValues,
+  classOf,
   conforming,
   mismatches,
   reads,
@@ -111,8 +113,7 @@ test("declared types: result columns and parameters", () => {
     "[bigint, string, bigint | number | string | Uint8Array | null, string | null, number | null]",
     "[string, bigint | null]",
     "[bigint, bigint | null, bigint]",
-    // PRAGMA results are not typed.
-    "[bigint | number | string | Uint8Array | null]",
+    "[bigint]",
     "[]",
   ]);
   assert.deepEqual(
@@ -377,4 +378,255 @@ test("describe failures", () => {
       ),
     /declared or sound/,
   );
+});
+
+// CHECK constraints that test typeof() of a column, or IS [NOT] NULL, narrow
+// its type; SQLite rejects a row when a CHECK is false, after the column
+// affinity converts the value. Each column has a table of its own, so a value
+// one CHECK rejects does not keep the others from being stored.
+const checks: [string, string, string, string][] = [
+  // [declared type, CHECK, declared rowType, sound rowType]
+  ["INTEGER", "typeof(v) = 'integer'", "bigint", "bigint"],
+  ["TEXT", "v IS NULL OR typeof(v) = 'text'", "string | null", "string | null"],
+  ["", "typeof(v) IN ('integer', 'real')", "bigint | number", "bigint | number"],
+  ["REAL", "typeof(v) <> 'text' AND v IS NOT NULL", "number", "number | Uint8Array"],
+  ["BLOB", "typeof(v) NOT IN ('null', 'blob')", "bigint | number | string", "bigint | number | string"],
+  // JSON reads INTEGER and REAL under `declared`; the CHECK admits only TEXT.
+  ["JSON", "typeof(v) == 'text'", "string", "string"],
+  ["", "NOT (typeof(v) IS 'blob' OR typeof(v) IS 'null')", "bigint | number | string", "bigint | number | string"],
+  ["TEXT", "'text' = typeof(c7.v)", "string", "string"],
+  ["INTEGER", "v IS NOT NULL", "bigint", "bigint | number | string | Uint8Array"],
+  // Not narrowed: other expressions, and an OR with one.
+  ["INTEGER", "v > 0", "bigint | null", "bigint | number | string | Uint8Array | null"],
+  ["TEXT", "typeof(v) = 'text' OR v > 5", "string | null", "string | Uint8Array | null"],
+  ["TEXT", "typeof(v) = 'TEXT' COLLATE NOCASE", "string | null", "string | Uint8Array | null"],
+];
+const checkSchema = [
+  ...checks.map(
+    ([type, check], i) =>
+      `CREATE TABLE c${i}(id INTEGER PRIMARY KEY, v ${type} CHECK(${check}))`,
+  ),
+  "CREATE TABLE cs(id INTEGER PRIMARY KEY, v ANY CHECK(typeof(v) != 'blob')) STRICT",
+  "CREATE TABLE cp(id INTEGER PRIMARY KEY, a, b, c, CHECK(typeof(a) = 'integer' AND typeof(b) = 'text'), CHECK(typeof(c) = 'real' OR typeof(a) = 'text'))",
+];
+const checkTables = [...checks.map((_, i) => `c${i}`), "cs"];
+
+test("CHECK constraints on typeof() and NULL narrow column types", () => {
+  for (const [m, types] of (["declared", "sound"] as const).entries()) {
+    const d = described(
+      describeCatalog(
+        {
+          schema: checkSchema,
+          queries: [
+            ...checkTables.map((t) => ({ name: t, sql: `SELECT v FROM ${t}` })),
+            { name: "cp", sql: "SELECT a, b, c FROM cp" },
+            { name: "add", sql: "INSERT INTO c0(v) VALUES (?)" },
+            { name: "set", sql: "UPDATE c1 SET v = ? WHERE id = ?" },
+          ],
+        },
+        { types },
+      ),
+    );
+    assert.deepEqual(
+      d.slice(0, checks.length + 1).map((q) => q.rowType),
+      [...checks.map((c) => `[${c[2 + m]}]`), "[bigint | number | string | null]"],
+      types,
+    );
+    // Each column is narrowed by its own CHECKs alone: c stays any value,
+    // although a TEXT a, the other way to pass the second CHECK, fails the first.
+    assert.equal(
+      d[checks.length + 1]!.rowType,
+      "[bigint, string, bigint | number | string | Uint8Array | null]",
+    );
+    assert.equal(d.at(-2)!.paramsType, "[bigint | number]");
+    assert.equal(d.at(-1)!.paramsType, "[string | null, bigint | number]");
+  }
+});
+
+test("CHECK-narrowed types hold for every value native SQLite and the six paths store", async () => {
+  const values = ["NULL", ...adversarialValues];
+  const steps = [
+    ...checkTables.flatMap((t) =>
+      values.map((v, i) => ({
+        name: `${t}_${i}`,
+        sql: `INSERT INTO ${t}(v) VALUES(${v})`,
+        write: true,
+      })),
+    ),
+    ...checkTables.map((t) => ({
+      name: `r_${t}`,
+      sql: `SELECT v FROM ${t} ORDER BY id`,
+      write: false,
+    })),
+  ];
+  const native = new NodeDatabase(":memory:", false);
+  const paths = await sixPaths(checkSchema, steps);
+  const failures: string[] = [];
+  let stored = 0;
+  try {
+    checkSchema.forEach((sql) => native.raw.exec(sql));
+    const accepted = steps.map((step) => {
+      if (!step.write) return true;
+      try {
+        native.raw.exec(step.sql);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    const rows = new Map(
+      checkTables.map((t) => [t, nativeValues(native, `SELECT v FROM ${t} ORDER BY id`)]),
+    );
+    for (const [p, path] of paths.entries()) {
+      for (const [i, step] of steps.entries())
+        if (step.write)
+          assert.equal(
+            await path.execute(step.name).then(
+              () => true,
+              () => false,
+            ),
+            accepted[i],
+            `path ${p}: ${step.sql}`,
+          );
+      for (const t of checkTables)
+        assert.deepEqual(await path.execute(`r_${t}`), rows.get(t), `path ${p}: ${t}`);
+    }
+    for (const types of ["declared", "sound"] as const) {
+      const d = described(
+        describeCatalog(
+          {
+            schema: checkSchema,
+            queries: checkTables.map((t) => ({ name: t, sql: `SELECT v FROM ${t}` })),
+          },
+          { types },
+        ),
+      );
+      // `declared` holds for values of the declared type; when the CHECKs
+      // admit none of them, it takes what they admit of `sound`.
+      const plain = described(
+        describeCatalog(
+          {
+            schema: checkSchema
+              .filter((sql) => !sql.startsWith("CREATE TABLE cp"))
+              .map((sql) => sql.replace(/ CHECK\(.*\)\)/, ")")),
+            queries: checkTables.map((t) => ({ name: t, sql: `SELECT v FROM ${t}` })),
+          },
+          { types },
+        ),
+      );
+      for (const [i, t] of checkTables.entries()) {
+        const all = rows.get(t)!;
+        stored += all.length;
+        const own = plain[i]!.columns[0]!;
+        const kept =
+          types === "sound" || d[i]!.columns[0]!.types.some((c) => !own.types.includes(c))
+            ? all
+            : all.filter((row) =>
+                row[0] === null ? own.nullable : own.types.includes(classOf(row[0]!)!),
+              );
+        failures.push(...mismatches(d[i]!, kept, `${types} ${t}`));
+      }
+    }
+  } finally {
+    native.close();
+    await Promise.all(paths.map((p) => p.close()));
+  }
+  assert.deepEqual(failures, []);
+  assert.ok(stored > 100, `${stored} rows stored`);
+});
+
+// The PRAGMAs a catalog may read, with foreign key violations (one in a
+// WITHOUT ROWID child), expression and partial indexes, generated columns and
+// defaults, so every nullable result column holds NULL on some row. The
+// foreign keys are deferred, so the violations stand until the transaction
+// ends, on native SQLite and on every path, which all enforce foreign keys.
+const deferred = "DEFERRABLE INITIALLY DEFERRED";
+const pragmaSchema = [
+  "CREATE TABLE p(id INTEGER PRIMARY KEY, k TEXT UNIQUE)",
+  `CREATE TABLE ch(id INTEGER PRIMARY KEY, p_id INTEGER REFERENCES p(id) ON DELETE CASCADE ${deferred}, pk TEXT REFERENCES p ${deferred}, n INT NOT NULL DEFAULT 3, g INT AS (n * 2))`,
+  `CREATE TABLE wch(k TEXT PRIMARY KEY, p_id INTEGER REFERENCES p(id) ${deferred}) WITHOUT ROWID`,
+  "CREATE INDEX ch_expr ON ch(lower(pk), n DESC)",
+  "CREATE UNIQUE INDEX ch_part ON ch(n COLLATE NOCASE) WHERE n > 0",
+];
+const pragmaSeed = [
+  "INSERT INTO p VALUES(1, 'a')",
+  "BEGIN",
+  "INSERT INTO ch(id, p_id, pk, n) VALUES(1, 1, NULL, 1), (2, 9, 'x', 2)",
+  "INSERT INTO wch VALUES('w', 8)",
+];
+const pragmas: [string, string][] = [
+  ["PRAGMA table_info(ch)", "[bigint, string, string, bigint, string | null, bigint]"],
+  ["PRAGMA table_xinfo(ch)", "[bigint, string, string, bigint, string | null, bigint, bigint]"],
+  ["PRAGMA index_list(ch)", "[bigint, string, bigint, string, bigint]"],
+  ["PRAGMA index_info(ch_expr)", "[bigint, bigint, string | null]"],
+  ["PRAGMA index_xinfo(ch_expr)", "[bigint, bigint, string | null, bigint, string, bigint]"],
+  ["PRAGMA index_xinfo(ch_part)", "[bigint, bigint, string | null, bigint, string, bigint]"],
+  ["PRAGMA foreign_key_list(ch)", "[bigint, bigint, string, string, string | null, string, string, string]"],
+  ["PRAGMA foreign_key_check", "[string, bigint | null, string, bigint]"],
+  ["PRAGMA foreign_key_check(wch)", "[string, bigint | null, string, bigint]"],
+  ["PRAGMA table_info(nosuch)", "[bigint, string, string, bigint, string | null, bigint]"],
+  ["PRAGMA encoding", "[string]"],
+  ["PRAGMA schema_version", "[bigint]"],
+  ["PRAGMA foreign_keys", "[bigint]"],
+  ["PRAGMA defer_foreign_keys", "[bigint]"],
+  ["PRAGMA recursive_triggers", "[bigint]"],
+];
+
+test("PRAGMA result types hold on native SQLite and the six paths", async () => {
+  const d = described(
+    describeCatalog({
+      schema: pragmaSchema,
+      queries: pragmas.map(([sql], i) => ({ name: `p${i}`, sql })),
+    }),
+  );
+  assert.deepEqual(
+    d.map((q) => [q.kind, q.rowType]),
+    pragmas.map(([, rowType]) => ["pragma", rowType]),
+  );
+  const steps = [
+    ...pragmaSeed.map((sql, i) => ({ name: `seed${i}`, sql, write: true })),
+    ...pragmas.map(([sql], i) => ({ name: `p${i}`, sql })),
+    { name: "rollback", sql: "ROLLBACK", write: true },
+  ];
+  const native = new NodeDatabase(":memory:", false);
+  const paths = await sixPaths(pragmaSchema, steps);
+  const failures: string[] = [];
+  const nulls = new Set<string>();
+  const results: Value[][][][] = [];
+  try {
+    [...pragmaSchema, ...pragmaSeed].forEach((sql) => native.raw.exec(sql));
+    results.push(pragmas.map(([sql]) => nativeValues(native, sql)));
+    native.raw.exec("ROLLBACK");
+    for (const path of paths) {
+      for (const [i] of pragmaSeed.entries()) await path.execute(`seed${i}`);
+      const rows: Value[][][] = [];
+      for (const [i] of pragmas.entries()) rows.push(await path.execute(`p${i}`));
+      await path.execute("rollback");
+      results.push(rows);
+    }
+    for (const [r, result] of results.entries())
+      for (const [i, rows] of result.entries()) {
+        failures.push(...mismatches(d[i]!, rows, `${r ? `path ${r - 1}` : "native"} ${pragmas[i]![0]}`));
+        for (const row of rows)
+          row.forEach((v, c) => v === null && nulls.add(`${i}.${c}`));
+      }
+  } finally {
+    native.close();
+    await Promise.all(paths.map((p) => p.close()));
+  }
+  // The paths return native SQLite's rows; a foreign_key_check of every table
+  // lists them in another order (recorded in docs/internal/describe-types.md).
+  const key = (rows: Value[][]) =>
+    rows.map((row) => JSON.stringify(row, (_, v) => (typeof v === "bigint" ? `${v}n` : v)));
+  for (const [r, result] of results.entries())
+    for (const [i, rows] of result.entries())
+      if (pragmas[i]![0] === "PRAGMA foreign_key_check")
+        assert.deepEqual(key(rows).sort(), key(results[0]![i]!).sort(), `path ${r - 1}`);
+      else assert.deepEqual(rows, results[0]![i], `path ${r - 1}: ${pragmas[i]![0]}`);
+  assert.deepEqual(failures, []);
+  // Every nullable PRAGMA column read NULL on some path.
+  for (const [i, q] of d.entries())
+    for (const [c, column] of q.columns.entries())
+      if (column.nullable && i !== 9)
+        assert.ok(nulls.has(`${i}.${c}`), `${pragmas[i]![0]} ${column.name}`);
 });
