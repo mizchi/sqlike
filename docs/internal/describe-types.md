@@ -36,7 +36,7 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 catalogが読めるPRAGMAの結果列は、本家の`pragma.c`が埋める型にする。NULLになるのは`index_info` / `index_xinfo`の式とrowidのkeyの`name`、既定値のない列の`dflt_value`、親の主キーを暗黙に参照する外部キーの`to`、WITHOUT ROWIDの子の`foreign_key_check`の`rowid`だけ。`index_xinfo`の`coll`はrowidのkeyでも`BINARY`。
 
-検査（`tests/sqlike-describe.test.ts`）では、遅延外部キーの違反をtransaction内に置き、15のPRAGMAを本家と6経路で実行して、値が型に入ること、NULL可の列が実際にNULLを返すこと、各経路の行が本家と一致することを確かめる。表を指定しない`foreign_key_check`だけは行の順序が違う（既存の差）。本家は表をschemaのhashの順（10表未満では作成の逆順、それ以上はbucketの数がallocatorに依存する）に、各表で行ごとに外部キーを定義の逆順に調べる。SQLikeは表を作成順に、外部キーごとに全行を調べる。
+検査（`tests/sqlike-describe.test.ts`）では、遅延外部キーの違反をtransaction内に置き、15のPRAGMAを本家と6経路で実行して、値が型に入ること、NULL可の列が実際にNULLを返すこと、各経路の行が本家と一致することを確かめる。表を指定しない`foreign_key_check`も行の順序まで本家と同じ（[規則](foreign-key-check-order.md)）。
 
 ## 本家で確かめた規則
 

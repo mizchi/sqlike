@@ -1,6 +1,6 @@
 # TODO
 
-更新: 2026-12-18。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0。公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
+更新: 2026-12-20。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0。公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
 
 優先順と完了条件はここで管理し、仕様・過去の測定は[状態台帳](docs/internal/status-and-improvement-plan.md)と各詳細ページへ残す。チェックは実装・必要な検証が完了したときだけ付ける。未対応の明示拒否は許容するが、成功した値・型・列名・順序と失敗後の状態を変えない。
 
@@ -57,11 +57,13 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **C02後続（subqueryの外側の集約とsubqueryから読むAS名）**: 引数が外側のSELECTの列だけを読む集約を、本家の`sqlite3ReferencesSrcList`と同じくそのSELECTのgroupで計算する内部の参照に置き換えた（`SELECT (SELECT sum(t.w)) FROM t`は1行）。結果列のsubqueryに移る集約はSELECTを集約にし、HAVING・ORDER BYのものは集約するSELECTのgroupで計算し、単一MIN / MAXの代表行の判定にも数える。置けない場所（WHERE・ON・GROUP BY・集約しないSELECTのORDER BY・集約の引数・windowと同じSELECT）は本家の文言で拒否する。WHERE・ON・GROUP BY・HAVINGのsubqueryの名前は、本家の`lookupName`と同じく間のFROMになければ囲むSELECTのAS名として、結果列を置いた場所で読み、collation・affinity・JSON subtypeとエラーを保つ。ORDER BYのsubqueryから集約の結果列・MIN / MAXのSELECTのAS名を読む形と、AS名のコピーが持ち込むsubqueryも受理した。150文を6経路で、本家と同じ文言のエラー17文を差分検証し、残る拒否30文の非変更と本家3.53.4 / 3.54.1の一致、describeCatalogの型の健全性も確認。集約を置けない場所のEXISTSの結果列に移る集約、FROMのsubquery・CTE越しのAS名、CTEの本体・FROMのsubquery・subqueryのGROUP BYから移る集約、RIGHT / FULL JOIN USINGの片方の名前のkeyは残る差として明示拒否。NULLIF・行値の照合順序をCAST・単項+・AS名のコピー越しに本家と揃え、関数呼出しのないcatalogのAOT buildでもAS名のコピーを評価でき、CRUDだけのAOT buildからはsubqueryの機能ごと外した。[規則と残る差](docs/internal/group-resolution.md#外側の集約)
 - [x] **T01（DDLに対する型推論）**: `describeCatalog(source, { types })`で、DDLと名前付きクエリから各クエリのパラメータ・結果列のstorage class・NULL可否・出所（表・列・宣言型）とTypeScriptのtupleを返す。名前はengineのprepareと同じ処理で解決する。既定の`declared`は宣言型を信頼し、`sound`はSTRICT・NOT NULL・INTEGER PRIMARY KEY・affinityの変換だけを仮定する。出所69文を本家の列metadataと、60の読取りと4つのRETURNINGの全ての値を本家と6経路で、空・宣言どおり・全storage class・無限大のデータに対して検査。検査で見つかった`abs()`のTEXT / BLOB（本家は常にREAL）と、TEXTをREALとして読むときと単項マイナスの負のゼロの差も直した。[利用方法](docs/describe-types.md) / [規則と検証](docs/internal/describe-types.md)
 - [x] **T01後続（Vite d.ts・行のmapper・Drizzle・CHECK・PRAGMA）**: Vite pluginのd.tsを`describeCatalog`の型でクエリごとに型付けし（`execute` / `prepare` / `values` / `get`の引数と行。`rowObjects()`は列名をkeyにしたobjectを返し、`types: false`で以前の型に戻せる）、生成したengineが返す全ての値と列名がd.tsの型に入ることと、型の合わない呼出しを`tsc`が拒否することを確かめた。`compareDrizzleSchema`はDrizzleのtableとDDLを比べ、表・列の過不足、Drizzleの列が読まない記憶クラス、NULLの両方向の不一致を報告する。16種類のDrizzle列×14の宣言型で、差のない列が許される全ての値を列のTSの型へ読むか明示的に拒否することを、本家・公式SQLite WASM・SQLike JS / Wasmと6経路の値で検査した。`typeof()`と`IS [NOT] NULL`を調べるCHECKで両モードの型を絞り、catalogが読む12のPRAGMAの結果を型付けして、本家と6経路の値で検査した。表を指定しない`foreign_key_check`の行の順序が本家と違うことを見つけ、記録した。[Vite](docs/vite-aot.md) / [Drizzle](docs/drizzle.md#ddlとの差の検査) / [規則と検証](docs/internal/describe-types.md)
+- [x] **C03（`foreign_key_check`の行の順序）**: 表を指定しない`PRAGMA foreign_key_check`を、本家の`hash.c`を再現したschemaのhash表の順に表を、走査順（rowid、WITHOUT ROWIDは主キーのcollation・DESC）に行を、行ごとに`fkid`の順に外部キーを調べるようにした。hashは接続内のCREATE / DROP、ALTER TABLEの読み直し（`sqlite_master`を書き換えた後の失敗を含む）、schemaを変えたtransactionのROLLBACK / ROLLBACK TO、SQLite画像の記録の順を追う。bucketの数がpointer幅とallocatorに依存する点は64-bitの本家に合わせ、32-bitの公式WASMとは31要素以上で違うことを記録した。親は書いた名前で返し、親のない外部キーとviewの親も本家に合わせた。本家（3.53.4 / 3.54.1）との接続内・import・論理画像の復元・乱数の履歴の比較と、6経路で検査した。[規則と残る差](docs/internal/foreign-key-check-order.md)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
 | 順番 | ID / 優先度 | 作業 | 完了の判断 |
 | --- | --- | --- | --- |
-| 1 | C03 / P3 | `foreign_key_check`の行の順序 | 表を指定しない`PRAGMA foreign_key_check`の行を本家と同じ順（表はschemaのhashの順、各表で行ごとに外部キーを定義の逆順）にする。10表以上でallocatorに依存する本家の順序の扱いを決め、6経路で差分検証する。[現状](docs/internal/describe-types.md#pragma) |
+| 1 | C03後続 / P3 | WITHOUT ROWIDの主キーのDESC | 表の制約`PRIMARY KEY(a DESC, b)`のDESCを保持し（INTEGER PRIMARY KEYの索引の作成順の規則は変えない）、表を走査するSELECTを主キーの索引の順（collation・DESC）で返す。6経路で差分検証する。[現状](docs/internal/foreign-key-check-order.md#残る差) |
+| 2 | C03後続 / P3 | ALTER TABLEの名前の検査 | `RENAME COLUMN a TO a`を本家と同じく成功させ、`RENAME TO sqlite_x`を`object name reserved for internal use`で拒否する。失敗後のschemaの読み直しも本家と比べる。[現状](docs/internal/foreign-key-check-order.md#残る差) |
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）
 

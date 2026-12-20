@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: e128c1b49a9d989cfc11a6138d27f4b439d81b45b53e967e271d3c0a81325cee
+// Source SHA256: 3d3ea9a17f1ff4069cc91397ff567e96f65982148ddd694889d8568c42fe9c6d
 
 // Source: aggregate_filter.mbt
 
@@ -2468,6 +2468,7 @@ impl Binary for Store with fn read(r) {
     primary_indexes: Map([]),
     declaration_sources: Map([]),
     generated_plans: Map([]),
+    schema_hash: None,
     dirty: dirty_state(),
     transactions: transaction_runtime(),
     triggers: trigger_runtime(),
@@ -8302,61 +8303,109 @@ fn check_row(
 }
 
 ///|
+/// Foreign key violations. For `PRAGMA foreign_key_check` (`check` is its
+/// table, "" for every table) as `pragma.c` codes it: the tables of the schema
+/// hash in order, each child row in scan order, and for a row its foreign keys
+/// in list order (`fkid` 0, the last one declared, first). The parent is named
+/// as REFERENCES wrote it, and a missing parent table fails every child key
+/// without NULL. Without `check` only whether one exists matters: tables with
+/// rows, the deferred keys left out in a transaction when `immediate`, and a
+/// missing parent table fails.
 fn foreign_key_errors(
   store : Store,
   immediate~ : Bool = false,
-  definitions~ : Bool = false,
-  only_table~ : String? = None,
+  check~ : String? = None,
 ) -> Array[Environment] raise SqlError {
   if !FEATURE_FOREIGN_KEYS {
     return []
   }
+  // Views and the schema table are in SQLite's table hash but have no key.
+  let keyless = (name : String) => {
+    has_name(["sqlite_master", "sqlite_schema"], name) ||
+    store.objects.any(o => o.kind == "view" && same_name(o.name, name))
+  }
+  let tables = match check {
+    None => store.tables.filter(t => !t.rows.is_empty())
+    Some("") => schema_hash_tables(store)
+    Some(name) => if keyless(name) { [] } else { [get_table(store, name)] }
+  }
   let errors : Array[Environment] = []
-  for table in store.tables {
-    if (only_table is Some(name) && identifier(table.name) != identifier(name)) ||
-      (!definitions && table.rows.is_empty()) {
-      continue
-    }
-    for i, fk in table.foreign_keys {
+  for table in tables {
+    let keys : Array[(Int64, ForeignKey, Array[Int32], Table?)] = []
+    for k, fk in table.foreign_keys.rev() {
       if immediate &&
         !store.transactions.frames.is_empty() &&
         fk.initially_deferred == Some(true) {
         continue
       }
-      let parent = get_table(store, fk.parent)
-      let targets = foreign_targets(parent, fk)
-      guard unique_keys(store, parent).any(k => {
-        k.length() == targets.length() && targets.all(i => k.contains(i))
-      }) else {
-        fail("foreign key mismatch: " + table.name)
+      let parent = match
+        store.tables.search_by(t => same_name(t.name, fk.parent)) {
+        Some(i) => Some(store.tables[i])
+        None if check is None => Some(get_table(store, fk.parent))
+        None if keyless(fk.parent) =>
+          fail("foreign key mismatch: " + table.name)
+        None => None
       }
-      let columns = foreign_columns(fk)
-      for row in table.rows {
-        if columns.any(i => row.values[i] is Null) {
+      if parent is Some(parent) {
+        let targets = foreign_targets(parent, fk)
+        guard unique_keys(store, parent).any(k => {
+          k.length() == targets.length() && targets.all(i => k.contains(i))
+        }) else {
+          fail("foreign key mismatch: " + table.name)
+        }
+      }
+      keys.push((k.to_int64(), fk, foreign_columns(fk), parent))
+    }
+    let rows = if check is None {
+      table.rows.iter()
+    } else {
+      scan_rows(store, table).iter()
+    }
+    for row in rows {
+      for key in keys {
+        let (fkid, fk, columns, parent) = key
+        if columns.any(i => row.values[i] is Null) ||
+          (
+            parent is Some(p) &&
+            p.rows.any(r => foreign_matches(store, p, r, row, fk))
+          ) {
           continue
         }
-        if !parent.rows.any(r => foreign_matches(store, parent, r, row, fk)) {
-          errors.push([
-            binding("table", Text(table.name)),
-            binding(
-              "rowid",
-              if table.without_rowid {
-                Null
-              } else {
-                Integer(row.id)
-              },
-            ),
-            binding("parent", Text(parent.name)),
-            binding(
-              "fkid",
-              Integer((table.foreign_keys.length() - 1 - i).to_int64()),
-            ),
-          ])
-        }
+        errors.push([
+          binding("table", Text(table.name)),
+          binding(
+            "rowid",
+            if table.without_rowid {
+              Null
+            } else {
+              Integer(row.id)
+            },
+          ),
+          binding("parent", Text(fk.parent)),
+          binding("fkid", Integer(fkid)),
+        ])
       }
     }
   }
   errors
+}
+
+///|
+/// A full scan in SQLite's order: rowid, or the PRIMARY KEY of a WITHOUT ROWID
+/// table with its collations and DESC.
+fn scan_rows(store : Store, table : Table) -> Array[StoredRow] {
+  let rows = table.rows.copy()
+  if table.without_rowid {
+    let fields = primary_key(table).map(i => {
+      column: i,
+      collation: table.columns[i].collation,
+      descending: table.columns[i].primary_desc.unwrap_or(false),
+    })
+    rows.sort_by((a, b) => compare_index_rows(store, fields, a, b))
+  } else {
+    rows.sort_by((a, b) => a.id.compare(b.id))
+  }
+  rows
 }
 
 ///|
@@ -9324,15 +9373,7 @@ fn execute_pragma(
     return rows
   }
   if name == "foreign_key_check" {
-    if table != "" {
-      let target = get_table(store, table)
-      return foreign_key_errors(
-        store,
-        definitions=true,
-        only_table=Some(target.name),
-      )
-    }
-    return foreign_key_errors(store, definitions=true)
+    return foreign_key_errors(store, check=Some(table))
   }
   if name == "schema_version" {
     guard value is None else { fail("schema_version is read only") }
@@ -9416,6 +9457,19 @@ fn execute_statement(
   stmt : ParsedStatement,
   params : Array[Value],
 ) -> Array[Environment] raise SqlError {
+  let schema = stmt
+    is (CreateTable(_, _)
+    | CreateTableAs(_, _, _)
+    | CreateObject(_, _)
+    | Drop(_, _, _)
+    | AddColumn(_, _, _)
+    | RenameColumn(_, _, _, _)
+    | RenameTable(_, _)
+    | DropColumn(_, _))
+  if FEATURE_FOREIGN_KEYS && schema {
+    // The hash as it was before this statement changed the schema.
+    ignore(store_schema_hash(store))
+  }
   let result : Array[Environment] = match stmt {
     Transaction(op, name) => return execute_transaction(store, op, name)
     Select(select) => return select_rows(store, select, params, 0)
@@ -9569,9 +9623,6 @@ fn execute_statement(
         (!FEATURE_GENERATED_COLUMNS || !generated_column(col)) else {
         fail("unsupported ALTER ADD with generated columns")
       }
-      if table.strict == Some(true) {
-        validate_strict_columns([col])
-      }
       guard !table.columns.any(c => identifier(c.name) == identifier(col.name)) else {
         fail("duplicate column name")
       }
@@ -9589,6 +9640,12 @@ fn execute_statement(
       }
       guard !col.not_null || !(value is Null) || table.rows.is_empty() else {
         fail("NOT NULL constraint failed")
+      }
+      // SQLite parses the STRICT type and checks the rows once it has
+      // rewritten and reloaded the schema.
+      schema_hash_rewritten(store)
+      if table.strict == Some(true) {
+        validate_strict_columns([col])
       }
       if FEATURE_STRICT && table.strict == Some(true) && !table.rows.is_empty() {
         let candidate = { ..table, columns: [col], }
@@ -9625,6 +9682,21 @@ fn execute_statement(
       migrate_schema(store, name, name, column, column, true)
       []
     }
+  }
+  if schema {
+    schema_hash_update(
+      store,
+      reload=stmt
+        is (AddColumn(_, _, _)
+        | RenameColumn(_, _, _, _)
+        | RenameTable(_, _)
+        | DropColumn(_, _)),
+      renamed=if stmt is RenameTable(from, to) {
+        Some((from, to))
+      } else {
+        None
+      },
+    )
   }
   result
 }
@@ -9698,6 +9770,7 @@ fn database_exec_inner(
         if tracks_changes {
           previous.last_rowid = db.store.last_rowid
         }
+        schema_hash_failed(previous, db.store)
         db.store = previous
         if tracks_changes {
           db.store.triggers.failed_statement = true
@@ -18778,6 +18851,8 @@ fn migrate_schema(
       fail("table already exists")
     }
   } else if !drop {
+    // SQLite finds a duplicate name once the schema is rewritten.
+    schema_hash_rewritten(store)
     guard !table.columns.any(c => identifier(c.name) == identifier(new_column)) else {
       fail("duplicate column name")
     }
@@ -18788,6 +18863,8 @@ fn migrate_schema(
       !table.unique_keys.any(key => key.contains(index)) else {
       fail("cannot drop PRIMARY KEY or UNIQUE column")
     }
+    // SQLite finds the references to the column once the schema is rewritten.
+    schema_hash_rewritten(store)
   }
   let rename : Rename = {
     store: original,
@@ -19265,6 +19342,9 @@ priv struct Store {
   index_probes : Map[String, Int32]
   declaration_sources : Map[String, Array[String]]
   generated_plans : Map[String, GeneratedPlan]
+  // SQLite's schema hash, which orders PRAGMA foreign_key_check; None until a
+  // schema statement or the PRAGMA needs it.
+  mut schema_hash : SchemaHash?
   mut dirty : DirtyState
   transactions : TransactionRuntime
   triggers : TriggerRuntime
@@ -19460,6 +19540,7 @@ pub fn database_open() -> Database {
       primary_indexes: Map([]),
       declaration_sources: Map([]),
       generated_plans: Map([]),
+      schema_hash: None,
       dirty: dirty_state(),
       transactions: transaction_runtime(),
       triggers: trigger_runtime(),
@@ -19525,6 +19606,7 @@ fn copy_store(store : Store) -> Store {
     } else {
       Map([])
     },
+    schema_hash: store.schema_hash.map(hash => hash.copy()),
     dirty: { ..store.dirty, edits: store.dirty.edits.copy(), },
     transactions: {
       frames: store.transactions.frames.copy(),
@@ -31599,6 +31681,299 @@ fn sql_round(value : Double, places : Int32) -> Double {
   }
 }
 
+// Source: schema_hash.mbt
+
+///|
+/// SQLite keeps the tables, views and `sqlite_sequence` of a schema in a hash
+/// table (`hash.c`), and an unqualified `PRAGMA foreign_key_check` visits the
+/// tables in its iteration order. This replays that table as a 64-bit build
+/// with an exact allocator lays it out: 16-byte buckets, at most 64 of them
+/// under the default 1024-byte `SQLITE_MALLOC_SOFT_LIMIT`. Derived state; it
+/// is rebuilt from `records` wherever SQLite reloads the schema.
+priv struct SchemaHash {
+  // Names in iteration order, and their hashes. The elements of a bucket are
+  // contiguous and its chain starts at the first of them.
+  order : Array[String]
+  codes : Array[Int32]
+  mut size : Int32
+  // Table-like schema records in creation (rowid) order, without
+  // `sqlite_master`, which a load inserts first.
+  records : Array[String]
+  // Loads so far, to tell whether a failed statement reloaded the schema.
+  mut loads : Int32
+  // `DBFLAG_SchemaChange`: the open transaction ran a schema statement, so
+  // ROLLBACK and ROLLBACK TO reload the schema. A commit clears it.
+  mut changed : Bool
+}
+
+///|
+fn same_name(a : String, b : String) -> Bool {
+  identifier(a) == identifier(b)
+}
+
+///|
+fn has_name(names : Array[String], name : String) -> Bool {
+  names.any(n => same_name(n, name))
+}
+
+///|
+/// `insertElement`: before the first element of its bucket, else first.
+fn SchemaHash::place(self : SchemaHash, name : String, code : Int32) -> Unit {
+  let mut at = 0
+  if self.size > 0 {
+    let size = self.size.reinterpret_as_uint()
+    for i, c in self.codes {
+      if c.reinterpret_as_uint() % size == code.reinterpret_as_uint() % size {
+        at = i
+        break
+      }
+    }
+  }
+  self.order.insert(at, name)
+  self.codes.insert(at, code)
+}
+
+///|
+/// `sqlite3HashInsert` of a new key, with `rehash` to at most 64 buckets.
+fn SchemaHash::insert(self : SchemaHash, name : String) -> Unit {
+  let mut code = 0U
+  for b in @utf8.encode(name) {
+    code = (code + (b.to_int().reinterpret_as_uint() & 0xdfU)) * 0x9e3779b1U
+  }
+  let count = self.order.length() + 1
+  if count >= 5 && count > 2 * self.size {
+    let size = if count * 3 > 64 { 64 } else { count * 3 }
+    if size != self.size {
+      self.size = size
+      let order = self.order.copy()
+      let codes = self.codes.copy()
+      self.order.clear()
+      self.codes.clear()
+      for i, n in order {
+        self.place(n, codes[i])
+      }
+    }
+  }
+  self.place(name, code.reinterpret_as_int())
+}
+
+///|
+/// `removeElement`; an emptied table drops its buckets.
+fn SchemaHash::remove(self : SchemaHash, name : String) -> Unit {
+  guard self.order.search_by(n => same_name(n, name)) is Some(i) else { return }
+  ignore(self.order.remove(i))
+  ignore(self.codes.remove(i))
+  if self.order.is_empty() {
+    self.size = 0
+  }
+}
+
+///|
+/// `sqlite3InitOne`: `sqlite_master`, then each record in rowid order.
+fn SchemaHash::load(self : SchemaHash) -> Unit {
+  self.order.clear()
+  self.codes.clear()
+  self.size = 0
+  self.loads += 1
+  self.insert("sqlite_master")
+  for name in self.records {
+    self.insert(name)
+  }
+}
+
+///|
+fn SchemaHash::copy(self : SchemaHash) -> SchemaHash {
+  {
+    order: self.order.copy(),
+    codes: self.codes.copy(),
+    size: self.size,
+    records: self.records.copy(),
+    loads: self.loads,
+    changed: self.changed,
+  }
+}
+
+///|
+fn schema_hash_of(records : Array[String]) -> SchemaHash {
+  let hash = {
+    order: [],
+    codes: [],
+    size: 0,
+    records,
+    loads: 0,
+    changed: false,
+  }
+  hash.load()
+  hash
+}
+
+///|
+/// The record order of a schema whose history is unknown (a restored image or
+/// compiled catalog): tables as stored, `sqlite_sequence` after the first
+/// AUTOINCREMENT table, then views. SQLike does not keep the rowids of schema
+/// records, so a view created between tables reads as created after them.
+fn schema_records(store : Store) -> Array[String] {
+  let records : Array[String] = []
+  let mut sequence = store.tables.any(t => same_name(t.name, "sqlite_sequence"))
+  for table in store.tables {
+    records.push(table.name)
+    if table.autoincrement && !sequence {
+      records.push("sqlite_sequence")
+      sequence = true
+    }
+  }
+  for object in store.objects {
+    if object.kind == "view" {
+      records.push(object.name)
+    }
+  }
+  records
+}
+
+///|
+fn store_schema_hash(store : Store) -> SchemaHash {
+  match store.schema_hash {
+    Some(hash) => hash
+    None => {
+      let hash = schema_hash_of(schema_records(store))
+      store.schema_hash = Some(hash)
+      hash
+    }
+  }
+}
+
+///|
+/// After a schema statement: insert what it created (an AUTOINCREMENT table's
+/// `sqlite_sequence` first, then the table, as SQLite parses them), remove what
+/// it dropped, and reload after ALTER TABLE as `renameReloadSchema` does.
+fn schema_hash_update(
+  store : Store,
+  reload~ : Bool = false,
+  renamed~ : (String, String)? = None,
+) -> Unit {
+  if !FEATURE_FOREIGN_KEYS {
+    return
+  }
+  let hash = store_schema_hash(store)
+  if !store.transactions.frames.is_empty() {
+    hash.changed = true
+  }
+  let records = hash.records
+  if renamed is Some((from, to)) {
+    for i, name in records {
+      if same_name(name, from) {
+        records[i] = to
+      }
+    }
+  }
+  let current = schema_records(store)
+  for name in records.copy() {
+    if !same_name(name, "sqlite_sequence") && !has_name(current, name) {
+      ignore(
+        records.remove(records.search_by(r => same_name(r, name)).unwrap()),
+      )
+      if !reload {
+        hash.remove(name)
+      }
+    }
+  }
+  for name in current {
+    if has_name(records, name) {
+      continue
+    }
+    let sequence = !has_name(records, "sqlite_sequence") &&
+      store.tables.any(t => t.autoincrement && same_name(t.name, name))
+    if !reload {
+      if sequence {
+        hash.insert("sqlite_sequence")
+      }
+      hash.insert(name)
+    }
+    records.push(name)
+    if sequence {
+      records.push("sqlite_sequence")
+    }
+  }
+  if reload {
+    hash.load()
+  }
+}
+
+///|
+/// ALTER TABLE has rewritten `sqlite_master` and reloaded the schema
+/// (`renameReloadSchema`): a failure from here on leaves it reloaded, and in a
+/// transaction it counts as a schema change.
+fn schema_hash_rewritten(store : Store) -> Unit {
+  if !FEATURE_FOREIGN_KEYS {
+    return
+  }
+  let hash = store_schema_hash(store)
+  hash.load()
+  if !store.transactions.frames.is_empty() {
+    hash.changed = true
+  }
+}
+
+///|
+/// ROLLBACK and ROLLBACK TO restore the schema of `state`. SQLite reloads it
+/// when the transaction changed the schema; otherwise the hash stays as it is,
+/// including a reload a failed statement caused.
+fn schema_hash_rollback(store : Store, state : Store) -> Unit {
+  if !FEATURE_FOREIGN_KEYS {
+    return
+  }
+  guard store.schema_hash is Some(hash) && hash.changed else { return }
+  let records = match state.schema_hash {
+    Some(saved) => saved.records.copy()
+    None => schema_records(state)
+  }
+  hash.records.clear()
+  hash.records.append(records)
+  hash.load()
+}
+
+///|
+/// A commit ends the transaction's schema change.
+fn schema_hash_commit(store : Store) -> Unit {
+  if store.schema_hash is Some(hash) {
+    hash.changed = false
+  }
+}
+
+///|
+/// A failed statement restores `previous`, but a reload it caused stays: an
+/// ALTER TABLE that fails after `schema_hash_rewritten`.
+fn schema_hash_failed(previous : Store, failed : Store) -> Unit {
+  if !FEATURE_FOREIGN_KEYS {
+    return
+  }
+  // A hash made lazily for the failed statement starts with one load.
+  guard failed.schema_hash is Some(after) &&
+    after.loads > previous.schema_hash.map(h => h.loads).unwrap_or(1) else {
+    return
+  }
+  let before = store_schema_hash(previous)
+  before.load()
+  before.changed = before.changed || after.changed
+}
+
+///|
+/// The tables an unqualified `PRAGMA foreign_key_check` visits, in order.
+fn schema_hash_tables(store : Store) -> Array[Table] {
+  let order = store_schema_hash(store).order
+  let tables = order.filter_map(name => {
+    store.tables
+    .search_by(t => same_name(t.name, name))
+    .map(i => store.tables[i])
+  })
+  for table in store.tables {
+    if !has_name(order, table.name) {
+      tables.push(table)
+    }
+  }
+  tables
+}
+
 // Source: sql_prepared.mbt
 
 ///|
@@ -32582,6 +32957,16 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
   }
   file.validate_pages()
   validate_image(candidate)
+  if FEATURE_FOREIGN_KEYS {
+    // The schema records in rowid order, as SQLite loads them.
+    candidate.schema_hash = Some(
+      schema_hash_of(
+        schema
+        .filter(entry => entry.kind == "table" || entry.kind == "view")
+        .map(entry => entry.name),
+      ),
+    )
+  }
   candidate
 }
 
@@ -34029,6 +34414,7 @@ impl @json.FromJson for Store with fn from_json(json, path) {
     primary_indexes: Map([]),
     declaration_sources: Map([]),
     generated_plans: Map([]),
+    schema_hash: None,
     dirty: dirty_state(),
     transactions: transaction_runtime(),
     triggers: trigger_runtime(),
@@ -35936,6 +36322,7 @@ pub fn database_autocommit(db : Database) -> Bool {
 ///|
 /// Rollback restores schema/data/dirty edits, retaining connection-local counters.
 fn restore_transaction(store : Store, state : Store) -> Unit {
+  schema_hash_rollback(store, state)
   let copy = copy_store(state)
   store.tables.clear()
   for table in copy.tables {
@@ -35991,6 +36378,7 @@ fn execute_transaction(
     } else {
       restore_transaction(store, tx.frames[0].store)
     }
+    schema_hash_commit(store)
     tx.frames.clear()
     tx.explicit = false
     store.deferred = false
@@ -36015,6 +36403,7 @@ fn execute_transaction(
       if tx.frames.is_empty() {
         store.deferred = false
         tx.explicit = false
+        schema_hash_commit(store)
       }
     }
   }
@@ -36844,17 +37233,7 @@ fn execute_update_from(
   if from.hash is Some(hash) && hashed {
     update_from_buckets(hash, sources, integers, keys)
   }
-  let targets = table.rows.copy()
-  if table.without_rowid {
-    let fields = primary_key(table).map(i => {
-      column: i,
-      collation: table.columns[i].collation,
-      descending: table.columns[i].primary_desc.unwrap_or(false),
-    })
-    targets.sort_by((a, b) => compare_index_rows(store, fields, a, b))
-  } else {
-    targets.sort_by((a, b) => a.id.compare(b.id))
-  }
+  let targets = scan_rows(store, table)
   let pending : Array[PendingFromUpdate] = []
   let mut visits = 0
   for previous in targets {

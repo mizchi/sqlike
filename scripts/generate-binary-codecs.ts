@@ -35,7 +35,7 @@ const structDecoders: Record<string, readonly [string, string]> = {
 const extra: Record<string, string> = {
   Table: "sequence: 0L, sequence_present: None, rows: row_pages([]),",
   Store:
-    "changes: 0, last_rowid: 0L, deferred: false, indexes: Map([]), index_probes: Map([]), primary_indexes: Map([]), declaration_sources: Map([]), generated_plans: Map([]), dirty: dirty_state(), transactions: transaction_runtime(), triggers: trigger_runtime(),",
+    "changes: 0, last_rowid: 0L, deferred: false, indexes: Map([]), index_probes: Map([]), primary_indexes: Map([]), declaration_sources: Map([]), generated_plans: Map([]), schema_hash: None, dirty: dirty_state(), transactions: transaction_runtime(), triggers: trigger_runtime(),",
 };
 function feature(type: string, value: string, target: string): string {
   if (type === "ForeignKey") return `${target}.require_feature(1U)`;

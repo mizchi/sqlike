@@ -164,6 +164,9 @@ priv struct Store {
   index_probes : Map[String, Int32]
   declaration_sources : Map[String, Array[String]]
   generated_plans : Map[String, GeneratedPlan]
+  // SQLite's schema hash, which orders PRAGMA foreign_key_check; None until a
+  // schema statement or the PRAGMA needs it.
+  mut schema_hash : SchemaHash?
   mut dirty : DirtyState
   transactions : TransactionRuntime
   triggers : TriggerRuntime
@@ -359,6 +362,7 @@ pub fn database_open() -> Database {
       primary_indexes: Map([]),
       declaration_sources: Map([]),
       generated_plans: Map([]),
+      schema_hash: None,
       dirty: dirty_state(),
       transactions: transaction_runtime(),
       triggers: trigger_runtime(),
@@ -424,6 +428,7 @@ fn copy_store(store : Store) -> Store {
     } else {
       Map([])
     },
+    schema_hash: store.schema_hash.map(hash => hash.copy()),
     dirty: { ..store.dirty, edits: store.dirty.edits.copy(), },
     transactions: {
       frames: store.transactions.frames.copy(),
