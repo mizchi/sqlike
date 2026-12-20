@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 3d3ea9a17f1ff4069cc91397ff567e96f65982148ddd694889d8568c42fe9c6d
+// Source SHA256: 99e2169804f567f9845f85fbbdcdf9e795acadf8a5262a01c5b75b54c0c8f3fe
 
 // Source: aggregate_filter.mbt
 
@@ -8309,8 +8309,7 @@ fn check_row(
 /// in list order (`fkid` 0, the last one declared, first). The parent is named
 /// as REFERENCES wrote it, and a missing parent table fails every child key
 /// without NULL. Without `check` only whether one exists matters: tables with
-/// rows, the deferred keys left out in a transaction when `immediate`, and a
-/// missing parent table fails.
+/// rows, and the deferred keys left out in a transaction when `immediate`.
 fn foreign_key_errors(
   store : Store,
   immediate~ : Bool = false,
@@ -8341,9 +8340,17 @@ fn foreign_key_errors(
       let parent = match
         store.tables.search_by(t => same_name(t.name, fk.parent)) {
         Some(i) => Some(store.tables[i])
-        None if check is None => Some(get_table(store, fk.parent))
+        // A view or schema table as parent; DML validation keeps its error.
         None if keyless(fk.parent) =>
-          fail("foreign key mismatch: " + table.name)
+          fail(
+            if check is None {
+              "no such table: " + fk.parent
+            } else {
+              "foreign key mismatch: " + table.name
+            },
+          )
+        // A missing parent table fails the keys without NULL, as in SQLite,
+        // whose writes to the child fail in `prepare_foreign_table` instead.
         None => None
       }
       if parent is Some(parent) {
@@ -8355,6 +8362,9 @@ fn foreign_key_errors(
         }
       }
       keys.push((k.to_int64(), fk, foreign_columns(fk), parent))
+    }
+    if keys.is_empty() {
+      continue
     }
     let rows = if check is None {
       table.rows.iter()
@@ -9470,6 +9480,7 @@ fn execute_statement(
     // The hash as it was before this statement changed the schema.
     ignore(store_schema_hash(store))
   }
+  let objects = store.tables.length() + store.objects.length()
   let result : Array[Environment] = match stmt {
     Transaction(op, name) => return execute_transaction(store, op, name)
     Select(select) => return select_rows(store, select, params, 0)
@@ -9683,14 +9694,18 @@ fn execute_statement(
       []
     }
   }
-  if schema {
+  let reload = stmt
+    is (AddColumn(_, _, _)
+    | RenameColumn(_, _, _, _)
+    | RenameTable(_, _)
+    | DropColumn(_, _))
+  // CREATE ... IF NOT EXISTS and DROP ... IF EXISTS may change nothing, which
+  // leaves `DBFLAG_SchemaChange` unset in a transaction.
+  if schema &&
+    (reload || objects != store.tables.length() + store.objects.length()) {
     schema_hash_update(
       store,
-      reload=stmt
-        is (AddColumn(_, _, _)
-        | RenameColumn(_, _, _, _)
-        | RenameTable(_, _)
-        | DropColumn(_, _)),
+      reload~,
       renamed=if stmt is RenameTable(from, to) {
         Some((from, to))
       } else {

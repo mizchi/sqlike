@@ -177,6 +177,41 @@ test("names hash by their UTF-8 bytes with ASCII case folded", () => {
   });
 });
 
+test("a dropped parent leaves rows with NULL keys valid, and the database restores", () => {
+  // SQLite drops a parent whose children have only NULL keys, then fails just
+  // the statements that write the child (`no such table`); the file opens.
+  const dir = mkdtempSync(join(tmpdir(), "sqlike-fkcheck-"));
+  const file = join(dir, "db.sqlite");
+  const native = new DatabaseSync(file, { enableForeignKeyConstraints: true });
+  const engine = sql.database_open();
+  try {
+    const steps = [
+      "CREATE TABLE p(id INTEGER PRIMARY KEY)", "CREATE TABLE c(x REFERENCES p, z)", "CREATE TABLE o(y)",
+      "INSERT INTO c VALUES(NULL, 0)", "DROP TABLE p", "INSERT INTO o VALUES(1)", "DELETE FROM o",
+      "INSERT INTO o VALUES(2)", "INSERT INTO c(x) VALUES(NULL)", "DELETE FROM c", "INSERT INTO c(x) VALUES(5)",
+    ];
+    const outcomes = steps.map((step) => ({
+      step,
+      native: outcome(() => native.exec(step)),
+      sqlike: outcome(() => sqlikeExec(engine, step)),
+    }));
+    assert.deepEqual(outcomes.map((o) => o.sqlike), outcomes.map((o) => o.native));
+    assert.deepEqual(outcomes.slice(-3).map((o) => o.native), ["error", "error", "error"]);
+    for (const query of ["SELECT * FROM o", "SELECT * FROM c", "PRAGMA foreign_key_check"])
+      assert.deepEqual(sqlikeExec(engine, query), nativeRows(native, query), query);
+    const restored = sql.database_open();
+    assert.equal(JSON.parse(sql.database_restore(restored, sql.database_dump(engine))).error, undefined);
+    assert.deepEqual(sqlikeExec(restored, "SELECT * FROM c"), [[null, 0n]]);
+    native.close();
+    const imported = sql.database_open();
+    assert.equal(JSON.parse(sql.database_import_sqlite(imported, readFileSync(file))).error, undefined);
+    assert.deepEqual(sqlikeExec(imported, "SELECT * FROM o"), [[2n]]);
+  } finally {
+    if (native.isOpen) native.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Histories over 40 schema objects, so the hash has grown past both resizes.
 // The drops leave the session's hash apart from a reloaded one.
 const base = [...parent];
@@ -232,7 +267,11 @@ const histories: [string, string[], "reloaded" | "kept"][] = [
   ["DROP COLUMN of a PRIMARY KEY fails before it", ["ALTER TABLE t3 DROP COLUMN id"], "kept"],
   ["ROLLBACK after DDL reloads", ["BEGIN", "CREATE TABLE zz(a)", "ROLLBACK"], "reloaded"],
   ["ROLLBACK after DML keeps the hash", ["BEGIN", "INSERT INTO p VALUES(99, 99)", "ROLLBACK"], "kept"],
+  // DDL that changes nothing does not mark the transaction's schema changed.
+  ["ROLLBACK after DDL that changes nothing keeps the hash", ["CREATE INDEX zi ON p(id)", "CREATE TRIGGER zt AFTER INSERT ON p BEGIN SELECT 1; END", "BEGIN", "CREATE TABLE IF NOT EXISTS p(x)", "DROP TABLE IF EXISTS nosuch", "CREATE VIEW IF NOT EXISTS v4 AS SELECT 2", "DROP VIEW IF EXISTS nov", "CREATE INDEX IF NOT EXISTS zi ON p(id)", "DROP INDEX IF EXISTS noix", "CREATE TRIGGER IF NOT EXISTS zt AFTER INSERT ON p BEGIN SELECT 2; END", "DROP TRIGGER IF EXISTS notr", "ROLLBACK"], "kept"],
+  ["ROLLBACK TO after DDL that changes nothing keeps the hash", ["CREATE INDEX zi ON p(id)", "CREATE TRIGGER zt AFTER INSERT ON p BEGIN SELECT 1; END", "BEGIN", "SAVEPOINT s", "CREATE TABLE IF NOT EXISTS p(x)", "DROP TABLE IF EXISTS nosuch", "CREATE VIEW IF NOT EXISTS v4 AS SELECT 2", "DROP VIEW IF EXISTS nov", "CREATE INDEX IF NOT EXISTS zi ON p(id)", "DROP INDEX IF EXISTS noix", "CREATE TRIGGER IF NOT EXISTS zt AFTER INSERT ON p BEGIN SELECT 2; END", "DROP TRIGGER IF EXISTS notr", "ROLLBACK TO s", "COMMIT"], "kept"],
   ["ROLLBACK TO after DDL reloads", ["BEGIN", "SAVEPOINT s", "CREATE INDEX zi ON p(id)", "ROLLBACK TO s", "COMMIT"], "reloaded"],
+  ["a trigger created in the transaction reloads at ROLLBACK", ["BEGIN", "CREATE TRIGGER zt AFTER INSERT ON p BEGIN SELECT 1; END", "ROLLBACK"], "reloaded"],
   ["DDL before the savepoint still reloads at ROLLBACK TO", ["BEGIN", "CREATE INDEX zi ON p(id)", "DROP INDEX zi", "SAVEPOINT s", "ROLLBACK TO s", "COMMIT"], "reloaded"],
   ["ROLLBACK TO without DDL keeps the hash", ["BEGIN", "SAVEPOINT s", "INSERT INTO p VALUES(98, 98)", "ROLLBACK TO s", "COMMIT"], "kept"],
   ["COMMIT of DDL keeps the hash", ["BEGIN", "CREATE INDEX zi ON p(id)", "COMMIT"], "kept"],

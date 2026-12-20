@@ -3,6 +3,7 @@
 2026-12-20、未リリース。表を指定しない`PRAGMA foreign_key_check`は、表を作成順に、表ごとに外部キーを定義順に、外部キーごとに全行を調べていた。本家は表をschemaのhash表の順に、各表で行を走査順に、行ごとに外部キーを`fkid`の順に調べる。行の集合は同じで順序だけが違った。実装は[schema_hash.mbt](../../packages/sqlike/src/full/schema_hash.mbt)の`SchemaHash`、[execute.mbt](../../packages/sqlike/src/full/execute.mbt)の`foreign_key_errors` / `scan_rows`、[transaction.mbt](../../packages/sqlike/src/full/transaction.mbt)、[migration.mbt](../../packages/sqlike/src/full/migration.mbt)、[sqlite_import.mbt](../../packages/sqlike/src/full/sqlite_import.mbt)。表・画像・catalogの形式は変わらない。
 
 ```sql
+PRAGMA foreign_keys = OFF; -- SQLikeの既定はON
 CREATE TABLE p(id INTEGER PRIMARY KEY);
 CREATE TABLE a(x REFERENCES p, y REFERENCES p);
 CREATE TABLE b(x REFERENCES p);
@@ -27,7 +28,7 @@ PRAGMA foreign_key_check;
   - ALTER TABLE（ADD / RENAME / DROP COLUMN、RENAME）が`sqlite_master`を書き換えたとき（`renameReloadSchema`）。成功した場合に加え、書き換えの後で失敗した場合も読み直しは残る。書き換えの前の検査で失敗した場合は読み直さない（下の表）。
   - ROLLBACK: transactionがschemaを変えた（`DBFLAG_SchemaChange`、失敗したALTERの書き換えを含む）とき。
   - ROLLBACK TO: transactionの開始からschemaを変えたとき（savepointより前の変更でもよい）。flagは残り、COMMITと最外のRELEASEで消える。
-  - DMLの取り消し、COMMIT、失敗したCREATE UNIQUE INDEXでは読み直さない。
+  - DMLの取り消し、COMMIT、失敗したCREATE UNIQUE INDEXでは読み直さない。何も変えない`CREATE ... IF NOT EXISTS`・`DROP ... IF EXISTS`もflagを立てない。
 
 | ALTER TABLE | 書き換えの前に失敗（読み直さない） | 書き換えの後に失敗（読み直す） |
 | --- | --- | --- |
@@ -40,17 +41,18 @@ PRAGMA foreign_key_check;
 
 - **hashの再現**: `SchemaHash`がhashのlistの名前とhash値・bucketの数・記録の順を持ち、`hash.c`の挿入・削除・作り直しを同じ手順で行う。bucketの要素はlistで連続し、bucketは最初の要素から始まるので、bucketの先頭と要素数はlistから求める。bucketは64-bitの本家（16 bytes、最大64個）に合わせる。Node・Bun・Denoの本家とサーバーのSQLiteが64-bitで、SQLikeの差分検査の基準もそれらのため。storeの派生状態で、画像・catalogには保存しない。`FEATURE_FOREIGN_KEYS`のないbuildには入らない。
 - **始まり**: `database_open`の空のstoreは`sqlite_master`だけを持つ。履歴のないstore（論理画像・binary画像の復元、AOT / defined catalog）は最初に使うときに作る。記録の順は表を保存順に、最初のAUTOINCREMENTの表の後に`sqlite_sequence`、最後にview（SQLikeは記録のrowidを持たず、表とviewを別に保存する）。SQLite画像のimportは画像の記録をrowidの順に読む。
-- **更新**: schemaを変える文は、実行の前にhashを作っておき、成功の後に作った表・viewを入れ、除いたものを消す。ALTER TABLEは成功の後に記録から読み直す。上の表の「書き換えの後」の検査の前に`schema_hash_rewritten`で読み直し、文が失敗してstoreを戻しても読み直しを残す。transactionの中ではschemaを変えたflagを立て、ROLLBACK / ROLLBACK TOはflagがあればsavepointの記録から読み直し、なければhashをそのままにする。COMMITと最外のRELEASEがflagを消す。
-- **PRAGMA**: `foreign_key_check`は`foreign_key_errors`に表（指定しなければ空）を渡し、hashの順に表を、`scan_rows`の順に行を、行ごとに`fkid`の順に外部キーを調べ、親は書いた名前で返す。親のない外部キーは子のkeyにNULLのない行を全て返し、親がviewなら`foreign key mismatch`で失敗する。表を渡さないDMLの外部キー検査は従来どおり行のある表を調べ、違反の有無だけを使う。UPDATE FROMの対象の走査も`scan_rows`を使う。
-- **サイズ**: [記録](size-budget.md)からfull JS +6.1 KB（0.62%）、Wasm +3.5 KB（0.40%）、baseline Wasm +8.4 KB（1.31%）増えた。hash表の再現、PRAGMAの行の順、WITHOUT ROWIDの走査順の分で、外部キーを除くaot-crudは0.1%。PRAGMAと外部キーの検査を1つの関数にまとめ、bucketの先頭と要素数をlistから求めるようにして、最初の実装からfull JSで3.2 KB、Wasmで6.0 KB減らした。
+- **更新**: schemaを変える文は、実行の前にhashを作っておき、成功の後に作った表・viewを入れ、除いたものを消す。ALTER TABLEは成功の後に記録から読み直す。上の表の「書き換えの後」の検査の前に`schema_hash_rewritten`で読み直し、文が失敗してstoreを戻しても読み直しを残す。transactionの中ではschemaを変えた（ALTER TABLE、または文の前後で表・viewなどの数が変わった）ときにflagを立て、ROLLBACK / ROLLBACK TOはflagがあればsavepointの記録から読み直し、なければhashをそのままにする。COMMITと最外のRELEASEがflagを消す。
+- **PRAGMA**: `foreign_key_check`は`foreign_key_errors`に表（指定しなければ空）を渡し、hashの順に表を、`scan_rows`の順に行を、行ごとに`fkid`の順に外部キーを調べ、親は書いた名前で返す。親のない外部キーは子のkeyにNULLのない行を全て返し、親がviewなら`foreign key mismatch`で失敗する。表を渡さないDMLの外部キー検査は行と外部キーのある表を調べ、違反の有無だけを使う。ここでも親の表がなければ子のkeyにNULLのない行を違反とする。本家は子のkeyが全てNULLなら親の表を消せ、その後は子に書く文だけが`no such table`で失敗するため。SQLikeでも子に書く文は`prepare_foreign_table`が同じく失敗させ、他の表への書き込みと画像の復元は通る。UPDATE FROMの対象の走査も`scan_rows`を使う。
+- **サイズ**: [記録](size-budget.md)からfull JS +6.2 KB（0.62%）、Wasm +7.6 KB（0.86%）、baseline Wasm +8.7 KB（1.36%）増えた。hash表の再現、PRAGMAの行の順、WITHOUT ROWIDの走査順の分で、外部キーを除くaot-crudは0.1%。PRAGMAと外部キーの検査を1つの関数にまとめ、bucketの先頭と要素数をlistから求めるようにして、最初の実装からfull JSで3.2 KB、Wasmで6.0 KB減らした。レビュー対応（文の後の外部キー検査、何も変えないDDL）でfull Wasmが4.1 KB増えたが、関数と型の数は同じで、type sectionと各関数の型の参照が長くなった分（wasm-gcの型の並びの変化）で、変更を一部だけ戻しても減らなかった。
 
 ## 検証
 
 [テスト](../../tests/sqlike-foreign-key-check-order.test.ts)は、同じ文を本家（外部キーを強制しない）とSQLikeで実行し、`foreign_key_check`の行を順序まで比べる。
 
 - 3〜200個の子の表（5・15・31・64・128の作り直しの前後）を接続の中で作った場合と、SQLite画像としてimportした場合。ASCIIの大小・非ASCII・空白を含む名前、view、AUTOINCREMENT。
-- 40個の表とviewを作り、一部を消した履歴に、ALTER TABLEの成功と上の表の各失敗、ROLLBACK / ROLLBACK TO / COMMIT / RELEASE、STRICTのADD COLUMNの失敗、CREATE UNIQUE INDEXの失敗、AUTOINCREMENTの表の削除を加えた28の場合。各場合で、本家がその後にschemaを読み直した順と同じか違うかも確かめ、読み直しの有無を区別できる履歴にしている。
+- 40個の表とviewを作り、一部を消した履歴に、ALTER TABLEの成功と上の表の各失敗、ROLLBACK / ROLLBACK TO / COMMIT / RELEASE、STRICTのADD COLUMNの失敗、CREATE UNIQUE INDEXの失敗、AUTOINCREMENTの表の削除、transactionの中で何も変えない`IF [NOT] EXISTS`の文、transactionの中のtriggerの作成を加えた31の場合。各場合で、本家がその後にschemaを読み直した順と同じか違うかも確かめ、読み直しの有無を区別できる履歴にしている。
 - 表・view・ALTER・transaction・STRICTの失敗を乱数で組み合わせた200の履歴（調査では別の種で3.53.4の800、3.54.1の400の履歴）。
+- 外部キーを有効にした本家と、子のkeyがNULLだけの親を消した後の他の表と子への書き込みの成否、`foreign_key_check`、論理画像の復元とSQLite画像のimport。
 - 1行の複数の違反、ない親、viewの親、WITHOUT ROWIDの主キーのNOCASE・DESC・複合、view・schema表・ない表の指定。
 - 論理画像の復元が、表を保存順に、viewを最後に読むこと。
 - 6経路（SQLike JS / Wasm、AOT JS / Wasm、defined JS / Wasm）: 37個の表（AUTOINCREMENTを含む）と最後のviewのschemaで、遅延外部キーの違反を置いたtransaction内の行が本家と同じ順になる。接続の中で作る2経路は本家の接続内の順と、画像を読む4経路は開き直した本家の順と比べる。[PRAGMAの型の検査](describe-types.md#pragma)も行の順序まで比べるようにした。
@@ -64,4 +66,5 @@ PRAGMA foreign_key_check;
   - WITHOUT ROWIDの表の制約`PRIMARY KEY(a DESC, b)`のDESCを捨てる。また、表を走査するSELECTは主キーのDESCを無視して昇順に返す（`foreign_key_check`とUPDATE FROMはDESCに従う）。
   - `ALTER TABLE t RENAME COLUMN a TO a`を`duplicate column name`で拒否する（本家は成功する）。
   - `ALTER TABLE t RENAME TO sqlite_x`が成功する（本家は`object name reserved for internal use`）。
+  - 親の表を消した子に対し、外部キーの列を変えないUPDATEも`no such table`で失敗する（本家は成功する）。また、子に書くtriggerを持つ文は、対象の行がなくても本家ではtriggerのcompileで失敗するが、SQLikeは成功する。
   - 外部キーの不一致の文言が`foreign key mismatch: c`（本家は`foreign key mismatch - "c" referencing "p"`）。

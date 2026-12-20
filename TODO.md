@@ -64,6 +64,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 | --- | --- | --- | --- |
 | 1 | C03後続 / P3 | WITHOUT ROWIDの主キーのDESC | 表の制約`PRIMARY KEY(a DESC, b)`のDESCを保持し（INTEGER PRIMARY KEYの索引の作成順の規則は変えない）、表を走査するSELECTを主キーの索引の順（collation・DESC）で返す。6経路で差分検証する。[現状](docs/internal/foreign-key-check-order.md#残る差) |
 | 2 | C03後続 / P3 | ALTER TABLEの名前の検査 | `RENAME COLUMN a TO a`を本家と同じく成功させ、`RENAME TO sqlite_x`を`object name reserved for internal use`で拒否する。失敗後のschemaの読み直しも本家と比べる。[現状](docs/internal/foreign-key-check-order.md#残る差) |
+| 3 | C03後続 / P3 | 親の表がない子への書き込み | 親の表を消した子で、外部キーの列を変えないUPDATEを本家と同じく成功させ、子に書くtriggerを持つ文をtriggerのcompileで失敗させる。外部キーを有効にした本家と文ごとの成否を比べる。[現状](docs/internal/foreign-key-check-order.md#残る差) |
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）
 
