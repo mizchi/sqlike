@@ -19,7 +19,7 @@ CREATE TABLE item(
 
 clockはhostが文ごとに設定し、同じ文の各行で同じ時刻を使う。保存するのは評価済みの値。JSON / binary snapshot・SQLite画像・LTXで値を再評価しない。SQLite画像の完全なrecordにある値も、読込時にDEFAULTで上書きしない。
 
-ALTER ADDの式DEFAULTは空tableだけで受け入れる。既存行へのbackfillはliteralに限り、日時等の式を拒否する。catalogのDEFAULTにしか使わない関数も依存解析へ含める。
+ALTER ADDの式DEFAULTは、本家と同じく空の表だけで受け入れる。行がある表ではliteral・単項±・CASTだけを各行の値にし、日時等の他の式は`Cannot add a column with non-constant default`で拒否する（[検査の順序](alter-table.md#検査の順序)）。catalogのDEFAULTにしか使わない関数も依存解析へ含める。
 
 ## CTAS（S06bの初期範囲）
 

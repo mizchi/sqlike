@@ -1,182 +1,154 @@
 ///|
-/// Rewrite identifier spans, retaining unrelated DDL tokens for schema signatures.
-fn migration_sql(
-  sql : String,
-  r : Rename,
-  owner : String,
-  kind : String,
-  drop : Bool,
-  quoted : Bool,
-) -> String raise SqlError {
+/// Lex `sql` with every name token in `names` marked by its ordinal, so the
+/// parse says which tokens a schema object resolves to (SQLite records the
+/// token of each name while it parses an object for ALTER TABLE). None when
+/// no token has one of the names.
+fn trace_lex(sql : String, names : Array[String]) -> Parser? raise SqlError {
   let p = lex(sql)
-  let tokens = p.tokens
-  let replacements : Map[Int32, (Int32, String)] = Map([])
-  if drop && kind == "table" && identifier(owner) == identifier(r.table) {
-    let mut depth = 0
-    let mut start = -1
-    let mut previous_comma = -1
-    for i, token in tokens {
-      if token.word == "(" {
-        depth += 1
-        if depth == 1 {
-          start = i + 1
-        }
-      } else if token.word == ")" {
-        depth -= 1
-      }
-      if start >= 0 &&
-        ((token.word == "," && depth == 1) || (token.word == ")" && depth == 0)) {
-        if start < i && identifier(tokens[start].word) == identifier(r.column) {
-          let a = if token.word == "," {
-            tokens[start].start
-          } else {
-            tokens[previous_comma].start
-          }
-          let b = if token.word == "," { token.end } else { token.start }
-          return @utf8.decode_lossy(p.source[0:a]) +
-            @utf8.decode_lossy(p.source[b:])
-        }
-        previous_comma = i
-        start = i + 1
-      }
-    }
-    fail("missing column definition")
-  }
-  let reference_owner : Map[Int32, String] = Map([])
-  for i, token in tokens {
-    if identifier(token.word) == "references" &&
-      i + 2 < tokens.length() &&
-      tokens[i + 2].word == "(" {
-      let mut j = i + 3
-      while j < tokens.length() && tokens[j].word != ")" {
-        if tokens[j].kind == 0 || tokens[j].kind == 2 {
-          reference_owner[tokens[j].start] = tokens[i + 1].word
-        }
-        j += 1
-      }
+  let mut marked = false
+  for i, token in p.tokens {
+    if (token.kind == 0 || token.kind == 2) &&
+      names.contains(identifier(token.word)) {
+      p.tokens[i] = { ..token, word: token.word + "\u{0}" + i.to_string(), }
+      marked = true
     }
   }
-  let aliases : Map[String, String] = Map([])
-  // CHECK/index expressions may qualify columns by their owning table without
-  // a FROM clause. Keep stored SQL and the renamed expression tree consistent.
-  if kind == "table" || kind == "index" {
-    aliases[identifier(owner)] = owner
+  if marked {
+    Some(p)
+  } else {
+    None
   }
-  for i, token in tokens {
-    if ["from", "join", "into", "update"].contains(identifier(token.word)) &&
-      i + 1 < tokens.length() {
-      let table = tokens[i + 1].word
-      if ["of", "on"].contains(identifier(table)) {
-        continue
-      }
-      aliases[identifier(table)] = table
-      if i + 3 < tokens.length() && identifier(tokens[i + 2].word) == "as" {
-        aliases[identifier(tokens[i + 3].word)] = table
-      }
-    }
+}
+
+///|
+/// `renameEditSql`: each token becomes the new name. A table's new name is
+/// always quoted; a column's is bare where both the old token and the new
+/// name in the ALTER statement are bare. A quoted name gets a space when a
+/// quote follows the token.
+fn rename_edit_sql(
+  sql : String,
+  tokens : Array[Token],
+  hits : Array[Int32],
+  name : String,
+  quote : Bool,
+) -> String {
+  if hits.is_empty() {
+    return sql
   }
-  aliases["old"] = owner
-  aliases["new"] = owner
-  let explicit_aliases : Array[String] = []
-  for i, token in tokens {
-    if identifier(token.word) == "as" && i + 1 < tokens.length() {
-      explicit_aliases.push(identifier(tokens[i + 1].word))
-    }
-  }
-  let mut segment_start = 0
-  for i, token in tokens {
-    if token.word == ";" || identifier(token.word) == "begin" {
-      segment_start = i + 1
-    }
-    if token.kind != 0 && token.kind != 2 {
-      continue
-    }
-    let previous = if i > 0 { identifier(tokens[i - 1].word) } else { "" }
-    let next = if i + 1 < tokens.length() { tokens[i + 1].word } else { "" }
-    let name = identifier(token.word)
-    if r.column == "" {
-      if name != identifier(r.table) {
-        continue
-      }
-      let qualified = next == "." && !explicit_aliases.contains(name)
-      let table_position = [
-        "table", "references", "from", "join", "into", "update", "on",
-      ].contains(previous)
-      if qualified || table_position {
-        replacements[token.start] = (token.end, sql_name(r.new_table))
-      }
-      continue
-    }
-    if name != identifier(r.column) {
-      continue
-    }
-    let mut target = ""
-    if previous == "." && i >= 2 {
-      target = aliases.get(identifier(tokens[i - 2].word)).unwrap_or("")
-    } else {
-      target = if kind == "index" || kind == "table" { owner } else { "" }
-      // Table/index expressions belong to their declared owner. In particular,
-      // REFERENCES ... ON UPDATE CASCADE is not an UPDATE statement scope.
-      let mut j = if kind == "table" || kind == "index" {
-        tokens.length()
-      } else {
-        segment_start
-      }
-      while j < tokens.length() &&
-            tokens[j].word != ";" &&
-            identifier(tokens[j].word) != "end" {
-        let word = identifier(tokens[j].word)
-        if ["from", "join", "into", "update"].contains(word) &&
-          j + 1 < tokens.length() &&
-          !["of", "on"].contains(identifier(tokens[j + 1].word)) {
-          target = tokens[j + 1].word
-          break
-        }
-        j += 1
-      }
-      if kind == "trigger" &&
-        i < tokens.length() &&
-        !tokens[0:i].iter().any(t => identifier(t.word) == "begin") {
-        target = owner
-      }
-      if kind == "table" {
-        // REFERENCES column lists belong to the parent, not the owning table.
-        let mut k = i - 1
-        while k >= 0 && tokens[k].word != "," && tokens[k].word != "(" {
-          k -= 1
-        }
-        if k >= 2 &&
-          tokens[k].word == "(" &&
-          identifier(tokens[k - 2].word) == "references" {
-          target = tokens[k - 1].word
-        }
-      }
-    }
-    if reference_owner.get(token.start) is Some(parent) {
-      target = parent
-    }
-    if identifier(target) == identifier(r.table) &&
-      previous != "collate" &&
-      next != "(" {
-      replacements[token.start] = (
-        token.end,
-        if quoted || token.kind == 2 {
-          sql_name(r.new_column)
-        } else {
-          r.new_column
-        },
-      )
-    }
-  }
+  let source = @utf8.encode(sql)
+  let ordered = hits.map(i => tokens[i])
+  ordered.sort_by((a, b) => a.start.compare(b.start))
+  let quoted = "\"" + name.replace_all(old="\"", new="\"\"") + "\""
   let out = @buffer.Buffer()
   let mut cursor = 0
-  for token in tokens {
-    if replacements.get(token.start) is Some((end, text)) {
-      out.write_bytes(p.source[cursor:token.start].to_owned())
-      out.write_bytes(@utf8.encode(text))
-      cursor = end
+  for token in ordered {
+    out.write_bytes(source[cursor:token.start].to_owned())
+    let first = source[token.start]
+    let bare = first != b'"' && first != b'[' && first != b'`' && first != b'\''
+    if !quote && bare {
+      out.write_bytes(@utf8.encode(name))
+    } else {
+      out.write_bytes(@utf8.encode(quoted))
+      if token.end < source.length() && source[token.end] == b'"' {
+        out.write_byte(b' ')
+      }
+    }
+    cursor = token.end
+  }
+  out.write_bytes(source[cursor:].to_owned())
+  @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+/// Where CREATE TABLE text has its column definitions: the byte offset of
+/// each definition's name, whether it has a column UNIQUE constraint, and
+/// SQLite's `addColOffset` (the comma before the first table constraint, or
+/// the closing parenthesis).
+priv struct TableLayout {
+  names : Array[Int32]
+  unique : Array[Bool]
+  offset : Int32
+}
+
+///|
+fn table_layout(sql : String) -> TableLayout raise SqlError {
+  let tokens = lex(sql).tokens
+  let mut i = 0
+  while i < tokens.length() && tokens[i].word != "(" {
+    i += 1
+  }
+  let names : Array[Int32] = []
+  let unique : Array[Bool] = []
+  let mut depth = 0
+  let mut item = true
+  let mut column = false
+  let mut offset = -1
+  for j in (i + 1)..<tokens.length() {
+    let token = tokens[j]
+    if depth == 0 && item {
+      item = false
+      let word = if token.kind == 0 { identifier(token.word) } else { "" }
+      if ["constraint", "primary", "unique", "check", "foreign"].contains(word) {
+        if offset < 0 {
+          offset = tokens[j - 1].start
+        }
+        column = false
+      } else {
+        names.push(token.start)
+        unique.push(false)
+        column = true
+        continue
+      }
+    }
+    if token.word == "(" {
+      depth += 1
+    } else if token.word == ")" {
+      if depth == 0 {
+        if offset < 0 {
+          offset = token.start
+        }
+        break
+      }
+      depth -= 1
+    } else if depth == 0 && token.word == "," {
+      item = true
+    } else if depth == 0 &&
+      column &&
+      token.kind == 0 &&
+      identifier(token.word) == "unique" {
+      unique[unique.length() - 1] = true
     }
   }
-  out.write_bytes(p.source[cursor:].to_owned())
-  @utf8.decode_lossy(out.to_bytes())
+  guard offset >= 0 && !names.is_empty() else { fail("corrupt table SQL") }
+  { names, unique, offset, }
+}
+
+///|
+/// `sqlite_drop_column`: from the column's name to the next column's name,
+/// or for the last column from the comma before it to `addColOffset`.
+fn drop_column_sql(sql : String, index : Int32) -> String raise SqlError {
+  let layout = table_layout(sql)
+  let source = @utf8.encode(sql)
+  guard index < layout.names.length() else { fail("corrupt table SQL") }
+  let mut start = layout.names[index]
+  let end = if index + 1 < layout.names.length() {
+    layout.names[index + 1]
+  } else {
+    while start > 0 && source[start] != b',' {
+      start -= 1
+    }
+    layout.offset
+  }
+  @utf8.decode_lossy(source[0:start]) + @utf8.decode_lossy(source[end:])
+}
+
+///|
+/// `sqlite3AlterFinishAddColumn`: the definition after `addColOffset`.
+fn add_column_sql(sql : String, definition : String) -> String raise SqlError {
+  let offset = table_layout(sql).offset
+  let source = @utf8.encode(sql)
+  @utf8.decode_lossy(source[0:offset]) +
+  ", " +
+  definition +
+  @utf8.decode_lossy(source[offset:])
 }

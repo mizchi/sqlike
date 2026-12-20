@@ -45,7 +45,7 @@ fn validate_store_rows(
       )
     }
     if table.strict == Some(true) {
-      validate_strict_columns(table.columns)
+      validate_strict_columns(table.name, table.columns)
     }
     guard !names.contains(schema_name_key("table", table.name)) &&
       table.columns.length() > 0 &&

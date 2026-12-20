@@ -150,7 +150,7 @@ fn validate_generated_table(
     return
   }
   guard table.columns.any(c => !generated_column(c)) else {
-    fail("table requires a non-generated column")
+    fail("must have at least one non-generated column")
   }
   let layout = row_environment(
     table,

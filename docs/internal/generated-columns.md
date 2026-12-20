@@ -47,7 +47,7 @@ catalogを渡すビルドはschema内の生成式から必要機能を自動選�
 
 ## 明示拒否する残り
 
-- STORED生成列、生成列が関わるALTER ADD / RENAME / DROP。ALTER ADDは生成列が関わる表を拒否する。RENAMEとDROP COLUMNは、生成列を持つ表が一つでもある状態では一括拒否する。
+- STORED生成列。`ALTER TABLE … ADD COLUMN … STORED`は、本家が成功する空の表でも拒否する。VIRTUAL生成列のADD COLUMN、生成列を持つ表のRENAME / DROP COLUMNは[本家と同じ規則](alter-table.md)で扱う。
 - REAL affinityの生成列。参照Node SQLite 3.53.4で、`v REAL AS(a)`の整数相当値が、通常projectionではREAL、sorterを通る問い合わせではINTEGERとして返るケースを確認した。誤った返却型で成功させず、定義時に拒否する。NUMERIC / INTEGER宣言と明示CAST等で記述できる場合は、その範囲で利用する。
 - 日時関数を含む生成式。固定literalだけの決定的な形も今回は含めない。
 - 汎用UDF、全てのSQLite scalar関数、生成列だけの表、行値を生成する式。対応外の関数や型を推測しない。

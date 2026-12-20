@@ -219,10 +219,31 @@ priv enum ParsedStatement {
   Delete(String, Expr, Array[Projection])
   Select(Selection)
   Pragma(String, String, Expr?)
-  AddColumn(String, ColumnDef, String)
-  RenameColumn(String, String, String, Bool)
-  RenameTable(String, String)
-  DropColumn(String, String)
+  // The table, as written; for a column, the name token as written, then the
+  // name. RENAME COLUMN keeps whether the new name was quoted.
+  AddColumn(AlterTarget, AddedColumn)
+  RenameColumn(AlterTarget, String, String, String, Bool)
+  RenameTable(AlterTarget, String)
+  DropColumn(AlterTarget, String, String)
+}
+
+///|
+/// The table of an ALTER TABLE statement: `[schema.]name`.
+priv struct AlterTarget {
+  schema : String
+  name : String
+}
+
+///|
+/// ADD COLUMN: the column, the constraints `sqlite3AlterFinishAddColumn`
+/// checks, and the definition text it inserts into CREATE TABLE.
+priv struct AddedColumn {
+  column : ColumnDef
+  unique : Bool
+  checks : Bool
+  foreign : Bool
+  stored : Bool
+  definition : String
 }
 
 ///|
@@ -244,6 +265,17 @@ fn yes() -> Expr {
 
 ///|
 fn identifier(value : String) -> String {
+  let mut plain = true
+  for c in value.iter() {
+    if (c >= 'A' && c <= 'Z') || c == '\u{0}' {
+      plain = false
+      break
+    }
+  }
+  if plain {
+    return value
+  }
+  let value = trace_unmarked(value)
   let mut uppercase = false
   for c in value.iter() {
     if c >= 'A' && c <= 'Z' {
@@ -269,6 +301,34 @@ fn identifier(value : String) -> String {
       }),
     ),
   )
+}
+
+///|
+/// ALTER TABLE parses schema SQL with the names it may rewrite marked (see
+/// `trace_lex`): NUL, which SQL source cannot hold, and the token's ordinal
+/// follow the name. Internal names that start with NUL carry no ordinal.
+fn trace_split(value : String) -> (String, Int32)? {
+  let bytes = @utf8.encode(value)
+  let mut i = bytes.length() - 1
+  let mut ordinal = 0
+  let mut scale = 1
+  while i >= 0 && bytes[i] >= b'0' && bytes[i] <= b'9' && scale <= 100000 {
+    ordinal += (bytes[i].to_int() - 48) * scale
+    scale *= 10
+    i -= 1
+  }
+  guard i >= 0 && i < bytes.length() - 1 && bytes[i] == b'\x00' else {
+    return None
+  }
+  Some((@utf8.decode_lossy(bytes[0:i]), ordinal))
+}
+
+///|
+fn trace_unmarked(value : String) -> String {
+  match trace_split(value) {
+    Some((name, _)) => name
+    None => value
+  }
 }
 
 ///|

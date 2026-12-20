@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 99e2169804f567f9845f85fbbdcdf9e795acadf8a5262a01c5b75b54c0c8f3fe
+// Source SHA256: 290311ef7ab1da053012ed0a1dd162285fbd567515d84aa40239acfcec390163
 
 // Source: aggregate_filter.mbt
 
@@ -6780,6 +6780,8 @@ priv struct Binding {
   join_column : JoinColumn?
   // 0: ordinary/primitive; 1: direct TVF container; 2: relation provenance.
   json_value : Int32
+  // A trigger's new or old row: only a name qualified by new or old reads it.
+  pseudo : Bool
 }
 
 ///|
@@ -6829,6 +6831,7 @@ fn binding(name : String, value : Value) -> Binding {
     readable: true,
     join_column: None,
     json_value: 0,
+    pseudo: false,
   }
 }
 
@@ -6853,7 +6856,7 @@ fn find_binding(
       continue
     }
     if scope == "" {
-      if matches_identifier(b.qualifier, "excluded") {
+      if b.pseudo || matches_identifier(b.qualifier, "excluded") {
         continue
       }
       // Projected columns take precedence; retain the first duplicate label.
@@ -6869,7 +6872,13 @@ fn find_binding(
       found = Some(b)
     }
   }
-  guard !ambiguous else { fail("ambiguous column name: " + name) }
+  guard !ambiguous else {
+    fail(
+      "ambiguous column name: " +
+      (if qualifier == "" { "" } else { qualifier + "." }) +
+      name,
+    )
+  }
   found
 }
 
@@ -7587,6 +7596,7 @@ fn row_environment(
   table : Table,
   row : StoredRow,
   qualifier : String,
+  pseudo~ : Bool = false,
 ) -> Environment {
   let result = table.columns.mapi((i, c) => {
     qualifier,
@@ -7599,6 +7609,7 @@ fn row_environment(
     readable: true,
     join_column: None,
     json_value: 0,
+    pseudo,
   })
   if !table.without_rowid {
     let ipk = integer_primary(table)
@@ -7619,6 +7630,7 @@ fn row_environment(
           readable: true,
           join_column: None,
           json_value: 0,
+          pseudo,
         })
       }
     }
@@ -7730,6 +7742,7 @@ fn project(
         } else {
           0
         },
+        pseudo: false,
       })
     }
   }
@@ -9472,10 +9485,10 @@ fn execute_statement(
     | CreateTableAs(_, _, _)
     | CreateObject(_, _)
     | Drop(_, _, _)
-    | AddColumn(_, _, _)
-    | RenameColumn(_, _, _, _)
+    | AddColumn(_, _)
+    | RenameColumn(_, _, _, _, _)
     | RenameTable(_, _)
-    | DropColumn(_, _))
+    | DropColumn(_, _, _))
   if FEATURE_FOREIGN_KEYS && schema {
     // The hash as it was before this statement changed the schema.
     ignore(store_schema_hash(store))
@@ -9628,77 +9641,19 @@ fn execute_statement(
         PreparedDelete(name, predicate, returning),
         params,
       )
-    AddColumn(name, col, definition) => {
-      let table = get_table(store, name)
-      guard !has_generated_columns(table) &&
-        (!FEATURE_GENERATED_COLUMNS || !generated_column(col)) else {
-        fail("unsupported ALTER ADD with generated columns")
-      }
-      guard !table.columns.any(c => identifier(c.name) == identifier(col.name)) else {
-        fail("duplicate column name")
-      }
-      prepare_default(store, col)
-      guard table.rows.is_empty() || literal_default(col.default_value) else {
-        fail("Cannot add a column with non-constant default")
-      }
-      let value : Value = if table.rows.is_empty() {
-        Null
-      } else {
-        apply_affinity(
-          evaluate(col.default_value, evaluation(store, params, [])),
-          column_affinity(table, col),
-        )
-      }
-      guard !col.not_null || !(value is Null) || table.rows.is_empty() else {
-        fail("NOT NULL constraint failed")
-      }
-      // SQLite parses the STRICT type and checks the rows once it has
-      // rewritten and reloaded the schema.
-      schema_hash_rewritten(store)
-      if table.strict == Some(true) {
-        validate_strict_columns([col])
-      }
-      if FEATURE_STRICT && table.strict == Some(true) && !table.rows.is_empty() {
-        let candidate = { ..table, columns: [col], }
-        check_strict_values(candidate, [value])
-      }
-      table.columns.push(col)
-      replace_table_rows(
-        store,
-        table,
-        table.rows.map(row => { ..row, values: row.values + [value], }),
-      )
-      let bytes = @utf8.encode(table.sql)
-      let mut end = bytes.length() - 1
-      while end >= 0 && bytes[end] != b')' {
-        end -= 1
-      }
-      guard end >= 0 else { fail("corrupt table SQL") }
-      table.sql = @utf8.decode_lossy(bytes[0:end]) +
-        ", " +
-        definition +
-        @utf8.decode_lossy(bytes[end:])
-      schema_changed(store)
-      []
-    }
-    RenameColumn(name, old, new, quoted) => {
-      migrate_schema(store, name, name, old, new, false, quoted~)
-      []
-    }
-    RenameTable(name, next) => {
-      migrate_schema(store, name, next, "", "", false)
-      []
-    }
-    DropColumn(name, column) => {
-      migrate_schema(store, name, name, column, column, true)
+    AddColumn(_, _)
+    | RenameColumn(_, _, _, _, _)
+    | RenameTable(_, _)
+    | DropColumn(_, _, _) => {
+      execute_alter(store, stmt, params)
       []
     }
   }
   let reload = stmt
-    is (AddColumn(_, _, _)
-    | RenameColumn(_, _, _, _)
+    is (AddColumn(_, _)
+    | RenameColumn(_, _, _, _, _)
     | RenameTable(_, _)
-    | DropColumn(_, _))
+    | DropColumn(_, _, _))
   // CREATE ... IF NOT EXISTS and DROP ... IF EXISTS may change nothing, which
   // leaves `DBFLAG_SchemaChange` unset in a transaction.
   if schema &&
@@ -9707,7 +9662,7 @@ fn execute_statement(
       store,
       reload~,
       renamed=if stmt is RenameTable(from, to) {
-        Some((from, to))
+        Some((from.name, to))
       } else {
         None
       },
@@ -12025,7 +11980,7 @@ fn validate_generated_table(
     return
   }
   guard table.columns.any(c => !generated_column(c)) else {
-    fail("table requires a non-generated column")
+    fail("must have at least one non-generated column")
   }
   let layout = row_environment(
     table,
@@ -12272,7 +12227,7 @@ fn validate_store_rows(
       )
     }
     if table.strict == Some(true) {
-      validate_strict_columns(table.columns)
+      validate_strict_columns(table.name, table.columns)
     }
     guard !names.contains(schema_name_key("table", table.name)) &&
       table.columns.length() > 0 &&
@@ -13583,18 +13538,6 @@ fn invalidate_table_indexes(store : Store, table : Table) -> Unit {
 }
 
 ///|
-/// Bulk replacement (DDL) invalidates indexes; ordinary DML supplies row deltas.
-fn replace_table_rows(
-  store : Store,
-  table : Table,
-  rows : Array[StoredRow],
-) -> Unit {
-  invalidate_table_indexes(store, table)
-  dirty_snapshot(store)
-  table.rows = row_pages(rows)
-}
-
-///|
 fn append_table_row(store : Store, table : Table, row : StoredRow) -> Unit {
   update_table_indexes(store, table, None, Some(row))
   table.rows.push(row)
@@ -13885,38 +13828,60 @@ fn unique_failure(table : Table, index : UniqueIndex) -> String {
 }
 
 ///|
-fn deterministic_index_expression(table : Table, e : Expr) -> Bool {
+/// Every operand is visited: SQLite names a column the table does not have
+/// before it rejects anything else in the expression.
+fn deterministic_index_operands(
+  table : Table,
+  operands : Array[Expr],
+) -> Bool raise SqlError {
+  let mut ok = true
+  for operand in operands {
+    if !deterministic_index_expression(table, operand) {
+      ok = false
+    }
+  }
+  ok
+}
+
+///|
+fn deterministic_index_expression(
+  table : Table,
+  e : Expr,
+) -> Bool raise SqlError {
   match e {
     Literal(_) | TruthLiteral(_) => true
-    Column("", name) =>
-      table.columns.any(c => matches_identifier(c.name, identifier(name)))
+    // An index cannot read the rowid: SQLite resolves its names to the
+    // table's columns only.
+    Column("", name) => {
+      guard table.columns.any(c => matches_identifier(c.name, identifier(name))) else {
+        fail("no such column: " + name)
+      }
+      true
+    }
     Unary(_, e) | Cast(e, _) => deterministic_index_expression(table, e)
     Collate(e, name) =>
-      ["binary", "nocase", "rtrim"].contains(identifier(name)) &&
-      deterministic_index_expression(table, e)
-    Binary(_, a, b) =>
-      deterministic_index_expression(table, a) &&
-      deterministic_index_expression(table, b)
-    Between(e, a, b) =>
       deterministic_index_expression(table, e) &&
-      deterministic_index_expression(table, a) &&
-      deterministic_index_expression(table, b)
-    Case(base, arms, other) =>
-      base.map(e => deterministic_index_expression(table, e)).unwrap_or(true) &&
-      arms.all(p => {
-        deterministic_index_expression(table, p.0) &&
-        deterministic_index_expression(table, p.1)
-      }) &&
-      deterministic_index_expression(table, other)
+      ["binary", "nocase", "rtrim"].contains(identifier(name))
+    Binary(_, a, b) => deterministic_index_operands(table, [a, b])
+    Between(e, a, b) => deterministic_index_operands(table, [e, a, b])
+    Case(base, arms, other) => {
+      let operands = base.map(b => [b]).unwrap_or([])
+      for arm in arms {
+        operands.push(arm.0)
+        operands.push(arm.1)
+      }
+      operands.push(other)
+      deterministic_index_operands(table, operands)
+    }
     Call(name, args) =>
+      deterministic_index_operands(table, args) &&
       [
         "abs", "typeof", "hex", "length", "lower", "upper", "ifnull", "coalesce",
         "json_extract", "substr", "substring", "instr", "replace", "trim", "ltrim",
         "rtrim", "concat", "concat_ws", "octet_length", "nullif", "iif", "if", "unicode",
         "char", "unhex", "sign", "round", "quote", "zeroblob", "in", "unistr", "unistr_quote",
         "likely", "unlikely", "likelihood",
-      ].contains(name) &&
-      args.all(e => deterministic_index_expression(table, e))
+      ].contains(name)
     _ => false
   }
 }
@@ -16140,6 +16105,13 @@ fn using_pairs(
     let ri = right
       .mapi((i, b) => (i, b))
       .filter(p => !p.1.hidden && identifier(p.1.name) == identifier(name))
+    guard !li.is_empty() && !ri.is_empty() else {
+      fail(
+        "cannot join using column " +
+        name +
+        " - column not present in both tables",
+      )
+    }
     guard li.length() == 1 &&
       ri.length() == 1 &&
       !pairs.any(p => p.0 == li[0].0) else {
@@ -18587,606 +18559,1350 @@ fn math_rounding_value(name : String, value : Value) -> Value {
 // Source: migration.mbt
 
 ///|
+/// What ALTER TABLE names: a table, a view, or a system table.
+priv enum AlterSubject {
+  Ordinary(Table)
+  View(String)
+  System(String)
+}
+
+///|
+/// The schema table, and `sqlite_sequence` once an AUTOINCREMENT table has
+/// made it.
+fn system_table_name(store : Store, key : String) -> String? {
+  if key == "sqlite_master" || key == "sqlite_schema" {
+    Some("sqlite_master")
+  } else if key == "sqlite_sequence" && store.tables.any(t => t.autoincrement) {
+    Some("sqlite_sequence")
+  } else {
+    None
+  }
+}
+
+///|
+/// `sqlite3LocateTableItem` for ALTER TABLE: no schema, or `main`.
+fn alter_locate(
+  store : Store,
+  target : AlterTarget,
+) -> AlterSubject raise SqlError {
+  let written = if target.schema == "" {
+    target.name
+  } else {
+    target.schema + "." + target.name
+  }
+  guard target.schema == "" || identifier(target.schema) == "main" else {
+    fail("no such table: " + written)
+  }
+  let key = identifier(target.name)
+  if system_table_name(store, key) is Some(name) {
+    return System(name)
+  }
+  for table in store.tables {
+    if identifier(table.name) == key {
+      return Ordinary(table)
+    }
+  }
+  for o in store.objects {
+    if o.kind == "view" && identifier(o.name) == key {
+      return View(o.name)
+    }
+  }
+  fail("no such table: " + written)
+}
+
+///|
+/// `isAlterableTable` and `isRealTable`.
+fn alter_real_table(
+  subject : AlterSubject,
+  action : String,
+) -> Table raise SqlError {
+  match subject {
+    Ordinary(table) => table
+    System(name) => fail("table " + name + " may not be altered")
+    View(name) => fail("cannot " + action + " view \"" + name + "\"")
+  }
+}
+
+///|
+/// The column an ALTER TABLE names; SQLite quotes the name as written.
+fn alter_column(
+  table : Table,
+  written : String,
+  name : String,
+) -> Int32 raise SqlError {
+  let key = identifier(name)
+  match table.columns.search_by(c => identifier(c.name) == key) {
+    Some(i) => i
+    None => fail("no such column: \"" + written + "\"")
+  }
+}
+
+///|
+/// A schema object's error during ALTER TABLE, as `renameColumnParseError`
+/// and `sqlite3InitCallback` word it. A view or trigger resolves its tables
+/// in `main`.
+fn alter_error(
+  kind : String,
+  name : String,
+  when : String,
+  message : String,
+) -> String {
+  let prefix = "no such table: "
+  let cause = if message.has_prefix(prefix) &&
+    !message.contains(".") &&
+    (kind == "view" || kind == "trigger") {
+    "no such table: main." +
+    @utf8.decode_lossy(@utf8.encode(message)[prefix.length():].to_owned())
+  } else {
+    message
+  }
+  "error in " +
+  kind +
+  " " +
+  name +
+  (if when == "" { "" } else { " after " + when }) +
+  ": " +
+  cause
+}
+
+///|
+fn[T] alter_guard(
+  kind : String,
+  name : String,
+  when : String,
+  f : () -> T raise SqlError,
+) -> T raise SqlError {
+  f() catch {
+    SqlError(message) => fail(alter_error(kind, name, when, message))
+    e => raise e
+  }
+}
+
+///|
+/// `renameResolveTrigger` resolves a body UPDATE against its table without
+/// the alias, so a name qualified by the alias fails, SET before WHERE.
+fn alter_update_aliases(o : SchemaObject) -> Unit raise SqlError {
+  guard o.trigger is Some(t) else { return }
+  fn check(e : Expr, named : String) -> Unit raise SqlError {
+    match e {
+      Column(q, n) if q != "" && identifier(q) == identifier(named) =>
+        fail("no such column: " + q + "." + n)
+      Unary(_, a) | Cast(a, _) | Collate(a, _) => check(a, named)
+      Binary(_, a, b) => {
+        check(a, named)
+        check(b, named)
+      }
+      Call(_, args) =>
+        for a in args {
+          check(a, named)
+        }
+      Between(a, b, c) => {
+        check(a, named)
+        check(b, named)
+        check(c, named)
+      }
+      Case(base, arms, other) => {
+        if base is Some(b) {
+          check(b, named)
+        }
+        for arm in arms {
+          check(arm.0, named)
+          check(arm.1, named)
+        }
+        check(other, named)
+      }
+      InSelect(a, _) => check(a, named)
+      _ => ()
+    }
+  }
+
+  for statement in t.body {
+    if statement
+      is PreparedUpdate(
+        name,
+        setters,
+        Call("$update-from", [Literal(Text(named)), ScalarSelect(source)]),
+        _,
+      ) &&
+      named != name {
+      for pair in setters {
+        check(pair.1, named)
+      }
+      check(source.predicate, named)
+    }
+  }
+}
+
+///|
+/// `renameTestSchema`: every view and trigger must still resolve.
+fn alter_test(store : Store, when : String) -> Unit raise SqlError {
+  for o in store.objects {
+    if o.kind == "view" {
+      alter_guard("view", o.name, when, () => {
+        let selection = match o.selection {
+          Some(s) => s
+          None =>
+            match parse_statement(lex(o.sql)) {
+              CreateObject({ selection: Some(s), .. }, _) => s
+              _ => fail("invalid view definition")
+            }
+        }
+        ignore(selection_template(selection, evaluation(store, [], [])))
+      })
+    } else if o.kind == "trigger" {
+      alter_guard("trigger", o.name, when, () => {
+        alter_update_aliases(o)
+        prepare_trigger(store, get_table(store, o.table), o)
+      })
+    }
+  }
+}
+
+///|
+/// One FROM item, DML target, new/old or excluded, as ALTER TABLE resolves
+/// names in it: its qualifier as parsed, the table it reads ("" for a view,
+/// CTE or subquery) and its column names.
+priv struct RenameSource {
+  qualifier : String
+  table : String
+  columns : Array[String]
+  // SQLite renames a qualifier only where it is the table's own name.
+  aliased : Bool
+  // new, old and excluded match only a qualified name.
+  pseudo : Bool
+  rowid : Bool
+}
+
+///|
+/// The sources of one SELECT, the CTEs it sees, and the enclosing query.
+priv struct RenameScope {
+  sources : Array[RenameSource]
+  ctes : Array[(String, Array[String])]
+  outer : RenameScope?
+}
+
+///|
+/// The tokens that name the altered table, or for RENAME COLUMN its column,
+/// found as SQLite's rename walkers find them: by resolving each name.
 priv struct Rename {
   store : Store
   table : String
-  new_table : String
+  // "" for RENAME TO.
   column : String
-  new_column : String
-  mut referenced : Bool
+  // The column is the INTEGER PRIMARY KEY, which a rowid name also reads.
+  rowid : Bool
+  hits : Array[Int32]
+  mut depth : Int32
 }
 
 ///|
-fn rename_table_name(r : Rename, name : String) -> String {
-  if identifier(name) == identifier(r.table) {
-    r.new_table
-  } else {
-    name
+fn Rename::hit(self : Rename, word : String) -> Unit {
+  if trace_split(word) is Some((_, i)) && !self.hits.contains(i) {
+    self.hits.push(i)
   }
 }
 
 ///|
-fn rename_column_name(r : Rename, table : String, name : String) -> String {
-  if r.column != "" &&
-    identifier(table) == identifier(r.table) &&
-    identifier(name) == identifier(r.column) {
-    r.referenced = true
-    r.new_column
-  } else {
-    name
+fn Rename::column_name(self : Rename, name : String) -> Unit {
+  if self.column != "" && identifier(name) == self.column {
+    self.hit(name)
   }
 }
 
 ///|
-fn rename_expr(r : Rename, e : Expr, scope : Array[(String, String)]) -> Expr {
-  match e {
-    Column(q, n) => {
-      let mut owner = ""
-      if q != "" {
-        for (qualifier, table) in scope {
-          if identifier(qualifier) == identifier(q) {
-            owner = table
-            break
-          }
-        }
-      } else {
-        for (qualifier, table) in scope {
-          if qualifier == "old" || qualifier == "new" {
-            continue
-          }
-          if r.store.tables.any(t => {
-              identifier(t.name) == identifier(table) &&
-              t.columns.any(c => identifier(c.name) == identifier(n))
-            }) {
-            owner = table
-            break
-          }
-        }
-      }
-      Column(
-        if identifier(owner) == identifier(r.table) &&
-          identifier(q) == identifier(r.table) {
-          r.new_table
-        } else {
-          q
-        },
-        rename_column_name(r, owner, n),
-      )
-    }
-    Star(q) =>
-      Star(
-        if identifier(q) == identifier(r.table) &&
-          scope.any(s => {
-            identifier(s.0) == identifier(q) &&
-            identifier(s.1) == identifier(r.table)
-          }) {
-          r.new_table
-        } else {
-          q
-        },
-      )
-    Unary(op, e) => Unary(op, rename_expr(r, e, scope))
-    Binary(op, a, b) =>
-      Binary(op, rename_expr(r, a, scope), rename_expr(r, b, scope))
-    Cast(e, t) => Cast(rename_expr(r, e, scope), t)
-    Collate(e, c) => Collate(rename_expr(r, e, scope), c)
-    Call(name, args) => Call(name, args.map(e => rename_expr(r, e, scope)))
-    Between(a, b, c) =>
-      Between(
-        rename_expr(r, a, scope),
-        rename_expr(r, b, scope),
-        rename_expr(r, c, scope),
-      )
-    Case(base, arms, other) =>
-      Case(
-        base.map(e => rename_expr(r, e, scope)),
-        arms.map(p => (rename_expr(r, p.0, scope), rename_expr(r, p.1, scope))),
-        rename_expr(r, other, scope),
-      )
-    ScalarSelect(s) => ScalarSelect(rename_select(r, s, scope))
-    Exists(s) => Exists(rename_select(r, s, scope))
-    InSelect(e, s) =>
-      InSelect(rename_expr(r, e, scope), rename_select(r, s, scope))
-    RowNumber(orders) =>
-      RowNumber(
-        orders.map(o => {
-          ..o,
-          expression: rename_expr(r, o.expression, scope),
-        }),
-      )
-    Window(name, args, parts, orders, frame) =>
-      Window(
-        name,
-        args.map(e => rename_expr(r, e, scope)),
-        parts.map(e => rename_expr(r, e, scope)),
-        orders.map(o => {
-          ..o,
-          expression: rename_expr(r, o.expression, scope),
-        }),
-        frame,
-      )
-    _ => e
-  }
-}
-
-///|
-fn rename_select(
-  r : Rename,
-  s : Selection,
-  outer : Array[(String, String)],
-) -> Selection {
-  let scope = s.sources.map(source => (source.qualifier, source.name)) + outer
+fn rename_base(qualifier : String, table : Table) -> RenameSource {
   {
-    ..s,
-    sources: s.sources.map(source => {
-      ..source,
-      name: rename_table_name(r, source.name),
-      qualifier: if identifier(source.name) == identifier(r.table) &&
-        identifier(source.qualifier) == identifier(r.table) {
-        r.new_table
-      } else {
-        source.qualifier
-      },
-      on: rename_expr(r, source.on, scope),
-    }),
-    ctes: s.ctes.map(p => (p.0, rename_select(r, p.1, outer))),
-    projections: s.projections.map(p => {
-      let expression = rename_expr(r, p.expression, scope)
+    qualifier,
+    table: identifier(table.name),
+    columns: table.columns.map(c => identifier(c.name)),
+    aliased: false,
+    pseudo: false,
+    rowid: !table.without_rowid,
+  }
+}
+
+///|
+fn Rename::target(self : Rename, name : String) -> RenameSource {
+  let key = identifier(name)
+  match self.store.tables.search_by(t => identifier(t.name) == key) {
+    Some(i) => rename_base(name, self.store.tables[i])
+    None =>
       {
-        ..p,
-        expression,
-        label: if !p.explicit_label && expression is Column(_, n) {
-          n
-        } else {
-          p.label
-        },
+        qualifier: name,
+        table: "",
+        columns: [],
+        aliased: false,
+        pseudo: false,
+        rowid: false,
       }
-    }),
-    predicate: rename_expr(r, s.predicate, scope),
-    groups: s.groups.map(e => rename_expr(r, e, scope)),
-    having: rename_expr(r, s.having, scope),
-    orders: s.orders.map(o => {
-      ..o,
-      expression: rename_expr(r, o.expression, scope),
-    }),
-    compound: s.compound.map(arms => {
-      arms.map(p => (p.0, rename_select(r, p.1, outer)))
-    }),
   }
 }
 
 ///|
-fn rename_data(
-  r : Rename,
-  statement : DataStatement,
-  outer : Array[(String, String)],
-) -> DataStatement {
-  match statement {
-    PreparedSelect(s) => PreparedSelect(rename_select(r, s, outer))
-    PreparedInsert(i) => {
-      let scope = [(i.table, i.table), ("excluded", i.table)] + outer
-      PreparedInsert({
-        ..i,
-        table: rename_table_name(r, i.table),
-        columns: i.columns.map(n => rename_column_name(r, i.table, n)),
-        values: i.values.map(row => row.map(e => rename_expr(r, e, outer))),
-        selection: i.selection.map(s => rename_select(r, s, outer)),
-        target: i.target.map(n => rename_column_name(r, i.table, n)),
-        target_predicate: i.target_predicate.map(e => rename_expr(r, e, scope)),
-        updates: i.updates.map(p => {
-          (rename_column_name(r, i.table, p.0), rename_expr(r, p.1, scope))
-        }),
-        predicate: rename_expr(r, i.predicate, scope),
-        returning: i.returning.map(p => {
-          ..p,
-          expression: rename_expr(r, p.expression, scope),
-        }),
-      })
-    }
-    PreparedUpdate(name, setters, predicate, returning) => {
-      let scope = [(name, name)] + outer
-      PreparedUpdate(
-        rename_table_name(r, name),
-        setters.map(p => {
-          (rename_column_name(r, name, p.0), rename_expr(r, p.1, scope))
-        }),
-        rename_expr(r, predicate, scope),
-        returning.map(p => {
-          ..p,
-          expression: rename_expr(r, p.expression, scope),
-        }),
-      )
-    }
-    PreparedDelete(name, predicate, returning) => {
-      let scope = [(name, name)] + outer
-      PreparedDelete(
-        rename_table_name(r, name),
-        rename_expr(r, predicate, scope),
-        returning.map(p => {
-          ..p,
-          expression: rename_expr(r, p.expression, scope),
-        }),
-      )
-    }
-    _ => statement
-  }
+fn rename_rowid_name(name : String) -> Bool {
+  name == "rowid" || name == "oid" || name == "_rowid_"
 }
 
 ///|
-fn rename_object(r : Rename, o : SchemaObject) -> SchemaObject {
-  let scope = [(o.table, o.table), ("old", o.table), ("new", o.table)]
-  let trigger = o.trigger.map(t => {
-    ..t,
-    columns: t.columns.map(n => rename_column_name(r, o.table, n)),
-    condition: rename_expr(r, t.condition, scope),
-    body: t.body.map(s => {
-      rename_data(r, s, [("old", o.table), ("new", o.table)])
-    }),
-  })
-  let next = {
-    ..o,
-    table: if o.kind == "view" {
-      o.table
-    } else {
-      rename_table_name(r, o.table)
-    },
-    columns: o.columns.map(n => rename_column_name(r, o.table, n)),
-    index_terms: o.index_terms.map(orders => {
-      orders.map(order => {
-        ..order,
-        expression: rename_expr(r, order.expression, scope),
-      })
-    }),
-    index_predicate: o.index_predicate.map(e => rename_expr(r, e, scope)),
-    selection: o.selection.map(s => rename_select(r, s, [])),
-    trigger,
-  }
-  next
-}
-
-///|
-fn migrate_schema(
-  store : Store,
+/// `lookupName`, far enough to say which source a name reads: the innermost
+/// query first, a column before a rowid name.
+fn rename_lookup(
+  scope : RenameScope,
+  qualifier : String,
   name : String,
-  new_table : String,
-  column : String,
-  new_column : String,
-  drop : Bool,
-  quoted~ : Bool = false,
-) -> Unit raise SqlError {
-  guard !store.tables.any(has_generated_columns) else {
-    fail("unsupported ALTER with generated columns")
-  }
-  let original = copy_store(store)
-  let table = get_table(original, name)
-  let index = if column == "" { -1 } else { column_index(table, column) }
-  if column == "" {
-    guard !store.tables.any(t => identifier(t.name) == identifier(new_table)) &&
-      !store.objects.any(o => identifier(o.name) == identifier(new_table)) else {
-      fail("table already exists")
-    }
-  } else if !drop {
-    // SQLite finds a duplicate name once the schema is rewritten.
-    schema_hash_rewritten(store)
-    guard !table.columns.any(c => identifier(c.name) == identifier(new_column)) else {
-      fail("duplicate column name")
-    }
-  }
-  if drop {
-    guard table.columns.length() > 1 &&
-      table.columns[index].primary == 0 &&
-      !table.unique_keys.any(key => key.contains(index)) else {
-      fail("cannot drop PRIMARY KEY or UNIQUE column")
-    }
-    // SQLite finds the references to the column once the schema is rewritten.
-    schema_hash_rewritten(store)
-  }
-  let rename : Rename = {
-    store: original,
-    table: name,
-    new_table,
-    column,
-    new_column,
-    referenced: false,
-  }
-  let objects = original.objects.map(o => {
-    let next = rename_object(rename, o)
-    let sql = migration_sql(o.sql, rename, o.table, o.kind, drop, quoted)
-    ignore(next)
-    guard parse_statement(lex(sql)) is CreateObject(parsed, _) else {
-      fail("invalid migrated schema object")
-    }
-    parsed
-  })
-  if drop {
-    guard !rename.referenced else { fail("cannot drop referenced column") }
-  }
-  let tables : Array[Table] = []
-  for t in original.tables {
-    let scope = [(t.name, t.name)]
-    let checks = t.checks.map(e => rename_expr(rename, e, scope))
-    let foreign_keys = t.foreign_keys.map(fk => {
-      let targets = fk.targets.map(names => {
-        names.map(n => rename_column_name(rename, fk.parent, n))
-      })
-      let target = rename_column_name(rename, fk.parent, fk.target)
-      if drop &&
-        identifier(t.name) == identifier(name) &&
-        foreign_columns(fk).contains(index) {
-        rename.referenced = true
+) -> (RenameSource, Bool)? {
+  let q = identifier(qualifier)
+  let mut level : RenameScope? = Some(scope)
+  while level is Some(s) {
+    let mut rowid : RenameSource? = None
+    for source in s.sources {
+      if q == "" && source.pseudo {
+        continue
       }
-      let columns = if drop && identifier(t.name) == identifier(name) {
-        fk.columns.map(cols => cols.map(i => if i > index { i - 1 } else { i }))
-      } else {
-        fk.columns
+      if q != "" && identifier(source.qualifier) != q {
+        continue
       }
+      if source.columns.contains(name) {
+        return Some((source, false))
+      }
+      if rowid is None && source.rowid && rename_rowid_name(name) {
+        rowid = Some(source)
+      }
+    }
+    if rowid is Some(source) {
+      return Some((source, true))
+    }
+    level = s.outer
+  }
+  None
+}
+
+///|
+fn Rename::column_ref(
+  self : Rename,
+  scope : RenameScope,
+  qualifier : String,
+  name : String,
+) -> Unit {
+  guard rename_lookup(scope, qualifier, identifier(name))
+    is Some((source, rowid)) &&
+    source.table == self.table else {
+    return
+  }
+  if self.column == "" {
+    if qualifier != "" && !source.aliased {
+      self.hit(qualifier)
+    }
+  } else if rowid {
+    if self.rowid {
+      self.hit(name)
+    }
+  } else if identifier(name) == self.column {
+    self.hit(name)
+  }
+}
+
+///|
+fn Rename::star(self : Rename, scope : RenameScope, qualifier : String) -> Unit {
+  guard self.column == "" && qualifier != "" else { return }
+  let key = identifier(qualifier)
+  let mut level : RenameScope? = Some(scope)
+  while level is Some(s) {
+    match s.sources.search_by(source => identifier(source.qualifier) == key) {
+      Some(i) => {
+        let source = s.sources[i]
+        if source.table == self.table && !source.aliased {
+          self.hit(qualifier)
+        }
+        return
+      }
+      None => level = s.outer
+    }
+  }
+}
+
+///|
+fn Rename::expr(self : Rename, e : Expr, scope : RenameScope) -> Unit {
+  match e {
+    Column(q, n) => self.column_ref(scope, q, n)
+    Star(q) => self.star(scope, q)
+    Unary(_, a) | Cast(a, _) | Collate(a, _) => self.expr(a, scope)
+    Binary(_, a, b) => {
+      self.expr(a, scope)
+      self.expr(b, scope)
+    }
+    Call(_, args) =>
+      for a in args {
+        self.expr(a, scope)
+      }
+    Between(a, b, c) => {
+      self.expr(a, scope)
+      self.expr(b, scope)
+      self.expr(c, scope)
+    }
+    Case(base, arms, other) => {
+      if base is Some(b) {
+        self.expr(b, scope)
+      }
+      for arm in arms {
+        self.expr(arm.0, scope)
+        self.expr(arm.1, scope)
+      }
+      self.expr(other, scope)
+    }
+    RowNumber(orders) =>
+      for o in orders {
+        self.expr(o.expression, scope)
+      }
+    Window(_, args, parts, orders, _) => {
+      for a in args {
+        self.expr(a, scope)
+      }
+      for a in parts {
+        self.expr(a, scope)
+      }
+      for o in orders {
+        self.expr(o.expression, scope)
+      }
+    }
+    InSelect(a, s) => {
+      self.expr(a, scope)
+      self.select(s, Some(scope))
+    }
+    ScalarSelect(s) | Exists(s) => self.select(s, Some(scope))
+    _ => ()
+  }
+}
+
+///|
+fn rename_derived(name : String) -> Bool {
+  name.has_prefix("\u{0}derived:")
+}
+
+///|
+/// The columns a FROM item gives: a subquery's, a table-valued function's, a
+/// CTE's, a view's or a table's.
+fn Rename::source(
+  self : Rename,
+  s : Selection,
+  source : Source,
+  scope : RenameScope,
+) -> RenameSource {
+  let name = identifier(source.name)
+  let aliased = source.qualifier != source.name
+  let other = (columns : Array[String]) => {
+    (
       {
-        ..fk,
-        parent: rename_table_name(rename, fk.parent),
-        target,
-        targets,
+        qualifier: source.qualifier,
+        table: "",
         columns,
-        column: if drop &&
-          identifier(t.name) == identifier(name) &&
-          fk.column > index {
-          fk.column - 1
-        } else {
-          fk.column
-        },
-      }
-    })
-    if drop {
-      guard !rename.referenced else { fail("cannot drop referenced column") }
-    }
-    let own = identifier(t.name) == identifier(name)
-    let columns = t.columns
-      .mapi((i, c) => (i, c))
-      .filter(p => !drop || !own || p.0 != index)
-      .map(p => {
-        ..p.1,
-        name: if own && p.0 == index {
-          new_column
-        } else {
-          p.1.name
-        },
-      })
-    let next = {
-      ..t,
-      name: if own {
-        new_table
-      } else {
-        t.name
-      },
-      columns,
-      checks,
-      foreign_keys,
-      unique_keys: if drop && own {
-        t.unique_keys.map(key => key.map(i => if i > index { i - 1 } else { i }))
-      } else {
-        t.unique_keys
-      },
-      rows: if drop && own {
-        row_pages(
-          t.rows.map(row => {
-            ..row,
-            values: row.values
-            .mapi((i, v) => (i, v))
-            .filter(p => p.0 != index)
-            .map(p => p.1),
-          }),
+        aliased,
+        pseudo: false,
+        rowid: false,
+      } : RenameSource)
+  }
+  if rename_derived(name) {
+    match s.ctes.search_by(c => c.0 == source.name) {
+      Some(i) =>
+        other(
+          self.columns(
+            s.ctes[i].1,
+            Some({ sources: [], ctes: scope.ctes, outer: scope.outer, }),
+          ),
         )
-      } else {
-        t.rows
+      None => other([])
+    }
+  } else if name.has_prefix("\u{0}json:") {
+    other([
+      "key", "value", "type", "atom", "id", "parent", "fullkey", "path", "json",
+      "root",
+    ])
+  } else if scope.ctes.search_by(c => c.0 == name) is Some(i) {
+    other(scope.ctes[i].1)
+  } else if self.store.objects.search_by(o => {
+      o.kind == "view" && identifier(o.name) == name
+    })
+    is Some(i) {
+    other(
+      match self.store.objects[i].selection {
+        Some(view) => self.columns(view, None)
+        None => []
       },
+    )
+  } else if self.store.tables.search_by(t => identifier(t.name) == name)
+    is Some(i) {
+    { ..rename_base(source.qualifier, self.store.tables[i]), aliased, }
+  } else {
+    other([])
+  }
+}
+
+///|
+fn Rename::scope(
+  self : Rename,
+  s : Selection,
+  outer : RenameScope?,
+) -> RenameScope {
+  let visible = match outer {
+    Some(o) => o.ctes
+    None => []
+  }
+  let ctes : Array[(String, Array[String])] = []
+  let names = s.cte_names.unwrap_or([])
+  for c in s.ctes {
+    if rename_derived(c.0) {
+      continue
+    }
+    let key = identifier(c.0)
+    let columns = match names.search_by(n => identifier(n.0) == key) {
+      Some(i) => names[i].1.map(identifier)
+      None =>
+        self.columns(c.1, Some({ sources: [], ctes: ctes + visible, outer, }))
+    }
+    ctes.push((key, columns))
+  }
+  ctes.append(visible)
+  let level : RenameScope = { sources: [], ctes, outer, }
+  for source in s.sources {
+    level.sources.push(self.source(s, source, level))
+  }
+  level
+}
+
+///|
+/// A query's result column names.
+fn Rename::columns(
+  self : Rename,
+  s : Selection,
+  outer : RenameScope?,
+) -> Array[String] {
+  guard self.depth < 64 else { return [] }
+  self.depth += 1
+  let scope = self.scope(s, outer)
+  self.depth -= 1
+  let out : Array[String] = []
+  for p in s.projections {
+    match p.expression {
+      Star(q) =>
+        for source in scope.sources {
+          if q == "" || identifier(source.qualifier) == identifier(q) {
+            out.append(source.columns)
+          }
+        }
+      _ => out.push(identifier(p.label))
+    }
+  }
+  out
+}
+
+///|
+fn Rename::select(self : Rename, s : Selection, outer : RenameScope?) -> Unit {
+  guard self.depth < 64 else { return }
+  self.depth += 1
+  let scope = self.scope(s, outer)
+  // WITH and FROM subqueries, LIMIT and the arms of a compound see the
+  // enclosing query, not this one's FROM.
+  let enclosing : RenameScope = { sources: [], ctes: scope.ctes, outer, }
+  for c in s.ctes {
+    self.select(c.1, Some(enclosing))
+  }
+  for i, source in s.sources {
+    if self.column == "" && scope.sources[i].table == self.table {
+      self.hit(source.name)
+    }
+    self.expr(source.on, scope)
+  }
+  for p in s.projections {
+    self.expr(p.expression, scope)
+  }
+  self.expr(s.predicate, scope)
+  for g in s.groups {
+    self.expr(g, scope)
+  }
+  self.expr(s.having, scope)
+  // ORDER BY takes an AS name first. A compound's term reads the first arm
+  // that has it in its result.
+  let aliases = s.projections
+    .filter(p => p.explicit_label)
+    .map(p => identifier(p.label))
+  let arms = match s.compound {
+    Some(more) => [s] + more.map(arm => arm.1)
+    None => [s]
+  }
+  for o in s.orders {
+    match o.expression {
+      Column("", n) if aliases.contains(identifier(n)) => ()
+      Column(q, n) if arms.length() > 1 => {
+        let key = identifier(n)
+        for i, arm in arms {
+          if arm.projections.any(p => {
+              p.expression is Column(q2, n2) &&
+              identifier(n2) == key &&
+              (q == "" || identifier(q) == identifier(q2))
+            }) {
+            let at = if i == 0 {
+              scope
+            } else {
+              self.scope(arm, Some(enclosing))
+            }
+            self.expr(o.expression, at)
+            break
+          }
+        }
+      }
+      e => self.expr(e, scope)
+    }
+  }
+  self.expr(s.limit, enclosing)
+  self.expr(s.offset, enclosing)
+  if s.compound is Some(more) {
+    for arm in more {
+      self.select(arm.1, Some(enclosing))
+    }
+  }
+  self.depth -= 1
+}
+
+///|
+/// A trigger body statement: its target, then what it reads.
+fn Rename::data(
+  self : Rename,
+  statement : DataStatement,
+  outer : RenameScope,
+) -> Unit {
+  match statement {
+    PreparedSelect(s) => self.select(s, Some(outer))
+    PreparedInsert(i) => {
+      let target = self.target(i.table)
+      let own = target.table == self.table
+      if own && self.column == "" {
+        self.hit(i.table)
+      }
+      for row in i.values {
+        for e in row {
+          self.expr(e, outer)
+        }
+      }
+      if i.selection is Some(s) {
+        self.select(s, Some(outer))
+      }
+      if own {
+        for n in i.columns {
+          self.column_name(n)
+        }
+        for n in i.target {
+          self.column_name(n)
+        }
+        for pair in i.updates {
+          self.column_name(pair.0)
+        }
+      }
+      // SQLite resolves `excluded` to the target while it renames, so a
+      // table rename rewrites that qualifier too.
+      let upsert : RenameScope = {
+        sources: [target, { ..target, qualifier: "excluded", pseudo: true, }],
+        ctes: [],
+        outer: Some(outer),
+      }
+      if i.target_predicate is Some(e) {
+        self.expr(e, upsert)
+      }
+      for pair in i.updates {
+        self.expr(pair.1, upsert)
+      }
+      self.expr(i.predicate, upsert)
+      for p in i.returning {
+        self.expr(p.expression, upsert)
+      }
+    }
+    PreparedUpdate(name, setters, predicate, _) => {
+      let (named, predicate) = match predicate {
+        Call("$update-from", [Literal(Text(named)), ScalarSelect(source)]) =>
+          (named, source.predicate)
+        _ => (name, predicate)
+      }
+      let target = {
+        ..self.target(name),
+        qualifier: named,
+        aliased: named != name,
+      }
+      if target.table == self.table {
+        if self.column == "" {
+          self.hit(name)
+        }
+        for pair in setters {
+          self.column_name(pair.0)
+        }
+      }
+      let scope : RenameScope = {
+        sources: [target],
+        ctes: [],
+        outer: Some(outer),
+      }
+      for pair in setters {
+        self.expr(pair.1, scope)
+      }
+      self.expr(predicate, scope)
+    }
+    PreparedDelete(name, predicate, _) => {
+      let target = self.target(name)
+      if target.table == self.table && self.column == "" {
+        self.hit(name)
+      }
+      self.expr(predicate, { sources: [target], ctes: [], outer: Some(outer), })
+    }
+    _ => ()
+  }
+}
+
+///|
+/// CREATE TABLE: its own name and columns, REFERENCES to the altered table,
+/// and its CHECK and generated expressions.
+fn Rename::table(self : Rename, def : Table, listed : Array[String]) -> Unit {
+  if identifier(def.name) == self.table {
+    if self.column == "" {
+      self.hit(def.name)
+    }
+    for c in def.columns {
+      self.column_name(c.name)
+    }
+    for n in listed {
+      self.column_name(n)
+    }
+    let scope : RenameScope = {
+      sources: [rename_base(def.name, def)],
+      ctes: [],
+      outer: None,
+    }
+    for e in def.checks {
+      self.expr(e, scope)
+    }
+    for c in def.columns {
+      if generated_column(c) {
+        self.expr(c.default_value, scope)
+      }
+    }
+  }
+  for fk in def.foreign_keys {
+    if identifier(fk.parent) == self.table {
+      if self.column == "" {
+        self.hit(fk.parent)
+      }
+      for n in fk.targets.unwrap_or([fk.target]) {
+        self.column_name(n)
+      }
+    }
+  }
+}
+
+///|
+/// An index on the altered table, a view or a trigger.
+fn Rename::object(self : Rename, o : SchemaObject) -> Unit {
+  if o.kind == "index" {
+    let source = self.target(o.table)
+    guard source.table == self.table else { return }
+    if self.column == "" {
+      self.hit(o.table)
+    }
+    for n in o.columns {
+      self.column_name(n)
+    }
+    let scope : RenameScope = { sources: [source], ctes: [], outer: None, }
+    for t in o.index_terms.unwrap_or([]) {
+      self.expr(t.expression, scope)
+    }
+    if o.index_predicate is Some(e) {
+      self.expr(e, scope)
+    }
+  } else if o.kind == "view" {
+    if o.selection is Some(s) {
+      self.select(s, None)
+    }
+  } else if o.kind == "trigger" && o.trigger is Some(t) {
+    let source = self.target(o.table)
+    if source.table == self.table {
+      if self.column == "" {
+        self.hit(o.table)
+      }
+      for n in t.columns {
+        self.column_name(n)
+      }
+    }
+    let pseudo : RenameScope = {
+      sources: [
+        { ..source, qualifier: "new", aliased: true, pseudo: true, },
+        { ..source, qualifier: "old", aliased: true, pseudo: true, },
+      ],
+      ctes: [],
+      outer: None,
+    }
+    self.expr(t.condition, pseudo)
+    for statement in t.body {
+      self.data(statement, pseudo)
+    }
+  }
+}
+
+///|
+/// The schema text after ALTER TABLE, per table and per object.
+priv struct AlterEdits {
+  tables : Array[String]
+  objects : Array[String]
+}
+
+///|
+/// `sqlite_rename_table` and `sqlite_rename_column` over the schema: each
+/// object whose text names `names` is parsed with those tokens marked, and
+/// the tokens that resolve to the table or column become `next`.
+fn alter_rewrite(
+  r : Rename,
+  names : Array[String],
+  next : String,
+  quote : Bool,
+) -> AlterEdits raise SqlError {
+  let tables = r.store.tables.map(t => {
+    match trace_lex(t.sql, names) {
+      None => t.sql
+      Some(p) =>
+        alter_guard("table", t.name, "", () => {
+          guard parse_statement(p) is CreateTable(def, _) else {
+            fail("invalid table definition")
+          }
+          r.hits.clear()
+          r.table(def, p.listed)
+          rename_edit_sql(t.sql, p.tokens, r.hits, next, quote)
+        })
+    }
+  })
+  let objects = r.store.objects.map(o => {
+    if o.kind == "index" && identifier(o.table) != r.table {
+      o.sql
+    } else {
+      match trace_lex(o.sql, names) {
+        None => o.sql
+        Some(p) =>
+          alter_guard(o.kind, o.name, "", () => {
+            guard parse_statement(p) is CreateObject(def, _) else {
+              fail("invalid schema object definition")
+            }
+            r.hits.clear()
+            r.object(def)
+            rename_edit_sql(o.sql, p.tokens, r.hits, next, quote)
+          })
+      }
+    }
+  })
+  { tables, objects, }
+}
+
+///|
+fn alter_rename(store : Store, table : Table, column : Int32) -> Rename {
+  {
+    store,
+    table: identifier(table.name),
+    column: if column < 0 {
+      ""
+    } else {
+      identifier(table.columns[column].name)
+    },
+    rowid: column >= 0 && integer_primary(table) == column,
+    hits: [],
+    depth: 0,
+  }
+}
+
+///|
+/// The CHECK and DEFAULT expressions CREATE TABLE resolves.
+fn alter_table_check(store : Store, table : Table) -> Unit raise SqlError {
+  validate_table_features(table)
+  validate_generated_table(store, table)
+  let template = row_environment(
+    table,
+    { id: 0L, values: Array::make(table.columns.length(), Null), },
+    table.name,
+  )
+  for e in table.checks {
+    guard !has_parameter(e) && !has_subquery(e) else {
+      fail("parameters prohibited in CHECK constraints")
+    }
+    prepare_expression(e, evaluation(store, [], template), false, false)
+  }
+  for c in table.columns {
+    prepare_default(store, c)
+  }
+}
+
+///|
+/// How the altered table's rows change.
+priv enum AlterRows {
+  Kept
+  Dropped(Int32)
+  Added(Value)
+}
+
+///|
+/// `renameReloadSchema`: each table whose text changed is parsed again,
+/// keeping its rows, then the indexes of those tables. A failure from here
+/// on leaves the schema reloaded.
+fn alter_reload(
+  store : Store,
+  table : Table,
+  edits : AlterEdits,
+  when : String,
+  rows : AlterRows,
+  renamed? : String,
+) -> Unit raise SqlError {
+  schema_hash_rewritten(store)
+  let rewritten = store.objects.mapi((i, o) => edits.objects[i] != o.sql)
+  let changed : Array[String] = []
+  let tables : Array[Table] = []
+  for i, t in store.tables {
+    let sql = edits.tables[i]
+    let own = physical_equal(t, table)
+    if sql == t.sql && !own {
+      tables.push(t)
+      continue
+    }
+    let name = match renamed {
+      Some(next) if own => next
+      _ => t.name
+    }
+    let next = alter_guard("table", name, when, () => {
+      guard parse_statement(lex(sql)) is CreateTable(def, _) else {
+        fail("invalid table definition")
+      }
+      alter_table_check(store, def)
+      def
+    })
+    let values = if own {
+      match rows {
+        Kept => t.rows
+        Dropped(index) =>
+          row_pages(
+            t.rows.map(row => {
+              ..row,
+              values: row.values
+              .mapi((i, v) => (i, v))
+              .filter(p => p.0 != index)
+              .map(p => p.1),
+            }),
+          )
+        Added(value) =>
+          row_pages(t.rows.map(row => { ..row, values: row.values + [value], }))
+      }
+    } else {
+      t.rows
+    }
+    changed.push(identifier(next.name))
+    if own {
+      changed.push(identifier(t.name))
     }
     tables.push({
       ..next,
-      sql: migration_sql(t.sql, rename, t.name, "table", drop, quoted),
+      sequence: t.sequence,
+      sequence_present: t.sequence_present,
+      rows: values,
     })
   }
+  let objects = store.objects.mapi((i, o) => {
+    if edits.objects[i] == o.sql {
+      o
+    } else {
+      alter_guard(o.kind, o.name, when, () => {
+        guard parse_statement(lex(edits.objects[i])) is CreateObject(def, _) else {
+          fail("invalid schema object definition")
+        }
+        def
+      })
+    }
+  })
   store.tables.clear()
-  for t in tables {
-    store.tables.push(t)
-  }
+  store.tables.append(tables)
   store.objects.clear()
-  for o in objects {
-    store.objects.push(o)
-  }
+  store.objects.append(objects)
   schema_changed(store)
-  validate_image(store)
-  for o in store.objects {
-    if o.kind == "view" && o.selection is Some(s) {
-      ignore(selection_template(s, evaluation(store, [], [])))
+  for t in store.tables {
+    if has_generated_columns(t) && changed.contains(identifier(t.name)) {
+      t.rows = row_pages(t.rows.map(row => generated_row(store, t, row)))
     }
-    if o.kind == "trigger" {
-      prepare_trigger(store, get_table(store, o.table), o)
+  }
+  for i, o in store.objects {
+    if o.kind == "index" &&
+      (rewritten[i] || changed.contains(identifier(o.table))) {
+      alter_guard("index", o.name, when, () => {
+        validate_index_definition(store, get_table(store, o.table), o)
+      })
     }
+  }
+}
+
+///|
+/// ALTER TABLE ... RENAME TO.
+fn alter_rename_table(
+  store : Store,
+  target : AlterTarget,
+  next : String,
+) -> Unit raise SqlError {
+  let subject = alter_locate(store, target)
+  let key = identifier(next)
+  guard system_table_name(store, key) is None &&
+    !store.tables.any(t => identifier(t.name) == key) &&
+    !store.objects.any(o => o.kind != "trigger" && identifier(o.name) == key) else {
+    fail("there is already another table or index with this name: " + next)
+  }
+  if subject is System(name) {
+    fail("table " + name + " may not be altered")
+  }
+  guard !key.has_prefix("sqlite_") else {
+    fail("object name reserved for internal use: " + next)
+  }
+  let table = match subject {
+    Ordinary(table) => table
+    View(name) | System(name) => fail("view " + name + " may not be altered")
+  }
+  alter_test(store, "")
+  let rename = alter_rename(store, table, -1)
+  let edits = alter_rewrite(rename, [rename.table, "excluded"], next, true)
+  alter_reload(store, table, edits, "rename", Kept, renamed=next)
+  alter_test(store, "rename")
+}
+
+///|
+/// ALTER TABLE ... RENAME COLUMN.
+fn alter_rename_column(
+  store : Store,
+  target : AlterTarget,
+  written : String,
+  old : String,
+  next : String,
+  quoted : Bool,
+) -> Unit raise SqlError {
+  let table = alter_real_table(alter_locate(store, target), "rename columns of")
+  let index = alter_column(table, written, old)
+  alter_test(store, "")
+  let rename = alter_rename(store, table, index)
+  let names = if rename.rowid {
+    [rename.column, "rowid", "oid", "_rowid_"]
+  } else {
+    [rename.column]
+  }
+  let edits = alter_rewrite(rename, names, next, quoted)
+  alter_reload(store, table, edits, "rename", Kept)
+  alter_test(store, "rename")
+}
+
+///|
+/// ALTER TABLE ... DROP COLUMN.
+fn alter_drop_column(
+  store : Store,
+  target : AlterTarget,
+  written : String,
+  name : String,
+) -> Unit raise SqlError {
+  let table = alter_real_table(alter_locate(store, target), "drop column from")
+  let index = alter_column(table, written, name)
+  guard table.columns[index].primary == 0 else {
+    fail("cannot drop PRIMARY KEY column: \"" + name + "\"")
+  }
+  guard !table_layout(table.sql).unique[index] else {
+    fail("cannot drop UNIQUE column: \"" + name + "\"")
+  }
+  guard table.columns.length() > 1 else {
+    fail("cannot drop column \"" + name + "\": no other columns exist")
+  }
+  alter_test(store, "")
+  let sql = drop_column_sql(table.sql, index)
+  let edits : AlterEdits = {
+    tables: store.tables.map(t => {
+      if physical_equal(t, table) {
+        sql
+      } else {
+        t.sql
+      }
+    }),
+    objects: store.objects.map(o => o.sql),
+  }
+  alter_reload(store, table, edits, "drop column", Dropped(index))
+  alter_test(store, "drop column")
+}
+
+///|
+/// `sqlite3ValueFromExpr`: a DEFAULT SQLite can read without running it.
+fn alter_constant(e : Expr) -> Bool {
+  match e {
+    Literal(_) | TruthLiteral(_) => true
+    Unary("+" | "-", a) | Cast(a, _) => alter_constant(a)
+    _ => false
+  }
+}
+
+///|
+/// ALTER TABLE ... ADD COLUMN: `sqlite3AlterFinishAddColumn`.
+fn alter_add_column(
+  store : Store,
+  target : AlterTarget,
+  added : AddedColumn,
+  params : Array[Value],
+) -> Unit raise SqlError {
+  let table = match alter_locate(store, target) {
+    Ordinary(table) => table
+    View(_) => fail("Cannot add a column to a view")
+    System(name) => fail("table " + name + " may not be altered")
+  }
+  let col = added.column
+  guard !table.columns.any(c => identifier(c.name) == identifier(col.name)) else {
+    fail("duplicate column name: " + col.name)
+  }
+  guard col.primary == 0 else { fail("Cannot add a PRIMARY KEY column") }
+  guard !added.unique else { fail("Cannot add a UNIQUE column") }
+  let filled = !table.rows.is_empty()
+  let generated = FEATURE_GENERATED_COLUMNS && generated_column(col)
+  // These hold only for a table with rows.
+  if generated {
+    if added.stored {
+      guard !filled else { fail("cannot add a STORED column") }
+      fail("unsupported STORED generated column")
+    }
+  } else if filled {
+    let default_value = !(col.default_value is Literal(Null))
+    guard !(store.foreign_keys && added.foreign && default_value) else {
+      fail("Cannot add a REFERENCES column with non-NULL default value")
+    }
+    guard !col.not_null || default_value else {
+      fail("Cannot add a NOT NULL column with default value NULL")
+    }
+    guard !default_value || alter_constant(col.default_value) else {
+      fail("Cannot add a column with non-constant default")
+    }
+  }
+  let value : Value = if generated || !filled {
+    Null
+  } else {
+    prepare_default(store, col)
+    apply_affinity(
+      evaluate(col.default_value, evaluation(store, params, [])),
+      column_affinity(table, col),
+    )
+  }
+  let sql = add_column_sql(table.sql, added.definition)
+  let edits : AlterEdits = {
+    tables: store.tables.map(t => {
+      if physical_equal(t, table) {
+        sql
+      } else {
+        t.sql
+      }
+    }),
+    objects: store.objects.map(o => o.sql),
+  }
+  alter_reload(store, table, edits, "add column", Added(value))
+  // A pragma_quick_check of the table, which SQLite runs only for these.
+  guard added.checks ||
+    (generated && col.not_null) ||
+    table.strict == Some(true) else {
+    return
+  }
+  let next = get_table(store, table.name)
+  let strict = FEATURE_STRICT && next.strict == Some(true)
+  for row in next.rows {
+    for i, c in next.columns {
+      if c.not_null && row.values[i] is Null {
+        fail("NOT NULL constraint failed")
+      }
+      if strict && !strict_value(c, row.values[i]) {
+        fail("type mismatch on DEFAULT")
+      }
+    }
+    if !next.checks.is_empty() {
+      let ctx = evaluation(
+        store,
+        [],
+        row_environment(next, { id: row.id, values: row.values, }, next.name),
+      )
+      for check in next.checks {
+        if truth(evaluate(check, ctx)) == 0 {
+          fail("CHECK constraint failed")
+        }
+      }
+    }
+  }
+}
+
+///|
+/// ALTER TABLE as SQLite runs it: its checks in order, the schema text
+/// rewritten, then the schema reloaded and tested, each failure naming the
+/// schema object.
+fn execute_alter(
+  store : Store,
+  stmt : ParsedStatement,
+  params : Array[Value],
+) -> Unit raise SqlError {
+  match stmt {
+    RenameTable(target, next) => alter_rename_table(store, target, next)
+    RenameColumn(target, written, old, next, quoted) =>
+      alter_rename_column(store, target, written, old, next, quoted)
+    DropColumn(target, written, name) =>
+      alter_drop_column(store, target, written, name)
+    AddColumn(target, added) => alter_add_column(store, target, added, params)
+    _ => fail("not an ALTER TABLE statement")
   }
 }
 
 // Source: migration_sql.mbt
 
 ///|
-/// Rewrite identifier spans, retaining unrelated DDL tokens for schema signatures.
-fn migration_sql(
-  sql : String,
-  r : Rename,
-  owner : String,
-  kind : String,
-  drop : Bool,
-  quoted : Bool,
-) -> String raise SqlError {
+/// Lex `sql` with every name token in `names` marked by its ordinal, so the
+/// parse says which tokens a schema object resolves to (SQLite records the
+/// token of each name while it parses an object for ALTER TABLE). None when
+/// no token has one of the names.
+fn trace_lex(sql : String, names : Array[String]) -> Parser? raise SqlError {
   let p = lex(sql)
-  let tokens = p.tokens
-  let replacements : Map[Int32, (Int32, String)] = Map([])
-  if drop && kind == "table" && identifier(owner) == identifier(r.table) {
-    let mut depth = 0
-    let mut start = -1
-    let mut previous_comma = -1
-    for i, token in tokens {
-      if token.word == "(" {
-        depth += 1
-        if depth == 1 {
-          start = i + 1
-        }
-      } else if token.word == ")" {
-        depth -= 1
-      }
-      if start >= 0 &&
-        ((token.word == "," && depth == 1) || (token.word == ")" && depth == 0)) {
-        if start < i && identifier(tokens[start].word) == identifier(r.column) {
-          let a = if token.word == "," {
-            tokens[start].start
-          } else {
-            tokens[previous_comma].start
-          }
-          let b = if token.word == "," { token.end } else { token.start }
-          return @utf8.decode_lossy(p.source[0:a]) +
-            @utf8.decode_lossy(p.source[b:])
-        }
-        previous_comma = i
-        start = i + 1
-      }
-    }
-    fail("missing column definition")
-  }
-  let reference_owner : Map[Int32, String] = Map([])
-  for i, token in tokens {
-    if identifier(token.word) == "references" &&
-      i + 2 < tokens.length() &&
-      tokens[i + 2].word == "(" {
-      let mut j = i + 3
-      while j < tokens.length() && tokens[j].word != ")" {
-        if tokens[j].kind == 0 || tokens[j].kind == 2 {
-          reference_owner[tokens[j].start] = tokens[i + 1].word
-        }
-        j += 1
-      }
+  let mut marked = false
+  for i, token in p.tokens {
+    if (token.kind == 0 || token.kind == 2) &&
+      names.contains(identifier(token.word)) {
+      p.tokens[i] = { ..token, word: token.word + "\u{0}" + i.to_string(), }
+      marked = true
     }
   }
-  let aliases : Map[String, String] = Map([])
-  // CHECK/index expressions may qualify columns by their owning table without
-  // a FROM clause. Keep stored SQL and the renamed expression tree consistent.
-  if kind == "table" || kind == "index" {
-    aliases[identifier(owner)] = owner
+  if marked {
+    Some(p)
+  } else {
+    None
   }
-  for i, token in tokens {
-    if ["from", "join", "into", "update"].contains(identifier(token.word)) &&
-      i + 1 < tokens.length() {
-      let table = tokens[i + 1].word
-      if ["of", "on"].contains(identifier(table)) {
-        continue
-      }
-      aliases[identifier(table)] = table
-      if i + 3 < tokens.length() && identifier(tokens[i + 2].word) == "as" {
-        aliases[identifier(tokens[i + 3].word)] = table
-      }
-    }
+}
+
+///|
+/// `renameEditSql`: each token becomes the new name. A table's new name is
+/// always quoted; a column's is bare where both the old token and the new
+/// name in the ALTER statement are bare. A quoted name gets a space when a
+/// quote follows the token.
+fn rename_edit_sql(
+  sql : String,
+  tokens : Array[Token],
+  hits : Array[Int32],
+  name : String,
+  quote : Bool,
+) -> String {
+  if hits.is_empty() {
+    return sql
   }
-  aliases["old"] = owner
-  aliases["new"] = owner
-  let explicit_aliases : Array[String] = []
-  for i, token in tokens {
-    if identifier(token.word) == "as" && i + 1 < tokens.length() {
-      explicit_aliases.push(identifier(tokens[i + 1].word))
-    }
-  }
-  let mut segment_start = 0
-  for i, token in tokens {
-    if token.word == ";" || identifier(token.word) == "begin" {
-      segment_start = i + 1
-    }
-    if token.kind != 0 && token.kind != 2 {
-      continue
-    }
-    let previous = if i > 0 { identifier(tokens[i - 1].word) } else { "" }
-    let next = if i + 1 < tokens.length() { tokens[i + 1].word } else { "" }
-    let name = identifier(token.word)
-    if r.column == "" {
-      if name != identifier(r.table) {
-        continue
-      }
-      let qualified = next == "." && !explicit_aliases.contains(name)
-      let table_position = [
-        "table", "references", "from", "join", "into", "update", "on",
-      ].contains(previous)
-      if qualified || table_position {
-        replacements[token.start] = (token.end, sql_name(r.new_table))
-      }
-      continue
-    }
-    if name != identifier(r.column) {
-      continue
-    }
-    let mut target = ""
-    if previous == "." && i >= 2 {
-      target = aliases.get(identifier(tokens[i - 2].word)).unwrap_or("")
-    } else {
-      target = if kind == "index" || kind == "table" { owner } else { "" }
-      // Table/index expressions belong to their declared owner. In particular,
-      // REFERENCES ... ON UPDATE CASCADE is not an UPDATE statement scope.
-      let mut j = if kind == "table" || kind == "index" {
-        tokens.length()
-      } else {
-        segment_start
-      }
-      while j < tokens.length() &&
-            tokens[j].word != ";" &&
-            identifier(tokens[j].word) != "end" {
-        let word = identifier(tokens[j].word)
-        if ["from", "join", "into", "update"].contains(word) &&
-          j + 1 < tokens.length() &&
-          !["of", "on"].contains(identifier(tokens[j + 1].word)) {
-          target = tokens[j + 1].word
-          break
-        }
-        j += 1
-      }
-      if kind == "trigger" &&
-        i < tokens.length() &&
-        !tokens[0:i].iter().any(t => identifier(t.word) == "begin") {
-        target = owner
-      }
-      if kind == "table" {
-        // REFERENCES column lists belong to the parent, not the owning table.
-        let mut k = i - 1
-        while k >= 0 && tokens[k].word != "," && tokens[k].word != "(" {
-          k -= 1
-        }
-        if k >= 2 &&
-          tokens[k].word == "(" &&
-          identifier(tokens[k - 2].word) == "references" {
-          target = tokens[k - 1].word
-        }
-      }
-    }
-    if reference_owner.get(token.start) is Some(parent) {
-      target = parent
-    }
-    if identifier(target) == identifier(r.table) &&
-      previous != "collate" &&
-      next != "(" {
-      replacements[token.start] = (
-        token.end,
-        if quoted || token.kind == 2 {
-          sql_name(r.new_column)
-        } else {
-          r.new_column
-        },
-      )
-    }
-  }
+  let source = @utf8.encode(sql)
+  let ordered = hits.map(i => tokens[i])
+  ordered.sort_by((a, b) => a.start.compare(b.start))
+  let quoted = "\"" + name.replace_all(old="\"", new="\"\"") + "\""
   let out = @buffer.Buffer()
   let mut cursor = 0
-  for token in tokens {
-    if replacements.get(token.start) is Some((end, text)) {
-      out.write_bytes(p.source[cursor:token.start].to_owned())
-      out.write_bytes(@utf8.encode(text))
-      cursor = end
+  for token in ordered {
+    out.write_bytes(source[cursor:token.start].to_owned())
+    let first = source[token.start]
+    let bare = first != b'"' && first != b'[' && first != b'`' && first != b'\''
+    if !quote && bare {
+      out.write_bytes(@utf8.encode(name))
+    } else {
+      out.write_bytes(@utf8.encode(quoted))
+      if token.end < source.length() && source[token.end] == b'"' {
+        out.write_byte(b' ')
+      }
+    }
+    cursor = token.end
+  }
+  out.write_bytes(source[cursor:].to_owned())
+  @utf8.decode_lossy(out.to_bytes())
+}
+
+///|
+/// Where CREATE TABLE text has its column definitions: the byte offset of
+/// each definition's name, whether it has a column UNIQUE constraint, and
+/// SQLite's `addColOffset` (the comma before the first table constraint, or
+/// the closing parenthesis).
+priv struct TableLayout {
+  names : Array[Int32]
+  unique : Array[Bool]
+  offset : Int32
+}
+
+///|
+fn table_layout(sql : String) -> TableLayout raise SqlError {
+  let tokens = lex(sql).tokens
+  let mut i = 0
+  while i < tokens.length() && tokens[i].word != "(" {
+    i += 1
+  }
+  let names : Array[Int32] = []
+  let unique : Array[Bool] = []
+  let mut depth = 0
+  let mut item = true
+  let mut column = false
+  let mut offset = -1
+  for j in (i + 1)..<tokens.length() {
+    let token = tokens[j]
+    if depth == 0 && item {
+      item = false
+      let word = if token.kind == 0 { identifier(token.word) } else { "" }
+      if ["constraint", "primary", "unique", "check", "foreign"].contains(word) {
+        if offset < 0 {
+          offset = tokens[j - 1].start
+        }
+        column = false
+      } else {
+        names.push(token.start)
+        unique.push(false)
+        column = true
+        continue
+      }
+    }
+    if token.word == "(" {
+      depth += 1
+    } else if token.word == ")" {
+      if depth == 0 {
+        if offset < 0 {
+          offset = token.start
+        }
+        break
+      }
+      depth -= 1
+    } else if depth == 0 && token.word == "," {
+      item = true
+    } else if depth == 0 &&
+      column &&
+      token.kind == 0 &&
+      identifier(token.word) == "unique" {
+      unique[unique.length() - 1] = true
     }
   }
-  out.write_bytes(p.source[cursor:].to_owned())
-  @utf8.decode_lossy(out.to_bytes())
+  guard offset >= 0 && !names.is_empty() else { fail("corrupt table SQL") }
+  { names, unique, offset, }
+}
+
+///|
+/// `sqlite_drop_column`: from the column's name to the next column's name,
+/// or for the last column from the comma before it to `addColOffset`.
+fn drop_column_sql(sql : String, index : Int32) -> String raise SqlError {
+  let layout = table_layout(sql)
+  let source = @utf8.encode(sql)
+  guard index < layout.names.length() else { fail("corrupt table SQL") }
+  let mut start = layout.names[index]
+  let end = if index + 1 < layout.names.length() {
+    layout.names[index + 1]
+  } else {
+    while start > 0 && source[start] != b',' {
+      start -= 1
+    }
+    layout.offset
+  }
+  @utf8.decode_lossy(source[0:start]) + @utf8.decode_lossy(source[end:])
+}
+
+///|
+/// `sqlite3AlterFinishAddColumn`: the definition after `addColOffset`.
+fn add_column_sql(sql : String, definition : String) -> String raise SqlError {
+  let offset = table_layout(sql).offset
+  let source = @utf8.encode(sql)
+  @utf8.decode_lossy(source[0:offset]) +
+  ", " +
+  definition +
+  @utf8.decode_lossy(source[offset:])
 }
 
 // Source: model.mbt
@@ -19412,10 +20128,31 @@ priv enum ParsedStatement {
   Delete(String, Expr, Array[Projection])
   Select(Selection)
   Pragma(String, String, Expr?)
-  AddColumn(String, ColumnDef, String)
-  RenameColumn(String, String, String, Bool)
-  RenameTable(String, String)
-  DropColumn(String, String)
+  // The table, as written; for a column, the name token as written, then the
+  // name. RENAME COLUMN keeps whether the new name was quoted.
+  AddColumn(AlterTarget, AddedColumn)
+  RenameColumn(AlterTarget, String, String, String, Bool)
+  RenameTable(AlterTarget, String)
+  DropColumn(AlterTarget, String, String)
+}
+
+///|
+/// The table of an ALTER TABLE statement: `[schema.]name`.
+priv struct AlterTarget {
+  schema : String
+  name : String
+}
+
+///|
+/// ADD COLUMN: the column, the constraints `sqlite3AlterFinishAddColumn`
+/// checks, and the definition text it inserts into CREATE TABLE.
+priv struct AddedColumn {
+  column : ColumnDef
+  unique : Bool
+  checks : Bool
+  foreign : Bool
+  stored : Bool
+  definition : String
 }
 
 ///|
@@ -19437,6 +20174,17 @@ fn yes() -> Expr {
 
 ///|
 fn identifier(value : String) -> String {
+  let mut plain = true
+  for c in value.iter() {
+    if (c >= 'A' && c <= 'Z') || c == '\u{0}' {
+      plain = false
+      break
+    }
+  }
+  if plain {
+    return value
+  }
+  let value = trace_unmarked(value)
   let mut uppercase = false
   for c in value.iter() {
     if c >= 'A' && c <= 'Z' {
@@ -19462,6 +20210,34 @@ fn identifier(value : String) -> String {
       }),
     ),
   )
+}
+
+///|
+/// ALTER TABLE parses schema SQL with the names it may rewrite marked (see
+/// `trace_lex`): NUL, which SQL source cannot hold, and the token's ordinal
+/// follow the name. Internal names that start with NUL carry no ordinal.
+fn trace_split(value : String) -> (String, Int32)? {
+  let bytes = @utf8.encode(value)
+  let mut i = bytes.length() - 1
+  let mut ordinal = 0
+  let mut scale = 1
+  while i >= 0 && bytes[i] >= b'0' && bytes[i] <= b'9' && scale <= 100000 {
+    ordinal += (bytes[i].to_int() - 48) * scale
+    scale *= 10
+    i -= 1
+  }
+  guard i >= 0 && i < bytes.length() - 1 && bytes[i] == b'\x00' else {
+    return None
+  }
+  Some((@utf8.decode_lossy(bytes[0:i]), ordinal))
+}
+
+///|
+fn trace_unmarked(value : String) -> String {
+  match trace_split(value) {
+    Some((name, _)) => name
+    None => value
+  }
 }
 
 ///|
@@ -21495,6 +22271,9 @@ priv struct Parser {
   mut derived : Int32
   parameter_names : Map[String, Int32]
   mut depth : Int32
+  // The column names of PRIMARY KEY, UNIQUE and FOREIGN KEY table
+  // constraints, which a table keeps only as column positions.
+  listed : Array[String]
 }
 
 ///|
@@ -21768,6 +22547,7 @@ fn lex(sql : String) -> Parser raise SqlError {
     derived: 0,
     parameter_names: Map([]),
     depth: 0,
+    listed: [],
   }
 }
 
@@ -21794,9 +22574,10 @@ fn Parser::take(p : Parser, word : String) -> Bool {
 ///|
 fn Parser::expect(p : Parser, word : String) -> Unit raise SqlError {
   guard p.take(word) else {
-    fail(
-      "SQL syntax: expected " + word + ", found " + p.tokens[p.position].word,
-    )
+    let token = p.tokens[p.position]
+    // SQLite's parser reports a statement cut short this way.
+    guard token.kind != 4 || token.word != "" else { fail("incomplete input") }
+    fail("SQL syntax: expected " + word + ", found " + token.word)
   }
 }
 
@@ -21808,6 +22589,17 @@ fn Parser::name(p : Parser) -> String raise SqlError {
   }
   p.position += 1
   t.word
+}
+
+///|
+/// SQLite's `nm`: an identifier or a string.
+fn Parser::alter_name(p : Parser) -> String raise SqlError {
+  if p.tokens[p.position].kind == 1 {
+    p.position += 1
+    p.tokens[p.position - 1].word
+  } else {
+    p.name()
+  }
 }
 
 ///|
@@ -22719,7 +23511,7 @@ fn row_assignment_mismatch(columns : Int32, values : Int32) -> String {
 ///|
 fn Parser::column_def(
   p : Parser,
-) -> (ColumnDef, Bool, Bool, Array[Expr], ForeignReference?) raise SqlError {
+) -> (ColumnDef, Bool, Bool, Array[Expr], ForeignReference?, Bool) raise SqlError {
   let name = p.name()
   let types : Array[String] = []
   while p.tokens[p.position].kind == 0 &&
@@ -22727,7 +23519,7 @@ fn Parser::column_def(
           "primary", "not", "null", "unique", "check", "default", "references", "collate",
           "constraint", "generated", "as",
         ].contains(p.peek()) {
-    types.push(p.name())
+    types.push(trace_unmarked(p.name()))
   }
   let declared = types.join(" ").to_upper()
   let mut not_null = false
@@ -22738,6 +23530,7 @@ fn Parser::column_def(
   let mut default_value : Expr = Literal(Null)
   let mut default_source : String? = Some("")
   let mut generated : Expr? = None
+  let mut stored = false
   let mut collation = "binary"
   let checks : Array[Expr] = []
   let mut foreign : ForeignReference? = None
@@ -22774,10 +23567,10 @@ fn Parser::column_def(
       }
       generated = Some(p.expression(1))
       p.expect(")")
-      guard !p.take("stored") else {
-        fail("unsupported STORED generated column")
+      stored = p.take("stored")
+      if !stored {
+        ignore(p.take("virtual"))
       }
-      ignore(p.take("virtual"))
     } else if p.take("default") {
       let begin = p.position
       let token = p.tokens[begin]
@@ -22873,6 +23666,7 @@ fn Parser::column_def(
     auto,
     checks,
     foreign,
+    stored,
   )
 }
 
@@ -22962,23 +23756,28 @@ fn parse_statement(
           if p.take("foreign") {
             p.expect("key")
             let names = p.names()
+            p.listed.append(names)
             p.expect("references")
             references.push((names, p.foreign_reference()))
           } else if p.take("primary") {
             p.expect("key")
             for n in p.names(ordered=true) {
               primary.push(n)
+              p.listed.push(n)
             }
           } else if p.take("unique") {
-            uniques.push(p.names())
+            let names = p.names()
+            p.listed.append(names)
+            uniques.push(names)
           } else if p.take("check") {
             p.expect("(")
             checks.push(p.expression(1))
             p.expect(")")
           } else {
-            let (col, unique, auto, col_checks, fk) = p.column_def()
+            let (col, unique, auto, col_checks, fk, stored) = p.column_def()
+            guard !stored else { fail("unsupported STORED generated column") }
             guard !columns.any(c => identifier(c.name) == identifier(col.name)) else {
-              fail("duplicate column name")
+              fail("duplicate column name: " + trace_unmarked(col.name))
             }
             let index = columns.length()
             columns.push(col)
@@ -23010,7 +23809,13 @@ fn parse_statement(
                 break
               }
             }
-            guard i >= 0 else { fail("unknown foreign key column") }
+            guard i >= 0 else {
+              fail(
+                "unknown column \"" +
+                trace_unmarked(name) +
+                "\" in foreign key definition",
+              )
+            }
             i
           })
           foreign_keys.push(make_foreign_key(indices, reference))
@@ -23033,7 +23838,7 @@ fn parse_statement(
           }
         }
         if strict {
-          validate_strict_columns(columns)
+          validate_strict_columns(name, columns)
         }
         guard !without_rowid || !primary.is_empty() else {
           fail("PRIMARY KEY missing on WITHOUT ROWID table")
@@ -23358,33 +24163,67 @@ fn parse_statement(
     }
   } else if p.take("alter") {
     p.expect("table")
-    let table = p.name()
+    let first = p.alter_name()
+    let target : AlterTarget = if p.take(".") {
+      { schema: first, name: p.alter_name(), }
+    } else {
+      { schema: "", name: first, }
+    }
     if p.take("add") {
       ignore(p.take("column"))
       let start = p.tokens[p.position].start
-      let (col, unique, auto, checks, fk) = p.column_def()
-      guard col.primary == 0 &&
-        !unique &&
-        !auto &&
-        checks.is_empty() &&
-        fk is None else {
-        fail("unsupported ALTER ADD constraint")
+      let (column, unique, _, checks, foreign, stored) = p.column_def()
+      // SQLite inserts the text from the name to the end of the statement,
+      // comments included, less a final `;` and white space.
+      let next = p.tokens[p.position]
+      let mut end = if next.word == ";" || next.word == "" {
+        next.end
+      } else {
+        p.tokens[p.position - 1].end
       }
-      let end = p.tokens[p.position - 1].end
-      AddColumn(table, col, @utf8.decode_lossy(p.source[start:end]))
+      while end > start &&
+            (
+              p.source[end - 1] == b';' ||
+              p.source[end - 1] == b' ' ||
+              (p.source[end - 1] >= b'\t' && p.source[end - 1] <= b'\r')
+            ) {
+        end -= 1
+      }
+      AddColumn(target, {
+        column,
+        unique,
+        checks: !checks.is_empty(),
+        foreign: foreign is Some(_),
+        stored,
+        definition: @utf8.decode_lossy(p.source[start:end]),
+      })
     } else if p.take("drop") {
       ignore(p.take("column"))
-      DropColumn(table, p.name())
+      let token = p.tokens[p.position]
+      let name = p.alter_name()
+      DropColumn(
+        target,
+        @utf8.decode_lossy(p.source[token.start:token.end]),
+        name,
+      )
     } else {
       p.expect("rename")
       if p.take("to") {
-        RenameTable(table, p.name())
+        RenameTable(target, p.alter_name())
       } else {
         ignore(p.take("column"))
-        let old = p.name()
+        let token = p.tokens[p.position]
+        let old = p.alter_name()
         p.expect("to")
-        let quoted = p.tokens[p.position].kind == 2
-        RenameColumn(table, old, p.name(), quoted)
+        let quoted = p.tokens[p.position].kind == 1 ||
+          p.tokens[p.position].kind == 2
+        RenameColumn(
+          target,
+          @utf8.decode_lossy(p.source[token.start:token.end]),
+          old,
+          p.alter_name(),
+          quoted,
+        )
       }
     }
   } else {
@@ -34511,13 +35350,18 @@ impl @json.ToJson for Source with fn to_json(self) {
 }
 
 ///|
-fn validate_strict_columns(columns : Array[ColumnDef]) -> Unit raise SqlError {
+fn validate_strict_columns(
+  table : String,
+  columns : Array[ColumnDef],
+) -> Unit raise SqlError {
   guard FEATURE_STRICT else { fail("feature disabled: strictTables") }
   for col in columns {
+    let name = trace_unmarked(table) + "." + trace_unmarked(col.name)
+    guard col.declared != "" else { fail("missing datatype for " + name) }
     guard ["INT", "INTEGER", "REAL", "TEXT", "BLOB", "ANY"].contains(
       col.declared,
     ) else {
-      fail("unknown datatype for STRICT column: " + col.name)
+      fail("unknown datatype for " + name + ": \"" + col.declared + "\"")
     }
   }
 }
@@ -34532,20 +35376,25 @@ fn column_affinity(table : Table, col : ColumnDef) -> String {
 }
 
 ///|
+/// Whether a STRICT column can hold the value.
+fn strict_value(col : ColumnDef, value : Value) -> Bool {
+  match value {
+    Null => true
+    Integer(_) => ["INT", "INTEGER", "REAL", "ANY"].contains(col.declared)
+    Real(_) => ["REAL", "ANY"].contains(col.declared)
+    Text(_) => ["TEXT", "ANY"].contains(col.declared)
+    Blob(_) => ["BLOB", "ANY"].contains(col.declared)
+  }
+}
+
+///|
 fn check_strict_values(
   table : Table,
   values : Array[Value],
 ) -> Unit raise SqlError {
   guard FEATURE_STRICT else { fail("feature disabled: strictTables") }
   for i, col in table.columns {
-    let valid = match values[i] {
-      Null => true
-      Integer(_) => ["INT", "INTEGER", "REAL", "ANY"].contains(col.declared)
-      Real(_) => ["REAL", "ANY"].contains(col.declared)
-      Text(_) => ["TEXT", "ANY"].contains(col.declared)
-      Blob(_) => ["BLOB", "ANY"].contains(col.declared)
-    }
-    guard valid else {
+    guard strict_value(col, values[i]) else {
       fail("datatype constraint failed: " + table.name + "." + col.name)
     }
   }
@@ -36497,10 +37346,10 @@ fn trigger_environment(
 ) -> Environment {
   let mut env : Environment = []
   if event != "insert" && before is Some(row) {
-    env = env + row_environment(table, row, "old")
+    env = env + row_environment(table, row, "old", pseudo=true)
   }
   if event != "delete" && after is Some(row) {
-    env = env + row_environment(table, row, "new")
+    env = env + row_environment(table, row, "new", pseudo=true)
   }
   env
 }

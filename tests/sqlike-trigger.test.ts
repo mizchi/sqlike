@@ -211,3 +211,44 @@ test("outer INSERT OR policy also controls UPDATE constraints inside an AFTER tr
     db.close();
   }
 });
+
+test("a trigger body reads the trigger's row only through new and old", () => {
+  const outcome = (run: () => unknown) => {
+    try {
+      run();
+      return "ok";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  for (const body of [
+    "INSERT INTO log VALUES(b)",
+    "INSERT INTO log SELECT b",
+    "UPDATE log SET m = b",
+    "INSERT INTO log VALUES(new.b + rowid)",
+    // A source in the body's own FROM still reads unqualified, even named old.
+    "INSERT INTO log SELECT b FROM t AS old WHERE old.a = new.a",
+    "INSERT INTO log SELECT m FROM log AS new",
+  ]) {
+    for (const when of ["", "WHEN b > 0", "WHEN new.b > 0"]) {
+      const native = new NodeDatabase(":memory:"),
+        db = new MoonDatabase();
+      try {
+        for (const ddl of [
+          "CREATE TABLE t(a, b)",
+          "CREATE TABLE log(m)",
+          `CREATE TRIGGER tr AFTER INSERT ON t ${when} BEGIN ${body}; END`,
+        ]) {
+          native.run(ddl);
+          db.run(ddl);
+        }
+        const insert = "INSERT INTO t VALUES(1, 2)";
+        assert.equal(outcome(() => db.run(insert)), outcome(() => native.run(insert)), `${when} ${body}`);
+        assert.deepEqual(db.queryValues("SELECT m FROM log"), nativeValues(native, "SELECT m FROM log"));
+      } finally {
+        db.close();
+        native.close();
+      }
+    }
+  }
+});

@@ -138,18 +138,6 @@ fn invalidate_table_indexes(store : Store, table : Table) -> Unit {
 }
 
 ///|
-/// Bulk replacement (DDL) invalidates indexes; ordinary DML supplies row deltas.
-fn replace_table_rows(
-  store : Store,
-  table : Table,
-  rows : Array[StoredRow],
-) -> Unit {
-  invalidate_table_indexes(store, table)
-  dirty_snapshot(store)
-  table.rows = row_pages(rows)
-}
-
-///|
 fn append_table_row(store : Store, table : Table, row : StoredRow) -> Unit {
   update_table_indexes(store, table, None, Some(row))
   table.rows.push(row)

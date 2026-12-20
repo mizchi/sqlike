@@ -68,10 +68,10 @@ fn trigger_environment(
 ) -> Environment {
   let mut env : Environment = []
   if event != "insert" && before is Some(row) {
-    env = env + row_environment(table, row, "old")
+    env = env + row_environment(table, row, "old", pseudo=true)
   }
   if event != "delete" && after is Some(row) {
-    env = env + row_environment(table, row, "new")
+    env = env + row_environment(table, row, "new", pseudo=true)
   }
   env
 }
