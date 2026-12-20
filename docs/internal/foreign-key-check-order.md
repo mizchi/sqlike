@@ -19,7 +19,7 @@ PRAGMA foreign_key_check;
 本家Node（3.53.4）とNode 22（3.54.1）で同じ結果になることを確かめた。`hash.c`は両版で同じ。
 
 - **表の順**（`pragma.c`）: 表を指定しなければmainのschemaの`tblHash`を先頭から辿り、外部キーのない表と通常の表でないものを飛ばす。表を指定すればその表だけを調べ、viewと`sqlite_master` / `sqlite_schema`は行を返さず、ない表は`no such table`で失敗する。どの表の外部キーも、行を読む前に親のkeyを探し、使えるkeyがなければ`foreign key mismatch`で失敗する。親がviewやschema表でも同じ。
-- **行の順**: 子の表を走査する順（rowid、WITHOUT ROWIDは主キーの索引の順で、列のcollationとDESCに従う）。行ごとに外部キーを`pFKey`のlistの順に調べる。listは定義の逆順なので、`fkid` 0（最後に定義したもの）が先。`parent`はREFERENCESに書いた名前（`REFERENCES P`なら`P`）。親の表がなければ、子のkeyにNULLのない行を全て違反とする。WITHOUT ROWIDの`rowid`はNULL。
+- **行の順**: 子の表を走査する順（rowid、WITHOUT ROWIDは主キーの索引の順で、列のcollationとDESCに従う。[主キーの向き](primary-key-order.md)）。行ごとに外部キーを`pFKey`のlistの順に調べる。listは定義の逆順なので、`fkid` 0（最後に定義したもの）が先。`parent`はREFERENCESに書いた名前（`REFERENCES P`なら`P`）。親の表がなければ、子のkeyにNULLのない行を全て違反とする。WITHOUT ROWIDの`rowid`はNULL。
 - **hash表**（`hash.c`）: 名前のUTF-8の各byteを`h += byte & 0xdf; h *= 0x9e3779b1`で畳む（ASCIIの大小を区別しない）。挿入する要素は、bucketが空でなければその先頭の要素の前、空ならlist全体の先頭に入る。要素の数が5以上でbucketの数の2倍を超えると、`数×3`個のbucketに作り直し、listの順に入れ直す。削除した要素がbucketの先頭なら、bucketはlistの次の要素から始まる。
 - **bucketの数**: 作り直しは`数×sizeof(struct _ht)`が`SQLITE_MALLOC_SOFT_LIMIT`（1024）を超えると`1024 / sizeof`個に抑え、確保した大きさ（`sqlite3MallocSize`）からbucketの数を決める。64-bit（`sizeof`が16）では0→15（5要素）→64（31要素）で止まる。32-bit（8）の公式SQLite WASMでは15→93→128で、31要素（`sqlite_master`・表・view・`sqlite_sequence`の合計）以上で順序が64-bitと違う。確保の大きさを切り上げるallocatorでも変わる。
 - **読込**: 接続がschemaを読む（`sqlite3InitOne`）と、`sqlite_master`を入れ、次にschemaの表・view・`sqlite_sequence`の記録をrowidの順に入れる。接続の中では、CREATEが要素を入れ、DROPが除く。最初のAUTOINCREMENTの表は、`sqlite_sequence`を自分より先にhashへ入れ、記録は自分の後に置く。
@@ -66,6 +66,5 @@ PRAGMA foreign_key_check;
 - **公開時の検査**: 本家の接続（node-databaseなど）はこの状態を公開でき、そのsnapshotは本家・SQLikeのどちらの受け側でも`importSnapshot`が導入できない（子への挿入が`no such table`で失敗し、呼び出し側のtransactionの中では`foreign_keys`を切れない）。
 - **未対応として拒否するALTER**: SQLikeが拒否する空の表への`ADD COLUMN … STORED`と`DEFAULT (random())`は、hashを変えない。本家はこれらを成功させて読み直す。その他のALTERの検査と読み直しは[本家と同じ](alter-table.md)。
 - **調査で見つけた別の差**（[TODO](../../TODO.md)に記録）:
-  - WITHOUT ROWIDの表の制約`PRIMARY KEY(a DESC, b)`のDESCを捨てる。また、表を走査するSELECTは主キーのDESCを無視して昇順に返す（`foreign_key_check`とUPDATE FROMはDESCに従う）。
   - 親の表を消した子に対し、外部キーの列を変えないUPDATEも`no such table`で失敗する（本家は成功する）。SQLikeの公開時の検査はこの状態を作るschemaの変更を拒否するため、外部キーを強制しない接続か、その状態の画像を開いた場合に起きる。また、子に書くtriggerを持つ文は、対象の行がなくても本家ではtriggerのcompileで失敗するが、SQLikeは成功する。
   - 外部キーの不一致の文言が`foreign key mismatch: c`（本家は`foreign key mismatch - "c" referencing "p"`）。

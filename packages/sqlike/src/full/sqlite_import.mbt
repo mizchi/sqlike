@@ -50,6 +50,7 @@ fn sqlite_table_rows(
   store : Store,
 ) -> Unit raise SqlError {
   let keys = primary_key(table)
+  let fields = primary_fields(table)
   let order = if table.without_rowid {
     keys + insert_columns(table).filter(i => !keys.contains(i))
   } else {
@@ -90,13 +91,16 @@ fn sqlite_table_rows(
     if table.without_rowid && !table.rows.is_empty() {
       let before = table.rows[table.rows.length() - 1]
       let mut comparison = 0
-      for i in keys {
+      for field in fields {
         comparison = compare_stored(
           store,
-          before.values[i],
-          values[i],
-          table.columns[i].collation,
+          before.values[field.column],
+          values[field.column],
+          field.collation,
         )
+        if field.descending {
+          comparison = -comparison
+        }
         if comparison != 0 {
           break
         }
@@ -279,7 +283,19 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       }
       [object_index(object, table)]
     } else {
-      table.unique_keys.map(key => table_unique_index(table, key))
+      let primary = primary_key(table)
+      table.unique_keys.map(key => {
+        let index = table_unique_index(table, key)
+        guard key == primary else { index }
+        let directions = primary_directions(table)
+        {
+          ..index,
+          parts: index.parts.mapi((k, part) => {
+            ..part,
+            descending: directions[k],
+          }),
+        }
+      })
     }
     guard alternatives.any(index => {
       sqlite_index_matches(candidate, table, index, records)

@@ -14,8 +14,24 @@ fn implicit_index_metadata(
   let primary = primary_key(table)
   let keys = table.unique_keys.copy()
   let ipk = integer_primary(table) >= 0
-  if ipk && !primary.is_empty() {
-    ignore(keys.pop()) // The parser appends the PRIMARY KEY constraint last.
+  // The parser appends the PRIMARY KEY constraint last. SQLite creates its
+  // index in order of appearance (`table_primary_slot`), or last for a WITHOUT
+  // ROWID INTEGER key, as `unique_indexes` orders them.
+  if !primary.is_empty() && keys.last() == Some(primary) {
+    ignore(keys.pop())
+    if !ipk {
+      let slot = if primary_index_last(table) || keys.all(k => k == primary) {
+        keys.length()
+      } else {
+        table_primary_slot(table)
+      }
+      guard slot >= 0 && slot <= keys.length() else {
+        fail(
+          "unsupported implicit index metadata: rebuild with declaration metadata",
+        )
+      }
+      keys.insert(slot, primary)
+    }
   }
   let distinct : Array[Array[Int32]] = []
   for key in keys {
@@ -23,29 +39,27 @@ fn implicit_index_metadata(
       distinct.push(key)
     }
   }
-  // Legacy tables retain constraints but not their interleaved PK/UNIQUE order
-  // or table-level PK directions. Refuse metadata that cannot be recovered.
-  guard ipk ||
-    primary.is_empty() ||
-    (distinct.length() <= 1 && !identifier(table.sql).contains("desc")) else {
-    fail(
-      "unsupported implicit index metadata: rebuild with declaration metadata",
-    )
-  }
   distinct.mapi((i, key) => {
-    name: "sqlite_autoindex_" + table.name + "_" + (i + 1).to_string(),
-    unique: true,
-    origin: if !ipk && key == primary {
-      "pk"
-    } else {
-      "u"
-    },
-    partial: false,
-    fields: key.map(column => {
-      column,
-      collation: table.columns[column].collation,
-      descending: false,
-    }),
+    let pk = !ipk && key == primary
+    {
+      name: "sqlite_autoindex_" + table.name + "_" + (i + 1).to_string(),
+      unique: true,
+      origin: if pk {
+        "pk"
+      } else {
+        "u"
+      },
+      partial: false,
+      fields: if pk {
+        primary_fields(table)
+      } else {
+        key.map(column => {
+          column,
+          collation: table.columns[column].collation,
+          descending: false,
+        })
+      },
+    }
   })
 }
 
@@ -72,14 +86,12 @@ fn index_metadata_rows(
   table : Table,
   index : MetadataIndex,
   wide : Bool,
-) -> Array[Environment] raise SqlError {
+) -> Array[Environment] {
   let fields = index.fields.copy()
   let keys = fields.length()
   if wide {
     if table.without_rowid {
-      guard !identifier(table.sql).contains("desc") else {
-        fail("unsupported primary index metadata direction")
-      }
+      // Columns after the key are ascending, as SQLite builds them.
       let columns = if index.origin == "pk" {
         table.columns.mapi((i, _) => i)
       } else {

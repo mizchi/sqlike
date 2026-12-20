@@ -42,18 +42,26 @@ test("WITHOUT ROWID metadata distinguishes key columns from auxiliary payload", 
   );
 });
 
-test("metadata refuses ambiguous legacy implicit-index numbering", async () => {
-  const paths = await sqlikePaths(
-    ["CREATE TABLE t(a TEXT PRIMARY KEY,b TEXT UNIQUE)"],
-    [{ name: "q", sql: "SELECT 1" }],
-  );
-  assert.equal(paths.length, 4);
-  // Separate compilation must reject metadata whose numbering is not retained.
-  await assert.rejects(
-    sqlikePaths(
-      ["CREATE TABLE t(a TEXT PRIMARY KEY,b TEXT UNIQUE)"],
-      [{ name: "q", sql: "PRAGMA index_list(t)" }],
-    ),
-    /unsupported.*index.*metadata/,
-  );
+test("implicit indexes are numbered as the table declares its PRIMARY KEY and UNIQUE constraints", async () => {
+  // The table SQL gives the PRIMARY KEY's place among the UNIQUE constraints
+  // (`table_primary_slot`); an INTEGER key of a WITHOUT ROWID table comes last.
+  for (const table of [
+    "CREATE TABLE t(a TEXT PRIMARY KEY,b TEXT UNIQUE)",
+    "CREATE TABLE t(a TEXT UNIQUE,b TEXT PRIMARY KEY)",
+    "CREATE TABLE t(a TEXT,b TEXT UNIQUE,c,UNIQUE(c,a),PRIMARY KEY(c DESC),UNIQUE(a))",
+    "CREATE TABLE t(a TEXT PRIMARY KEY,b TEXT UNIQUE) WITHOUT ROWID",
+    "CREATE TABLE t(a INTEGER,b TEXT,UNIQUE(b),PRIMARY KEY(a)) WITHOUT ROWID",
+    "CREATE TABLE t(a INTEGER PRIMARY KEY,b TEXT UNIQUE) WITHOUT ROWID",
+    "CREATE TABLE t(a INTEGER PRIMARY KEY DESC,b TEXT UNIQUE) WITHOUT ROWID",
+  ])
+    await compareQueries(
+      [
+        "PRAGMA index_list(t)",
+        ...["t", "sqlite_autoindex_t_1", "sqlite_autoindex_t_2", "sqlite_autoindex_t_3"].flatMap((n) => [
+          `PRAGMA index_info(${n})`,
+          `PRAGMA index_xinfo(${n})`,
+        ]),
+      ],
+      [table],
+    );
 });
