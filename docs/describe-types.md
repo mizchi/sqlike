@@ -2,7 +2,7 @@
 
 `describeCatalog()` reads a catalog's DDL and named queries and returns the storage classes and nullability of each query's parameters and result columns. Names are resolved by SQLike's own SQL preparation, the same code that runs the query, so `*`, views, CTEs, USING joins, GROUP BY numbers and AS names resolve as they do at run time. No database is opened and no row is read.
 
-Unreleased. It runs in Node (`@mizchi/sqlike/compiler`).
+Unreleased. It runs in Node (`@mizchi/sqlike/compiler`). The [Vite plugin](vite-aot.md#generated-types-and-reports) writes these types into its generated declarations.
 
 ```ts
 import { describeCatalog } from '@mizchi/sqlike/compiler';

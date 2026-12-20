@@ -45,6 +45,12 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 比較（`=`、`<`、`IS`、LIKE、IN、BETWEEN、CASEの基準式）の相手、INSERTのVALUES / SELECTの列（`*`を展開した位置で、compoundの全armについて）、UPDATEのSETの列の型を和集合で取る。UPDATE … FROMのSET / WHEREは対象表（別名の下）とFROMを結合したscopeで、FROMのONは対象表を含まないFROMのscopeで型付けする（本家もONから対象表を読めない）。INSERT SELECTの列の位置は、ONが結果列のAS名を読んでも変わらない。`IS`の相手とNULL可の列への書込み、INTEGER PRIMARY KEYへのINSERTはNULLを許す。LIMIT / OFFSETはI。文脈のないパラメータは全型・NULL可。同じ名前・番号のパラメータは一つにまとめる。`bindType`はIとRに`bigint | number`を許す（JSのnumberはREAL、bigintはINTEGERでbindされ、列・比較が変換する）。
 
+## Vite pluginの生成型
+
+`scripts/sqlike-vite-build.ts`は、d.tsを書くときに同じcatalogを`describeCatalog`へ渡し、クエリごとの`params`（`paramsType`）・`row`（`rowType`）・`names`・`object`を`SqlikeQueries`に出す。`execute` / `prepare` / `values` / `get`はクエリ名からこれらを引き、引数のないクエリだけ引数を省略できる。`object`は列を順に代入した結果の型で、同名の列は後の列の型になる。`rowObjects`（`src/aot-row-objects.ts`）も同じ順で代入し、`Object.fromEntries`で`__proto__`も自身のプロパティにする。記述できないクエリは`Value`のまま、`types: false`は以前の型なしのd.tsを出す。
+
+`tests/sqlike-vite-types.test.ts`は、このページの検証と同じコーパス（`tests/compatibility/describe-corpus.ts`）をVite pluginでビルドし、生成したengineが空・宣言に従うデータ（`declared`）・敵対データ（`sound`）で返す全ての値と列名が、d.tsに書いた型に入ることを確かめる。d.tsの各行が`describeCatalog`の結果と一致することも見る。execute / connectionの両APIで、型の合う呼出しが通り、型の違う引数・引数の不足と過多・NULL可の列の非NULL扱い・未知のクエリと列が型エラーになることを`tsc`で確かめる。
+
 ## 検証
 
 `tests/sqlike-describe.test.ts`。
@@ -64,7 +70,7 @@ NOT NULLは`NOT NULL`、INTEGER PRIMARY KEY、STRICTまたはWITHOUT ROWIDの表
 
 ## 残り
 
-- Vite pluginのd.ts生成とcontent-mapperの行の型をこの結果から作る。Drizzleのschemaと推論結果の差の検査。
+- Drizzleのschemaと推論結果の差の検査。
 - `sound`で`CHECK(typeof(x) = 'integer')`などのCHECK制約による型の絞り込み。
 - PRAGMAの結果の型（現在は全型・NULL可）。
 - SQLikeが拒否する文（主キーへの関数従属によるbare columnなど）は`error`になる。

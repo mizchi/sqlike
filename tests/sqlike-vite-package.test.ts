@@ -70,22 +70,23 @@ test(
       );
       await writeFile(
         join(root, "src/main.ts"),
-        `import {openDatabase,queries,metadata} from '@mizchi/sqlike/aot';
-import type {Value} from '@mizchi/sqlike';
+        `import {openDatabase,queries,metadata,rowObjects} from '@mizchi/sqlike/aot';
 export {metadata};
 // @ts-expect-error the plugin replaces the prebuilt entry with a catalog-bound API
 type Prebuilt = typeof import('@mizchi/sqlike/aot').openAotDatabase;
 export function smoke(){
- const value:Value=3n;
- const db=openDatabase('',{clock:()=>0}); db.execute(queries.add,[1n,value]);
- const q=db.prepare(queries.get); const before=q.get([1n]); const image=db.dump();
+ const db=openDatabase('',{clock:()=>0}); db.execute(queries.add,[1n,3]);
+ const q=db.prepare(queries.get); const before:[bigint|null]|undefined=q.get([1n]); const image=db.dump();
+ const objects:{n:bigint|null}[]=rowObjects(q,q.values([1n]));
  db.execute(queries.set,[7n,1n]); db.restore(image);
  try{db.transaction(()=>{db.execute(queries.set,[9n,1n]);throw Error('rollback');})}catch(e){if((e as Error).message!=='rollback')throw e;}
- const after=q.get([1n]); q.finalize(); db.close(); return {before,after};
+ const after=q.get([1n]); q.finalize(); db.close(); return {before,after,objects};
 }
 if(false){const db=openDatabase();
 // @ts-expect-error unknown catalog query must not typecheck
-db.execute('not_in_catalog');}
+db.execute('not_in_catalog');
+// @ts-expect-error n is an INTEGER column
+db.execute(queries.set,['x',1n]);}
 `,
       );
       await writeFile(
@@ -98,7 +99,11 @@ export default {plugins:[sqlikeAot({schemaFiles:'src/schema.sql',api:'connection
         "build",
       ]);
       const app = await import(pathToFileURL(join(root, "dist/app.js")).href);
-      assert.deepEqual(app.smoke(), { before: [3n], after: [3n] });
+      assert.deepEqual(app.smoke(), {
+        before: [3n],
+        after: [3n],
+        objects: [{ n: 3n }],
+      });
       assert.equal(app.metadata.api, "connection");
       assert.equal(app.metadata.exports.length, 12);
       run(process.execPath, [

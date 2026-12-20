@@ -188,7 +188,14 @@ test("Vite AOT compiles scanned CRUD to a standalone parser-free bundle and expa
     );
     assert.match(declarations, /declare module "@mizchi\/sqlike\/aot"/);
     assert.doesNotMatch(declarations, /virtual:sqlike/);
-    assert.match(declarations, /"add" \| "get"/);
+    assert.match(
+      declarations,
+      /"add": \{ params: readonly \[bigint \| number \| null, string \| null\]; row: \[\];/,
+    );
+    assert.match(
+      declarations,
+      /"get": \{ params: readonly \[bigint \| number\]; row: \[string \| null\];/,
+    );
     const cache = join(root, ".cache/sqlike-aot");
     const before = (await readdir(cache)).sort();
     const engineFile = join(cache, first.engineHash, "runtime.js");

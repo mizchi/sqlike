@@ -39,6 +39,11 @@ export function sqlikeAotPlugin(
     typeof options.primaryKeyIndex !== "boolean"
   )
     throw Error("primaryKeyIndex must be boolean");
+  if (
+    options.types !== undefined &&
+    !["declared", "sound", false].includes(options.types)
+  )
+    throw Error("types must be declared, sound or false");
   for (const [kind, path] of [
     ["dts", options.dts],
     ["reportFile", options.reportFile],
