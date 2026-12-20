@@ -9,8 +9,12 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as sql from "../_build/js/release/build/mizchi/sqlike/full/full.js";
-import { aotValue } from "../src/aot-values.ts";
+import { aotValue, sha256 } from "../src/aot-values.ts";
 import { sixPaths } from "./compatibility/six-paths.ts";
+import { MoonDatabase } from "../adapters/moon-database.ts";
+import { drizzle } from "../adapters/drizzle.ts";
+import { migrate } from "../adapters/drizzle-migrator.ts";
+import { openSql } from "../src/sqlike-runtime.ts";
 import type { Cell, Value } from "../src/contract.ts";
 
 const nativeRows = (db: DatabaseSync, query: string) => {
@@ -210,6 +214,57 @@ test("a dropped parent leaves rows with NULL keys valid, and the database restor
     if (native.isOpen) native.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("SQLike's publication gates refuse to commit a foreign key to a missing table", async () => {
+  // SQLite and the engine admit the dropped parent above. A runtime from before
+  // could not reopen that database, so the gates keep refusing to publish it.
+  const setup = [
+    "CREATE TABLE p(id INTEGER PRIMARY KEY)", "CREATE TABLE c(x REFERENCES p, z)", "CREATE TABLE o(y)",
+    "INSERT INTO c VALUES(NULL, 0)",
+  ];
+  const images: string[] = [];
+  const connections = [
+    ["MoonDatabase", new MoonDatabase(undefined, (image) => { images.push(image); })],
+    ["openSql", openSql(sql)],
+  ] as const;
+  for (const [name, db] of connections) {
+    const write = (statement: string) => db.transaction(() => db.run(statement));
+    for (const statement of setup) write(statement);
+    const published = images.length;
+    assert.throws(() => write("DROP TABLE p"), /^Error: FOREIGN KEY constraint failed: "c" references missing table "p"$/, name);
+    assert.deepEqual(db.values("SELECT count(*) FROM p"), [[0n]], name);
+    assert.equal(images.length, published, name);
+    assert.throws(() => write("CREATE TABLE e(x REFERENCES nosuch)"), /"e" references missing table "nosuch"/, name);
+    // A child may name a parent that the same transaction creates later.
+    db.transaction(() => {
+      db.run('CREATE TABLE d(x REFERENCES "Q")');
+      db.run("CREATE TABLE q(id INTEGER PRIMARY KEY)");
+    });
+    // With foreign keys off nothing is checked, and enabling them is refused.
+    write("PRAGMA foreign_keys=OFF");
+    write("DROP TABLE p");
+    assert.throws(() => write("PRAGMA foreign_keys=ON"), /"c" references missing table "p"/, name);
+    assert.deepEqual(db.values("PRAGMA foreign_keys"), [[0n]], name);
+  }
+  // An opened database keeps its schema: writes that leave it unchanged commit.
+  const engine = sql.database_open();
+  for (const statement of [...setup, "DROP TABLE p"]) sqlikeExec(engine, statement);
+  const reopened = new MoonDatabase(sql.database_dump(engine), () => {});
+  reopened.run("INSERT INTO o VALUES(1)");
+  assert.throws(() => reopened.run("CREATE TABLE z(a)"), /"c" references missing table "p"/);
+  assert.deepEqual(reopened.values("SELECT name FROM sqlite_schema ORDER BY name"), [["c"], ["o"]]);
+  // A Drizzle migration that drops the parent is rolled back with its history.
+  const client = new MoonDatabase(undefined, () => {});
+  const migration = async (statements: string[], folderMillis: number) => ({
+    sql: statements, bps: true, folderMillis, hash: await sha256(statements.join("--> statement-breakpoint")),
+  });
+  const migrations = [await migration(setup.slice(0, 3), 1), await migration(["DROP TABLE p"], 2)];
+  await migrate(drizzle(client), migrations.slice(0, 1));
+  client.run("INSERT INTO c VALUES(NULL, 0)");
+  await assert.rejects(migrate(drizzle(client), migrations), /"c" references missing table "p"/);
+  assert.deepEqual(client.values("SELECT hash FROM __drizzle_migrations"), [[migrations[0]!.hash]]);
+  assert.deepEqual(client.values("SELECT count(*) FROM p"), [[0n]]);
 });
 
 // Histories over 40 schema objects, so the hash has grown past both resizes.

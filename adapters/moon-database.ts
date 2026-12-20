@@ -7,6 +7,7 @@ import { SyncEngine, validateChanges } from "../src/engine.ts";
 import type { ResultCell, Database, Snapshot, Value } from "../src/contract.ts";
 import { unpack, decodeChangeset } from "../src/protocol.ts";
 import { decodeSchemaEntries } from "../src/schema-entries.ts";
+import { missingForeignKeyParent } from "../src/foreign-key-parents.ts";
 
 /** SQL parsing, storage classes, execution and constraints are all implemented in
  * MoonBit. This boundary only marshals values and owns transaction publication. */
@@ -16,6 +17,9 @@ export class MoonDatabase implements BrowserDatabase {
   private poisoned = false;
   private closed = false;
   private release?: () => void;
+  /** The schema version whose foreign key parents need no check: the opened
+   * one, or the last one whose foreign keys named only existing tables. */
+  private parentsChecked: number;
   constructor(
     image?: string,
     private persist?: (image: string, delta?: boolean) => void,
@@ -24,6 +28,7 @@ export class MoonDatabase implements BrowserDatabase {
   ) {
     this.connection = runtime.database_open();
     if (image !== undefined) this.restore(image);
+    this.parentsChecked = runtime.database_version(this.connection);
   }
   static async open(
     name: string,
@@ -54,6 +59,7 @@ export class MoonDatabase implements BrowserDatabase {
         ),
       ) as { error?: string };
       if (ack.error) throw Error(ack.error);
+      db.parentsChecked = db.runtime.database_version(db.connection);
       persistence.releaseInitial?.();
       db.release = () => persistence.close();
       return db;
@@ -206,10 +212,19 @@ export class MoonDatabase implements BrowserDatabase {
       if (!this.runtime.database_autocommit(this.connection)) return result;
       // Deferred foreign keys must hold before the complete image is published.
       if (
-        this.execute("PRAGMA foreign_keys", [], true)[0]?.foreign_keys === 1n &&
-        this.execute("PRAGMA foreign_key_check", [], true).length
-      )
-        throw new Error("FOREIGN KEY constraint failed");
+        this.execute("PRAGMA foreign_keys", [], true)[0]?.foreign_keys === 1n
+      ) {
+        if (this.execute("PRAGMA foreign_key_check", [], true).length)
+          throw new Error("FOREIGN KEY constraint failed");
+        const version = this.runtime.database_version(this.connection);
+        if (version !== this.parentsChecked) {
+          const missing = missingForeignKeyParent((sql) =>
+            this.execute(sql, [], true),
+          );
+          if (missing) throw new Error(missing);
+          this.parentsChecked = version;
+        }
+      }
       if (
         this.execute("PRAGMA defer_foreign_keys", [], true)[0]
           ?.defer_foreign_keys === 1n
