@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 3c565f04a86b4bcac35b6d2044dc92a8b55ba93ac535c7adeb7a76b6b4fc9070
+// Source SHA256: fc47dca7a08f68bf9395c2a595153b3c9b1fcef02778699b032213f542cfad47
 
 // Source: aggregate_filter.mbt
 
@@ -8284,12 +8284,14 @@ fn conflict_row(
 }
 
 ///|
+/// A CHECK reads `row.id` as the rowid.
 fn check_row(
   store : Store,
   table : Table,
-  values : Array[Value],
+  row : StoredRow,
   params : Array[Value],
 ) -> Unit raise SqlError {
+  let values = row.values
   if FEATURE_STRICT && table.strict == Some(true) {
     check_strict_values(table, values)
   }
@@ -8309,11 +8311,7 @@ fn check_row(
     }
   }
   if !table.checks.is_empty() {
-    let ctx = evaluation(
-      store,
-      params,
-      row_environment(table, { id: 0L, values, }, table.name),
-    )
+    let ctx = evaluation(store, params, row_environment(table, row, table.name))
     for check in table.checks {
       if truth(evaluate(check, ctx)) == 0 {
         fail("CHECK constraint failed: " + table.name)
@@ -8545,7 +8543,7 @@ fn check_updated_row(
   policy~ : String? = None,
 ) -> Bool raise SqlError {
   let values = next.values
-  check_row(store, table, values, params) catch {
+  check_row(store, table, next, params) catch {
     SqlError(message) =>
       if policy == Some("ignore") && ignorable_row_constraint(message) {
         return false
@@ -9000,7 +8998,7 @@ fn insert_rows(
       after = generated_row(store, table, { id, values, })
       values = after.values
     }
-    check_row(store, table, values, params) catch {
+    check_row(store, table, { id, values, }, params) catch {
       SqlError(message) =>
         if stmt.conflict == "ignore" && ignorable_row_constraint(message) {
           return
@@ -10811,7 +10809,8 @@ fn Parser::foreign_reference(p : Parser) -> ForeignReference raise SqlError {
       }
     } else if p.peek() == "not" &&
       p.position + 1 < p.tokens.length() &&
-      p.tokens[p.position + 1].word == "deferrable" {
+      p.tokens[p.position + 1].kind == 0 &&
+      identifier(p.tokens[p.position + 1].word) == "deferrable" {
       p.position += 2
       if p.take("initially") {
         if !p.take("immediate") {
@@ -12259,7 +12258,7 @@ fn validate_store_rows(
           guard !n.is_nan() else { fail("invalid Moon SQL image real") }
         }
       }
-      check_row(store, table, row.values, [])
+      check_row(store, table, row, [])
       guard conflict_row(store, table, row.values, Some(row.id)) is None else {
         fail("invalid Moon SQL image UNIQUE constraint")
       }
@@ -18589,7 +18588,17 @@ fn system_table_name(store : Store, key : String) -> String? {
 }
 
 ///|
-/// `sqlite3LocateTableItem` for ALTER TABLE: no schema, or `main`.
+/// The temp schema's own table, which SQLike has no other part of: a bare
+/// `sqlite_temp_master`, or under `temp` also `sqlite_master`.
+fn temp_schema_table(key : String, temp : Bool) -> Bool {
+  key == "sqlite_temp_master" ||
+  key == "sqlite_temp_schema" ||
+  (temp && (key == "sqlite_master" || key == "sqlite_schema"))
+}
+
+///|
+/// `sqlite3LocateTableItem` for ALTER TABLE: no schema, `main`, or `temp`,
+/// which holds only its schema table.
 fn alter_locate(
   store : Store,
   target : AlterTarget,
@@ -18599,10 +18608,15 @@ fn alter_locate(
   } else {
     target.schema + "." + target.name
   }
-  guard target.schema == "" || identifier(target.schema) == "main" else {
+  let schema = identifier(target.schema)
+  guard schema == "" || schema == "main" || schema == "temp" else {
     fail("no such table: " + written)
   }
   let key = identifier(target.name)
+  if schema != "main" && temp_schema_table(key, schema == "temp") {
+    return System("sqlite_temp_master")
+  }
+  guard schema != "temp" else { fail("no such table: " + written) }
   if system_table_name(store, key) is Some(name) {
     return System(name)
   }
@@ -19129,8 +19143,8 @@ fn Rename::select(self : Rename, s : Selection, outer : RenameScope?) -> Unit {
     self.expr(g, scope)
   }
   self.expr(s.having, scope)
-  // ORDER BY takes an AS name first. A compound's term reads the first arm
-  // that has it in its result.
+  // ORDER BY takes an AS name first, under any COLLATE. A compound's term
+  // reads the first arm that has it in its result.
   let aliases = s.projections
     .filter(p => p.explicit_label)
     .map(p => identifier(p.label))
@@ -19139,7 +19153,11 @@ fn Rename::select(self : Rename, s : Selection, outer : RenameScope?) -> Unit {
     None => [s]
   }
   for o in s.orders {
-    match o.expression {
+    let mut term = o.expression
+    while term is Collate(inner, _) {
+      term = inner
+    }
+    match term {
       Column("", n) if aliases.contains(identifier(n)) => ()
       Column(q, n) if arms.length() > 1 => {
         let key = identifier(n)
@@ -19159,7 +19177,7 @@ fn Rename::select(self : Rename, s : Selection, outer : RenameScope?) -> Unit {
           }
         }
       }
-      e => self.expr(e, scope)
+      _ => self.expr(o.expression, scope)
     }
   }
   self.expr(s.limit, enclosing)
@@ -19554,9 +19572,15 @@ fn alter_rename_table(
 ) -> Unit raise SqlError {
   let subject = alter_locate(store, target)
   let key = identifier(next)
-  guard system_table_name(store, key) is None &&
-    !store.tables.any(t => identifier(t.name) == key) &&
-    !store.objects.any(o => o.kind != "trigger" && identifier(o.name) == key) else {
+  // The name is looked up in the subject's schema.
+  let taken = if subject is System("sqlite_temp_master") {
+    temp_schema_table(key, true)
+  } else {
+    system_table_name(store, key) is Some(_) ||
+    store.tables.any(t => identifier(t.name) == key) ||
+    store.objects.any(o => o.kind != "trigger" && identifier(o.name) == key)
+  }
+  guard !taken else {
     fail("there is already another table or index with this name: " + next)
   }
   if subject is System(name) {
@@ -19835,7 +19859,7 @@ priv struct TableLayout {
 fn table_layout(sql : String) -> TableLayout raise SqlError {
   let tokens = lex(sql).tokens
   let mut i = 0
-  while i < tokens.length() && tokens[i].word != "(" {
+  while i < tokens.length() && !(tokens[i].kind == 4 && tokens[i].word == "(") {
     i += 1
   }
   let names : Array[Int32] = []
@@ -19861,7 +19885,14 @@ fn table_layout(sql : String) -> TableLayout raise SqlError {
         continue
       }
     }
-    if token.word == "(" {
+    if token.kind != 4 {
+      if depth == 0 &&
+        column &&
+        token.kind == 0 &&
+        identifier(token.word) == "unique" {
+        unique[unique.length() - 1] = true
+      }
+    } else if token.word == "(" {
       depth += 1
     } else if token.word == ")" {
       if depth == 0 {
@@ -19873,11 +19904,6 @@ fn table_layout(sql : String) -> TableLayout raise SqlError {
       depth -= 1
     } else if depth == 0 && token.word == "," {
       item = true
-    } else if depth == 0 &&
-      column &&
-      token.kind == 0 &&
-      identifier(token.word) == "unique" {
-      unique[unique.length() - 1] = true
     }
   }
   guard offset >= 0 && !names.is_empty() else { fail("corrupt table SQL") }
@@ -22676,10 +22702,11 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
     Literal(sql_number(token.word))
   } else if word == "null" {
     Literal(Null)
-  } else if word == "true" {
-    TruthLiteral(true)
-  } else if word == "false" {
-    TruthLiteral(false)
+  } else if (word == "true" || word == "false") &&
+    trace_split(token.word) is None {
+    // A traced `true` (`trace_lex`) stays a name: it reads a column of that
+    // name where one is in scope.
+    TruthLiteral(word == "true")
   } else if ["current_timestamp", "current_date", "current_time"].contains(word) {
     CurrentTime(
       if word == "current_timestamp" {
@@ -24414,7 +24441,7 @@ fn flush_row(
     is None else {
     fail("duplicate flush rowid")
   }
-  check_row(store, table, row.values, [])
+  check_row(store, table, row, [])
   guard conflict_row(store, table, row.values, except) is None else {
     fail("flush UNIQUE constraint failed")
   }

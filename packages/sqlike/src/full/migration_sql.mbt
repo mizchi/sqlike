@@ -74,7 +74,7 @@ priv struct TableLayout {
 fn table_layout(sql : String) -> TableLayout raise SqlError {
   let tokens = lex(sql).tokens
   let mut i = 0
-  while i < tokens.length() && tokens[i].word != "(" {
+  while i < tokens.length() && !(tokens[i].kind == 4 && tokens[i].word == "(") {
     i += 1
   }
   let names : Array[Int32] = []
@@ -100,7 +100,14 @@ fn table_layout(sql : String) -> TableLayout raise SqlError {
         continue
       }
     }
-    if token.word == "(" {
+    if token.kind != 4 {
+      if depth == 0 &&
+        column &&
+        token.kind == 0 &&
+        identifier(token.word) == "unique" {
+        unique[unique.length() - 1] = true
+      }
+    } else if token.word == "(" {
       depth += 1
     } else if token.word == ")" {
       if depth == 0 {
@@ -112,11 +119,6 @@ fn table_layout(sql : String) -> TableLayout raise SqlError {
       depth -= 1
     } else if depth == 0 && token.word == "," {
       item = true
-    } else if depth == 0 &&
-      column &&
-      token.kind == 0 &&
-      identifier(token.word) == "unique" {
-      unique[unique.length() - 1] = true
     }
   }
   guard offset >= 0 && !names.is_empty() else { fail("corrupt table SQL") }

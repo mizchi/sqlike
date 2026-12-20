@@ -20,7 +20,17 @@ fn system_table_name(store : Store, key : String) -> String? {
 }
 
 ///|
-/// `sqlite3LocateTableItem` for ALTER TABLE: no schema, or `main`.
+/// The temp schema's own table, which SQLike has no other part of: a bare
+/// `sqlite_temp_master`, or under `temp` also `sqlite_master`.
+fn temp_schema_table(key : String, temp : Bool) -> Bool {
+  key == "sqlite_temp_master" ||
+  key == "sqlite_temp_schema" ||
+  (temp && (key == "sqlite_master" || key == "sqlite_schema"))
+}
+
+///|
+/// `sqlite3LocateTableItem` for ALTER TABLE: no schema, `main`, or `temp`,
+/// which holds only its schema table.
 fn alter_locate(
   store : Store,
   target : AlterTarget,
@@ -30,10 +40,15 @@ fn alter_locate(
   } else {
     target.schema + "." + target.name
   }
-  guard target.schema == "" || identifier(target.schema) == "main" else {
+  let schema = identifier(target.schema)
+  guard schema == "" || schema == "main" || schema == "temp" else {
     fail("no such table: " + written)
   }
   let key = identifier(target.name)
+  if schema != "main" && temp_schema_table(key, schema == "temp") {
+    return System("sqlite_temp_master")
+  }
+  guard schema != "temp" else { fail("no such table: " + written) }
   if system_table_name(store, key) is Some(name) {
     return System(name)
   }
@@ -560,8 +575,8 @@ fn Rename::select(self : Rename, s : Selection, outer : RenameScope?) -> Unit {
     self.expr(g, scope)
   }
   self.expr(s.having, scope)
-  // ORDER BY takes an AS name first. A compound's term reads the first arm
-  // that has it in its result.
+  // ORDER BY takes an AS name first, under any COLLATE. A compound's term
+  // reads the first arm that has it in its result.
   let aliases = s.projections
     .filter(p => p.explicit_label)
     .map(p => identifier(p.label))
@@ -570,7 +585,11 @@ fn Rename::select(self : Rename, s : Selection, outer : RenameScope?) -> Unit {
     None => [s]
   }
   for o in s.orders {
-    match o.expression {
+    let mut term = o.expression
+    while term is Collate(inner, _) {
+      term = inner
+    }
+    match term {
       Column("", n) if aliases.contains(identifier(n)) => ()
       Column(q, n) if arms.length() > 1 => {
         let key = identifier(n)
@@ -590,7 +609,7 @@ fn Rename::select(self : Rename, s : Selection, outer : RenameScope?) -> Unit {
           }
         }
       }
-      e => self.expr(e, scope)
+      _ => self.expr(o.expression, scope)
     }
   }
   self.expr(s.limit, enclosing)
@@ -985,9 +1004,15 @@ fn alter_rename_table(
 ) -> Unit raise SqlError {
   let subject = alter_locate(store, target)
   let key = identifier(next)
-  guard system_table_name(store, key) is None &&
-    !store.tables.any(t => identifier(t.name) == key) &&
-    !store.objects.any(o => o.kind != "trigger" && identifier(o.name) == key) else {
+  // The name is looked up in the subject's schema.
+  let taken = if subject is System("sqlite_temp_master") {
+    temp_schema_table(key, true)
+  } else {
+    system_table_name(store, key) is Some(_) ||
+    store.tables.any(t => identifier(t.name) == key) ||
+    store.objects.any(o => o.kind != "trigger" && identifier(o.name) == key)
+  }
+  guard !taken else {
     fail("there is already another table or index with this name: " + next)
   }
   if subject is System(name) {

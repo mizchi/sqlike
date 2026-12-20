@@ -397,3 +397,131 @@ test("an index names a column the table lacks before anything else, and cannot r
     ],
   );
 });
+
+test("the temp schema table and sqlite_sequence may not be altered, and a RENAME TO clash comes first", () => {
+  assert.deepEqual(
+    compare({
+      setup: ["CREATE TABLE t(a)", "CREATE TABLE q(id INTEGER PRIMARY KEY AUTOINCREMENT)", "INSERT INTO q DEFAULT VALUES"],
+      alter: [
+        "ALTER TABLE sqlite_master RENAME TO t",
+        "ALTER TABLE sqlite_master RENAME TO sqlite_temp_master",
+        "ALTER TABLE sqlite_sequence ADD COLUMN b",
+        "ALTER TABLE sqlite_sequence RENAME TO s",
+        "ALTER TABLE sqlite_temp_master ADD COLUMN b",
+        "ALTER TABLE sqlite_temp_schema RENAME COLUMN name TO x",
+        "ALTER TABLE temp.sqlite_master DROP COLUMN name",
+        "ALTER TABLE TEMP.sqlite_temp_master ADD COLUMN b",
+        "ALTER TABLE main.sqlite_temp_master ADD COLUMN b",
+        "ALTER TABLE temp.t ADD COLUMN b",
+        "ALTER TABLE aux.t ADD COLUMN b",
+        "ALTER TABLE sqlite_temp_master RENAME TO t",
+        "ALTER TABLE sqlite_temp_master RENAME TO sqlite_master",
+        "ALTER TABLE sqlite_temp_master RENAME TO SQLITE_TEMP_SCHEMA",
+        "ALTER TABLE t RENAME TO sqlite_temp_master",
+      ],
+    }),
+    [
+      "there is already another table or index with this name: t",
+      "table sqlite_master may not be altered",
+      "table sqlite_sequence may not be altered",
+      "table sqlite_sequence may not be altered",
+      "table sqlite_temp_master may not be altered",
+      "table sqlite_temp_master may not be altered",
+      "table sqlite_temp_master may not be altered",
+      "table sqlite_temp_master may not be altered",
+      "no such table: main.sqlite_temp_master",
+      "no such table: temp.t",
+      "no such table: aux.t",
+      "table sqlite_temp_master may not be altered",
+      "there is already another table or index with this name: sqlite_master",
+      "there is already another table or index with this name: SQLITE_TEMP_SCHEMA",
+      "object name reserved for internal use: sqlite_temp_master",
+    ],
+  );
+});
+
+test("true and false that read a column are renamed with it, and an ORDER BY AS name under COLLATE is not", () => {
+  assert.deepEqual(
+    compare({
+      setup: [
+        'CREATE TABLE g(a, "true" AS (a + 1), b AS (true + 1))',
+        "INSERT INTO g(a) VALUES(10)",
+        'CREATE VIEW p AS SELECT true, false FROM g',
+        'CREATE TABLE t(a, "true", "false" CHECK(false IS NOT 3), c)',
+        "INSERT INTO t VALUES('B', 5, 7, 'a'), ('a', 6, 8, 'B')",
+        "CREATE VIEW v AS SELECT true, false, c AS a FROM t ORDER BY a COLLATE nocase",
+        "CREATE VIEW w AS SELECT c AS k FROM t ORDER BY a COLLATE nocase DESC",
+        'CREATE TRIGGER tr AFTER UPDATE ON t WHEN new.true > 0 BEGIN UPDATE g SET a = a + 1 WHERE true > 0; END',
+      ],
+      alter: [
+        'ALTER TABLE g RENAME COLUMN "true" TO x',
+        'ALTER TABLE t RENAME COLUMN "true" TO y',
+        'ALTER TABLE t RENAME COLUMN "false" TO z',
+        "ALTER TABLE t RENAME COLUMN a TO n",
+      ],
+      after: ["UPDATE t SET c = c", "SELECT * FROM g"],
+    }),
+    ["ok", "ok", "ok", "ok"],
+  );
+});
+
+test("keyword names and strings or quoted names holding ( ) , do not break the rewrite", () => {
+  assert.deepEqual(
+    compare({
+      setup: [
+        'CREATE TABLE "deferrable"(a PRIMARY KEY, b REFERENCES "deferrable"(a) NOT DEFERRABLE)',
+        'CREATE TABLE p("initially" PRIMARY KEY)',
+        'CREATE TABLE c(x REFERENCES p("initially") Deferrable Initially Deferred)',
+        `CREATE TABLE s(a DEFAULT ')', "x)" DEFAULT '(', b DEFAULT ',', u DEFAULT 'unique', c)`,
+        "INSERT INTO s(c) VALUES(1)",
+      ],
+      alter: [
+        'ALTER TABLE "deferrable" RENAME TO d',
+        'ALTER TABLE p RENAME COLUMN "initially" TO k',
+        "ALTER TABLE s ADD COLUMN e DEFAULT 'e'",
+        "ALTER TABLE s DROP COLUMN b",
+        'ALTER TABLE s DROP COLUMN "x)"',
+        "ALTER TABLE s DROP COLUMN u",
+        'ALTER TABLE s RENAME COLUMN c TO "(c"',
+        "ALTER TABLE s ADD COLUMN f",
+      ],
+    }),
+    ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+  );
+});
+
+test("a CHECK reads the row's rowid on writes, an image restore and a delta", () => {
+  const setup = ["CREATE TABLE t(a)", "INSERT INTO t VALUES(1), (2)"];
+  const writes = ["INSERT INTO t(a) VALUES(3)", "UPDATE t SET a = a + 10", "INSERT INTO c VALUES(1)"];
+  assert.deepEqual(
+    compare({
+      setup: [...setup, "CREATE TABLE c(a, CHECK(rowid > 0))", "CREATE TABLE n(a)", "INSERT INTO n(rowid, a) VALUES(-1, 1)"],
+      alter: [
+        "ALTER TABLE t ADD COLUMN b DEFAULT 1 CHECK(rowid > 0)",
+        "ALTER TABLE n ADD COLUMN b DEFAULT 1 CHECK(rowid > 0)",
+        ...writes,
+      ],
+      after: ["SELECT rowid, * FROM t", "SELECT rowid, * FROM c"],
+    }),
+    ["ok", "CHECK constraint failed", "ok", "ok", "ok"],
+  );
+  const native = nativeSide(false);
+  for (const query of [...setup, "ALTER TABLE t ADD COLUMN b DEFAULT 1 CHECK(rowid > 0)", "CREATE TABLE c(a, CHECK(rowid > 0))", ...writes]) native(query);
+  const expected = native("SELECT rowid, * FROM t");
+  for (const [side, runtime] of [["js", js], ["wasm", wasm]] as const) {
+    const exec = (db: unknown, query: string) => {
+      const out = JSON.parse(runtime.database_exec(db as never, query, "[]", false));
+      assert.ok(!out.error, `${side} ${query}: ${JSON.stringify(out.error)}`);
+      return ((out.rows ?? []) as Record<string, Cell>[]).map((row) => Object.values(row).map(aotValue));
+    };
+    const db = runtime.database_open();
+    for (const query of [...setup, "ALTER TABLE t ADD COLUMN b DEFAULT 1 CHECK(rowid > 0)", "CREATE TABLE c(a, CHECK(rowid > 0))"]) exec(db, query);
+    const mirror = runtime.database_clone(db);
+    assert.equal(runtime.database_ack_delta(db, runtime.database_serial(db)), "{}");
+    for (const query of writes) exec(db, query);
+    assert.equal(runtime.database_apply_delta(mirror, runtime.database_delta(db, false)), "{}", `${side}: delta`);
+    const restored = runtime.database_open();
+    assert.equal(runtime.database_restore(restored, runtime.database_dump(db)), "{}", `${side}: restore`);
+    for (const target of [db, mirror, restored]) assert.deepEqual(exec(target, "SELECT rowid, * FROM t"), expected, side);
+  }
+});

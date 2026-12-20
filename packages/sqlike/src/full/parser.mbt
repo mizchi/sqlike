@@ -415,10 +415,11 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
     Literal(sql_number(token.word))
   } else if word == "null" {
     Literal(Null)
-  } else if word == "true" {
-    TruthLiteral(true)
-  } else if word == "false" {
-    TruthLiteral(false)
+  } else if (word == "true" || word == "false") &&
+    trace_split(token.word) is None {
+    // A traced `true` (`trace_lex`) stays a name: it reads a column of that
+    // name where one is in scope.
+    TruthLiteral(word == "true")
   } else if ["current_timestamp", "current_date", "current_time"].contains(word) {
     CurrentTime(
       if word == "current_timestamp" {

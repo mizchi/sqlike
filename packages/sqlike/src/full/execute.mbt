@@ -320,12 +320,14 @@ fn conflict_row(
 }
 
 ///|
+/// A CHECK reads `row.id` as the rowid.
 fn check_row(
   store : Store,
   table : Table,
-  values : Array[Value],
+  row : StoredRow,
   params : Array[Value],
 ) -> Unit raise SqlError {
+  let values = row.values
   if FEATURE_STRICT && table.strict == Some(true) {
     check_strict_values(table, values)
   }
@@ -345,11 +347,7 @@ fn check_row(
     }
   }
   if !table.checks.is_empty() {
-    let ctx = evaluation(
-      store,
-      params,
-      row_environment(table, { id: 0L, values, }, table.name),
-    )
+    let ctx = evaluation(store, params, row_environment(table, row, table.name))
     for check in table.checks {
       if truth(evaluate(check, ctx)) == 0 {
         fail("CHECK constraint failed: " + table.name)
@@ -581,7 +579,7 @@ fn check_updated_row(
   policy~ : String? = None,
 ) -> Bool raise SqlError {
   let values = next.values
-  check_row(store, table, values, params) catch {
+  check_row(store, table, next, params) catch {
     SqlError(message) =>
       if policy == Some("ignore") && ignorable_row_constraint(message) {
         return false
@@ -1036,7 +1034,7 @@ fn insert_rows(
       after = generated_row(store, table, { id, values, })
       values = after.values
     }
-    check_row(store, table, values, params) catch {
+    check_row(store, table, { id, values, }, params) catch {
       SqlError(message) =>
         if stmt.conflict == "ignore" && ignorable_row_constraint(message) {
           return
