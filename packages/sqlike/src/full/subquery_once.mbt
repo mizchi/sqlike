@@ -884,16 +884,17 @@ fn subquery_relation(
   existence : Bool,
 ) -> Relation raise SqlError {
   // A scalar subquery and EXISTS read one row: SQLite makes the LIMIT
-  // (LIMIT <> 0), or 1, and keeps the OFFSET.
+  // (LIMIT <> 0), or 1, and keeps the OFFSET. `query_limit` computes the
+  // comparison of a "$nonzero" limit.
   let select = if expression is InSelect(_, _) {
     select
   } else {
     {
       ..select,
-      limit: if select.limit is Literal(Integer(-1L)) {
-        Literal(Integer(1L))
-      } else {
-        Binary("<>", select.limit, Literal(Integer(0L)))
+      limit: match select.limit {
+        Literal(Integer(-1L)) => Literal(Integer(1L))
+        Literal(value) => Literal(limit_nonzero(value))
+        limit => Call("$nonzero", [limit])
       },
     }
   }

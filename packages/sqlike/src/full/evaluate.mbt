@@ -1223,6 +1223,15 @@ fn jumps(
           return jumps(simple, ctx, want, on_null, literals)
         }
       }
+      // exprEvalRhsFirst: when only the left operand holds a subquery, the
+      // right one is tested first.
+      let (left, right) = if CAP_EXPRESSION_SUBQUERY &&
+        has_subquery(left) &&
+        !has_subquery(right) {
+        (right, left)
+      } else {
+        (left, right)
+      }
       if (op == "and") == want {
         // IfTrue(A AND B) and IfFalse(A OR B) leave as soon as A settles the
         // other way; a NULL A goes on to B only when NULL does not jump.

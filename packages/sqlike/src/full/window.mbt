@@ -1061,7 +1061,9 @@ fn compute_window(
           kept
         }
         let members = if aggregate_predicate(args[0]) is Some(predicate) {
-          members.filter(entry => holds(predicate, entry.context))
+          // A window's FILTER is a result column of its input (windowAggStep
+          // reads it with OP_Column), so its AND/OR is computed as a value.
+          members.filter(entry => truth(evaluate(predicate, entry.context)) == 1)
         } else {
           members
         }

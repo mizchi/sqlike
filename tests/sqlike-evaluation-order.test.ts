@@ -119,6 +119,9 @@ const rows: Group = [
     `SELECT (SELECT json(body) FROM g ORDER BY id DESC LIMIT 5 OFFSET 1)`,
     `SELECT id, (SELECT json(i.body) FROM g AS i WHERE i.id <= o.id) FROM g AS o`,
     `SELECT (SELECT json(body) FROM g LIMIT 'x'), (SELECT json(body) FROM g LIMIT 0)`,
+    // LIMIT <> 0 gives the 0 NUMERIC affinity: text that looks like 0 is 0.
+    `SELECT (SELECT json(body) FROM g LIMIT '0'), EXISTS (SELECT 1 FROM g LIMIT ' 0'), (SELECT 7 LIMIT x'00')`,
+    `SELECT (SELECT 1 LIMIT -1), (SELECT json(body) FROM g LIMIT 1 - 1), EXISTS (SELECT 1 FROM g LIMIT 2 - 2)`,
     `UPDATE g SET body = (SELECT json(i.body) FROM g AS i) WHERE id = 1 RETURNING body`,
     // Groups are read in key order up to the LIMIT; the OFFSET skips the
     // result columns of an aggregate.
@@ -176,6 +179,38 @@ const cases: [string, string[]][] = [
       `SELECT 1 LIMIT '0'`,
       // A scalar subquery and EXISTS take LIMIT as LIMIT <> 0.
       `SELECT (SELECT 1 LIMIT 'x'), (SELECT 1 LIMIT 0.5), EXISTS (SELECT 1 LIMIT 0)`,
+      `SELECT (SELECT 7 LIMIT '0'), EXISTS (SELECT 7 LIMIT ' 0'), (SELECT 7 LIMIT '0.0'), (SELECT 7 LIMIT x'00')`,
+    ]),
+  ],
+  [
+    // A condition tests the other operand first when only the left one holds
+    // a subquery. A window's FILTER is a value, whose AND computes both.
+    "an operand holding a subquery is tested after the other one",
+    [...schema, ...seed].concat([
+      `SELECT CASE WHEN (SELECT 0) AND ${bad} THEN 1 ELSE 2 END`,
+      `SELECT CASE WHEN (SELECT 1) OR ${bad} THEN 1 ELSE 2 END`,
+      `SELECT iif((SELECT 0) AND ${bad}, 1, 2)`,
+      `SELECT count(*) FILTER (WHERE (SELECT 0) AND json(body)) FROM g`,
+      `SELECT count(*) FILTER (WHERE k = 'json' AND json(body)) OVER () FROM g`,
+      `SELECT count(*) FILTER (WHERE 0 AND json(body)) OVER () FROM g`,
+    ]),
+  ],
+  [
+    "every aggregate of a group is computed, also one an operand or the OFFSET skips",
+    [...schema, ...seed].concat([
+      `SELECT 0 AND sum(abs(n)) FROM g`,
+      `SELECT sum(abs(n)) AND 0 FROM g`,
+      `SELECT 1 OR max(abs(n)) FROM g`,
+      `SELECT (1 = 0) AND (sum(abs(n)) + (SELECT 0)) FROM g`,
+      `SELECT CASE WHEN 1 THEN 0 ELSE sum(abs(n)) END FROM g`,
+      `SELECT coalesce(1, sum(abs(n))), iif(1, 0, sum(abs(n))) FROM g`,
+      `SELECT 1 FROM g GROUP BY n HAVING 1 OR sum(abs(n))`,
+      // The aggregate a scalar subquery lifts into the outer SELECT.
+      `SELECT (SELECT sum(abs(g.n))) FROM g LIMIT 1 OFFSET 1`,
+      // An EXISTS reads its groups in key order: -2 comes first.
+      `SELECT EXISTS (SELECT 1 FROM g GROUP BY -id HAVING max(id) = 1 OR abs(sum(n)) > 0)`,
+      `SELECT 0 AND count(*), 1 OR max(n) FROM g`,
+      `SELECT k, 0 AND sum(n) FROM g GROUP BY k LIMIT 1 OFFSET 1`,
     ]),
   ],
   [
@@ -239,6 +274,18 @@ for (const [name, statements] of cases) {
 
 test("LIMIT and OFFSET leave unread the rows SQLite does not read", async () => {
   await compareSixQueries(...rows);
+});
+
+test("UNION ALL arms that share the LIMIT keep the 100,000-row result limit", () => {
+  const c = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 60000) ";
+  const both = `${c}SELECT x FROM c UNION ALL SELECT x FROM c`;
+  for (const [label, runtime] of runtimes) {
+    const db = new MoonDatabase(undefined, undefined, runtime);
+    assert.throws(() => db.values(`${both} LIMIT 120000`), /SQL result resource limit/, label);
+    const rows = db.values(`${both} LIMIT 100000`);
+    assert.equal(rows.length, 100000, label);
+    assert.deepEqual(rows.at(-1), [40000n], label);
+  }
 });
 
 test("SQLite 3.53.4 and 3.54.1 agree on every statement", async () => {

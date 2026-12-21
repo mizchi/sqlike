@@ -688,19 +688,22 @@ fn select_relation_in(
   let grouped = (CAP_QUERY_GROUP_BY && !select.groups.is_empty()) ||
     select.projections.any(p => aggregate(p.expression))
   // SQLite reads the groups in key order and stops at the LIMIT when no other
-  // ORDER BY sorts them again.
+  // ORDER BY sorts them again. An EXISTS here has not sorted its groups.
   let stops = (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    !existence &&
     limits is Some((count, start)) &&
     grouped &&
     (count >= 0L || start > 0L) &&
     group_stops(select)
   // It accumulates every aggregate of a group, also of one that HAVING drops
-  // or the OFFSET skips.
+  // or the OFFSET skips, and one that HAVING or a result column skips.
   let calls = if grouped && (stops || !(select.having is Literal(Integer(1L)))) {
     aggregate_calls(select)
   } else {
     []
   }
+  let skippable = if grouped { aggregate_calls(select, lazy=true) } else { [] }
+  let calls = calls.filter(c => !skippable.any(x => physical_equal(x, c)))
   let (count, start) = limits.unwrap_or((-1L, 0L))
   let mut skipped = 0L
   for i in 0..<groups.length() {
@@ -720,6 +723,9 @@ fn select_relation_in(
       group: Some(group),
       position: contexts.length(),
       window_values: Map([]),
+    }
+    for call in skippable {
+      ignore(evaluate(call, ctx))
     }
     let kept = holds(select.having, ctx)
     if kept && !(stops && skipped < start) {
@@ -959,44 +965,75 @@ fn group_stops(select : Selection) -> Bool {
 }
 
 ///|
-/// The aggregate calls of the result columns, HAVING and ORDER BY of
-/// `select`, outside its subqueries and windows.
-fn aggregate_calls(select : Selection) -> Array[Expr] {
+/// The aggregate calls of `select`'s result columns, ORDER BY and HAVING that
+/// can fail, with those lifted from their scalar and IN subqueries; SQLite
+/// accumulates each of them for every group. With `lazy`, only those that an
+/// AND/OR, CASE, coalesce, ifnull, iif or a subquery may leave uncomputed.
+fn aggregate_calls(select : Selection, lazy~ : Bool = false) -> Array[Expr] {
   let calls = []
-  let pending = select.projections.map(p => p.expression) +
-    select.orders.map(o => o.expression) +
-    [select.having]
-  while pending.pop() is Some(e) {
+  fn visit(e : Expr, skippable : Bool) -> Unit {
     match e {
       Call(name, args) =>
         if aggregate_name(name, args.length()) {
           // Those of columns and literals that cannot fail are left out.
-          if !["count", "min", "max", "avg", "total"].contains(name) ||
-            !args.all(a => a is (Column(_, _) | Literal(_))) {
+          if (!lazy || skippable) &&
+            (
+              !["count", "min", "max", "avg", "total"].contains(name) ||
+              !args.all(a => a is (Column(_, _) | Literal(_)))
+            ) {
             calls.push(e)
           }
         } else if !name.has_prefix("$") {
-          pending.append(args)
+          let skippable = skippable ||
+            ["coalesce", "ifnull", "iif", "if"].contains(name)
+          for x in args {
+            visit(x, skippable)
+          }
         }
-      Unary(_, x) | Cast(x, _) | Collate(x, _) => pending.push(x)
-      Binary(_, a, b) => {
-        pending.push(a)
-        pending.push(b)
+      Unary(_, x) | Cast(x, _) | Collate(x, _) => visit(x, skippable)
+      Binary(op, a, b) => {
+        let skippable = skippable || op == "and" || op == "or"
+        visit(a, skippable)
+        visit(b, skippable)
       }
-      Between(x, a, b) => pending.append([x, a, b])
+      Between(x, a, b) => {
+        visit(x, skippable)
+        visit(a, skippable)
+        visit(b, skippable)
+      }
       Case(base, arms, otherwise) => {
         if base is Some(x) {
-          pending.push(x)
+          visit(x, skippable)
         }
         for arm in arms {
-          pending.push(arm.0)
-          pending.push(arm.1)
+          visit(arm.0, true)
+          visit(arm.1, true)
         }
-        pending.push(otherwise)
+        visit(otherwise, true)
+      }
+      // The result columns of a scalar or IN subquery compute the aggregates
+      // lifted into them. An EXISTS reads none, and SQLite drops the one that
+      // `0 AND` folds away or that a constant HAVING term moved to WHERE
+      // stops, so those are left to the subquery.
+      ScalarSelect(_) | InSelect(_, _) if CAP_EXPRESSION_SUBQUERY => {
+        if e is InSelect(x, _) {
+          visit(x, skippable)
+        }
+        for x in subquery_lifted_aggregates(e) {
+          visit(x, true)
+        }
       }
       _ => ()
     }
   }
+
+  for p in select.projections {
+    visit(p.expression, false)
+  }
+  for o in select.orders {
+    visit(o.expression, false)
+  }
+  visit(select.having, false)
   calls
 }
 
@@ -1030,8 +1067,13 @@ fn query_limit(
 ) -> (Int64, Int64) raise SqlError {
   // A scalar subquery and EXISTS have a LIMIT without the limitOffset part.
   if CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY {
-    guard apply_affinity(evaluate(select.limit, base), "integer")
-      is Integer(count) else {
+    let limit = if CAP_EXPRESSION_SUBQUERY &&
+      select.limit is Call("$nonzero", [limit]) {
+      limit_nonzero(evaluate(limit, base))
+    } else {
+      evaluate(select.limit, base)
+    }
+    guard apply_affinity(limit, "integer") is Integer(count) else {
       fail("datatype mismatch")
     }
     if count == 0L {
@@ -1044,6 +1086,24 @@ fn query_limit(
     (count, start)
   } else {
     (-1L, 0L)
+  }
+}
+
+///|
+/// `X <> 0` for a subquery's LIMIT X, where SQLite gives the 0 NUMERIC
+/// affinity (sqlite3CodeSubselect): text that looks like a number is compared
+/// as one, other text and a BLOB are never equal to 0, and NULL stays NULL.
+fn limit_nonzero(value : Value) -> Value {
+  let value = if value is Text(_) {
+    apply_affinity(value, "numeric")
+  } else {
+    value
+  }
+  match value {
+    Null => Null
+    Integer(0L) => Integer(0L)
+    Real(r) if r == 0.0 => Integer(0L)
+    _ => Integer(1L)
   }
 }
 

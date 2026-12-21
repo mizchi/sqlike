@@ -224,6 +224,9 @@ fn prepare_expression(
       fail("misuse of aliased window function " + label)
     Call("$misused-aggregate", [Literal(Text(message))]) if CAP_EXPRESSION_SUBQUERY =>
       fail(message)
+    // The LIMIT <> 0 of a scalar or EXISTS subquery (`subquery_relation`).
+    Call("$nonzero", [e]) if CAP_EXPRESSION_SUBQUERY =>
+      prepare_expression(e, ctx, aggregates, windows)
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         // IN is a lowered SQL operator, not a variadic function invocation.

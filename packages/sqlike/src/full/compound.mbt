@@ -184,6 +184,7 @@ fn compound_relation(
           break
         }
         rows = rows + streamed(arm, k, rows.length())
+        guard rows.length() <= 100000 else { fail("SQL result resource limit") }
         continue
       }
       let right = select_relation_in(
