@@ -201,6 +201,163 @@ fn table_primary_slot(table : Table) -> Int32 {
 }
 
 ///|
+/// The DESC of each PRIMARY KEY column, in key order, as SQLite's index for the
+/// key has it. The parser keeps a column constraint's DESC in `primary_desc`
+/// but drops a table constraint's (`PRIMARY KEY (a DESC, b)`), so that is read
+/// back from the table SQL, scanning characters like `table_primary_slot`. A
+/// repeated column keeps its first direction. A UNIQUE constraint on the same
+/// columns, as declared, that is created first becomes the key's index, which
+/// is ascending. A rowid alias has no index.
+fn primary_directions(table : Table) -> Array[Bool] {
+  let keys = primary_key(table)
+  let directions = keys.map(i => table.columns[i].primary_desc == Some(true))
+  if !keys.is_empty() &&
+    !directions.contains(true) &&
+    integer_primary(table) < 0 {
+    read_primary_directions(table, keys, directions)
+  }
+  guard directions.contains(true) else { return directions }
+  // The parser stores the PRIMARY KEY as declared after the UNIQUE constraints.
+  let uniques = table.unique_keys.copy()
+  guard uniques.pop() is Some(declared) else { return directions }
+  // `PRIMARY KEY(a, a)` declares two terms, so its index is created in place.
+  let first = if primary_index_last(table) && declared.length() == 1 {
+    uniques.length()
+  } else {
+    table_primary_slot(table)
+  }
+  for i, key in uniques {
+    if i < first && key == declared {
+      return keys.map(_ => false)
+    }
+  }
+  directions
+}
+
+///|
+fn read_primary_directions(
+  table : Table,
+  keys : Array[Int32],
+  directions : Array[Bool],
+) -> Unit {
+  let cs = table.sql.to_array()
+  let n = cs.length()
+  let seen = keys.map(_ => false)
+  let mut i = 0
+  let mut depth = 0
+  // 0: before PRIMARY, 1: after PRIMARY, 2: after KEY, 3: at a key column,
+  // 4: after a key column.
+  let mut state = 0
+  let mut column = -1
+  let mut descending = false
+  while i < n {
+    let c = cs[i]
+    let word = StringBuilder()
+    let mut quoted = false
+    if c == '\'' || c == '"' || c == '`' || c == '[' {
+      let close = if c == '[' { ']' } else { c }
+      i += 1
+      while i < n {
+        if cs[i] == close {
+          // A doubled quote is one quote character of the name.
+          guard close != ']' && i + 1 < n && cs[i + 1] == close else { break }
+          i += 1
+        }
+        word.write_char(cs[i])
+        i += 1
+      }
+      i += 1
+      quoted = true
+    } else if c == '-' && i + 1 < n && cs[i + 1] == '-' {
+      while i < n && cs[i] != '\n' {
+        i += 1
+      }
+      continue
+    } else if c == '/' && i + 1 < n && cs[i + 1] == '*' {
+      i += 2
+      while i < n && !(cs[i] == '*' && i + 1 < n && cs[i + 1] == '/') {
+        i += 1
+      }
+      i += 2
+      continue
+    } else if c == '(' || c == ')' || c == ',' {
+      i += 1
+      if state == 2 && c != '(' {
+        return // A column constraint: its DESC is `primary_desc`.
+      }
+      if state == 4 && c != '(' && column >= 0 && !seen[column] {
+        // A repeated column keeps its first direction.
+        seen[column] = true
+        directions[column] = descending
+      }
+      if c == '(' {
+        depth += 1
+        if state == 2 {
+          state = 3
+        }
+      } else if state >= 3 {
+        if c == ')' {
+          return
+        }
+        state = 3
+      } else if c == ')' {
+        depth -= 1
+        if depth <= 0 {
+          return
+        }
+      }
+      continue
+    } else if c.is_ascii_alphabetic() || c == '_' || c.to_int() >= 128 {
+      while i < n &&
+            (
+              cs[i].is_ascii_alphabetic() ||
+              cs[i].is_ascii_digit() ||
+              cs[i] == '_' ||
+              cs[i] == '$' ||
+              cs[i].to_int() >= 128
+            ) {
+        word.write_char(cs[i])
+        i += 1
+      }
+    } else {
+      i += 1
+      continue
+    }
+    let name = identifier(word.to_string())
+    match state {
+      0 => if depth == 1 && !quoted && name == "primary" { state = 1 }
+      1 => state = if !quoted && name == "key" { 2 } else { 0 }
+      2 => return
+      3 => {
+        column = -1
+        for k, key in keys {
+          if identifier(table.columns[key].name) == name {
+            column = k
+          }
+        }
+        descending = false
+        state = 4
+      }
+      _ =>
+        if !quoted && (name == "desc" || name == "asc") {
+          descending = name == "desc"
+        }
+    }
+  }
+}
+
+///|
+/// The fields of the PRIMARY KEY's index: a WITHOUT ROWID table's scan order.
+fn primary_fields(table : Table) -> Array[IndexField] {
+  let directions = primary_directions(table)
+  primary_key(table).mapi((k, i) => {
+    column: i,
+    collation: table.columns[i].collation,
+    descending: directions[k],
+  })
+}
+
+///|
 /// UNIQUE and PRIMARY KEY indexes in SQLite's check order: the INTEGER PRIMARY
 /// KEY first, then each index newest first. A CREATE TABLE creates its
 /// constraints in order of appearance, before any CREATE UNIQUE INDEX, and a
@@ -460,11 +617,7 @@ fn foreign_key_errors(
 fn scan_rows(store : Store, table : Table) -> Array[StoredRow] {
   let rows = table.rows.copy()
   if table.without_rowid {
-    let fields = primary_key(table).map(i => {
-      column: i,
-      collation: table.columns[i].collation,
-      descending: table.columns[i].primary_desc.unwrap_or(false),
-    })
+    let fields = primary_fields(table)
     rows.sort_by((a, b) => compare_index_rows(store, fields, a, b))
   } else {
     rows.sort_by((a, b) => a.id.compare(b.id))

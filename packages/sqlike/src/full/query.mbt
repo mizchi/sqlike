@@ -105,26 +105,7 @@ fn source_rows(
     }
   }
   let table = get_table(store, name)
-  let rows = table.rows.copy()
-  if table.without_rowid {
-    let keys = primary_key(table)
-    rows.sort_by((a, b) => {
-      for i in keys {
-        let c = compare_stored(
-          store,
-          a.values[i],
-          b.values[i],
-          table.columns[i].collation,
-        )
-        if c != 0 {
-          return c
-        }
-      }
-      0
-    })
-  } else {
-    rows.sort_by((a, b) => a.id.compare(b.id))
-  }
+  let rows = scan_rows(store, table)
   let layout = row_environment(
     table,
     { id: 0L, values: Array::make(table.columns.length(), Null), },
