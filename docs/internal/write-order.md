@@ -25,7 +25,7 @@ UPDATE t SET k = k + 10 RETURNING id;
 ## SQLikeの対応
 
 - **走査の順**: `scan_order`が対象をrowidか`primary_fields`の順（collation・DESC）に並べる。行を走査の順に挿入した表ならすでに並んでいるので、隣り合う行を一度ずつ比べるだけで並べない。keyは一意なので安定な並べ替えは要らず、`sort_by`を使う（`stable_sort_by`は未圧縮のJS・Wasmが約3 KB大きく、行の乱れた表での速さは変わらなかった）。
-- **UPDATE**: WHEREを全ての行で評価してから書くのは以前と同じ。順が見える文（`update_order_seen`）は走査の順に書く。RETURNING、trigger、外部キーのaction、文の衝突の指定、SETのsubquery（前の行が書いた値を読む）、変わりうるUNIQUEのkey（代入する列を含むUNIQUE・主キーの索引、生成列、式の索引、部分索引、rowid）のいずれかがある文がそれにあたる。
+- **UPDATE**: WHEREを全ての行で評価してから書くのは以前と同じ。順が見える文（`update_order_seen`）は走査の順に書く。RETURNING、trigger、外部キーのaction、文の衝突の指定、SETのsubquery（前の行が書いた値を読む）、SETのRAISE（triggerの本体で`RAISE(IGNORE)`は走査の順で最初に届いた行でtriggerの残りを止め、それまでに書いた行を残す）、変わりうるUNIQUEのkey（代入する列を含むUNIQUE・主キーの索引、生成列、式の索引、部分索引、rowid）のいずれかがある文がそれにあたる。
 - **順が見えない文**: 上のどれもないUPDATEと、RETURNING・trigger・外部キーのactionのないDELETEは、保存した順に書く（`write_targets`）。行を保存した順と違う順に読み書きすると、並べる費用より大きく遅くなるため（下の測定）。各行の結果は他の行によらないので、違いは失敗の文言だけになる。ある行が失敗したら、まだ書いていない行のうち走査の順でその行より前のものを走査の順に書き、そこで失敗すればその文言を、しなければ元の行の文言を返す。どちらでも文は失敗し、変更は戻る。DELETEが失敗するのは外部キー（RESTRICT・NO ACTION）だけで、文言はどの行でも同じ。
 - **外部キーのaction**: `foreign_children`が子の表をschemaのrecordの逆順（`store_schema_hash`の`records`。ALTER TABLE・DROP・RENAMEの後の読み直しも反映する）に並べ、各表の外部キーを宣言の逆順に回る。合う行を先に集め、`scan_order`で並べ、1行ずつ`reread_target_row`で読み直し、消えた行は飛ばす。以前は子の表を作った順、外部キーを宣言の順に回り、子の行を保存した順に、読み直さずに書いていた。
 - **TEXTの比較**: 並べる比較の大半はTEXTの比較で、`compare_value`は比べるたびに両方の文字列をUTF-8に符号化していた。`text_compare`は符号化せずに同じ順を返す。最初に違うcode unitまでは両方が同じ列に符号化され、そこでsurrogate pairの外のcode unitはcode pointそのもので、UTF-8はcode pointの順を保つ。最初に違う位置のcode unitかその直前のcode unit、または一方が他方の先頭と一致するときにその最後のcode unitがsurrogateであるときだけ、以前と同じく符号化して比べる（対にならないsurrogateの扱いを変えないため。wasm-gcで中断するのも以前と同じ）。BINARYとRTRIMに使い、NOCASEは以前のまま。WHERE・索引の探索・UNIQUEの検査・WITHOUT ROWIDの表を読むSELECTの並べ替えも同じ比較を使う（半分の行のDELETEは、JSではWHEREの比較の分だけmainより速くなった）。
@@ -56,7 +56,7 @@ UPDATE t SET k = k + 10 RETURNING id;
 
 - 6経路（SQLike JS / Wasm、AOT JS / Wasm、defined JS / Wasm）の26文: rowidの順に挿入しなかったrowid表、`INSERT OR REPLACE`で置き換えた行、NOCASEとDESCの主キーを持つWITHOUT ROWIDの表、TEXTの主キーで、索引で満たすWHERE・IN・範囲・OR・IN SELECTのRETURNING、rowidを変えるUPDATE、UPDATE FROM、trigger本体のUPDATE / DELETE、後の対象を消すtrigger、DELETE RETURNINGとtriggerの記録を比べる。
 - 6経路の7文: 2つの外部キー（CASCADE・SET NULL）を持つ子、索引を持つ子、DESCの主キーを持つWITHOUT ROWIDの子、自分を参照する木で、親のDELETE / UPDATEのRETURNINGと子のtriggerの記録を比べる。
-- JS / Wasmの6つの場合: 行ごとのUNIQUEの検査（成功する文・REPLACEの後・rowidを変えて失敗する文と`changes()`）、最初に失敗する行の文言（NOT NULL、UNIQUEとNOT NULL、順が見えない文でのNOT NULL・`integer overflow`・`malformed JSON`、NOCASEとDESCの主キー）、生成列・式の索引・部分索引・SETのsubqueryを通して順が見える文、ADD COLUMN・DROP・RENAMEの後の外部キーの順、後の対象を変える・消すtriggerを、文ごとの成否と結果で比べる。
+- JS / Wasmの7つの場合: 行ごとのUNIQUEの検査（成功する文・REPLACEの後・rowidを変えて失敗する文と`changes()`）、最初に失敗する行の文言（NOT NULL、UNIQUEとNOT NULL、順が見えない文でのNOT NULL・`integer overflow`・`malformed JSON`、NOCASEとDESCの主キー）、生成列・式の索引・部分索引・SETのsubqueryを通して順が見える文、ADD COLUMN・DROP・RENAMEの後の外部キーの順、後の対象を変える・消すtrigger、triggerの本体のSETの`RAISE(IGNORE)`と`RAISE(ABORT, …)`を、文ごとの成否と結果で比べる。
 - 両版の一致: 上の全ての文で本家Node（3.53.4）と公式SQLite WASM（3.54.1）が同じ結果になること。
 - [text_compareのテスト](../../packages/sqlike/src/full/text_compare_wbtest.mbt): 空文字列・NUL・結合文字・CJK・U+07FF / 0800 / D7FF / E000 / FFFF / 10000 / 10FFFF・絵文字を含む29の文字列の全ての組で、`text_compare`の符号がUTF-8のbyte列の比較と同じになること（JS / wasm-gc）。
 - この変更の前のmainでは、両版の一致を除く8つの比較の全てが失敗する。

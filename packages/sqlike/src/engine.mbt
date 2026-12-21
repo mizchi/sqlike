@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: fa2a0e44094672c338e0349d4a85ef8a411e204154b45a55adbff4b5663df18a
+// Source SHA256: c58989fd713415f77e9ba0f02bfc1b6772a5ff0dc490f925e70ab9c5a77cbf17
 
 // Source: aggregate_filter.mbt
 
@@ -38052,6 +38052,8 @@ fn execute_update(
 /// conflict clause, a SET subquery (which sees the rows written before it) or a
 /// UNIQUE key that may change (also through a generated column, an expression
 /// or a partial index) makes one row's outcome depend on the rows before it.
+/// RAISE(IGNORE) in a trigger body's SET ends the trigger program at the first
+/// row in scan order that reaches it and keeps the rows written before it.
 fn update_order_seen(
   store : Store,
   table : Table,
@@ -38064,7 +38066,7 @@ fn update_order_seen(
     !returning.is_empty() ||
     store.triggers.conflict_override is Some(_) ||
     setters.length() != columns.length() ||
-    setters.any(setter => has_subquery(setter.1)) {
+    setters.any(setter => has_subquery(setter.1) || has_raise(setter.1)) {
     return true
   }
   let changed = table.columns.map(column => {
@@ -38082,6 +38084,21 @@ fn update_order_seen(
     index.predicate is Some(_) ||
     index.parts.any(part => part.column < 0 || changed[part.column])
   })
+}
+
+///|
+fn has_raise(e : Expr) -> Bool {
+  match e {
+    Call(name, args) => name == "raise" || args.any(has_raise)
+    Unary(_, e) | Collate(e, _) | Cast(e, _) => has_raise(e)
+    Binary(_, a, b) => has_raise(a) || has_raise(b)
+    Between(e, a, b) => has_raise(e) || has_raise(a) || has_raise(b)
+    Case(base, arms, otherwise) =>
+      base.map(has_raise).unwrap_or(false) ||
+      arms.any(arm => has_raise(arm.0) || has_raise(arm.1)) ||
+      has_raise(otherwise)
+    _ => false
+  }
 }
 
 // Source: update_from.mbt

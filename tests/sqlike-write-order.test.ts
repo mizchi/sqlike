@@ -12,7 +12,8 @@
 // Where nothing sees the order, SQLike writes in storage order, which is
 // faster, but still reports the failure of the first row in scan order. A
 // UNIQUE key that may change keeps the scan order, also through a generated
-// column, an expression or a partial index.
+// column, an expression or a partial index, and so does RAISE in a trigger
+// body's SET: RAISE(IGNORE) keeps the rows written before it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -274,6 +275,20 @@ const cases: [string, string[]][] = [
       "UPDATE t SET v = v + 1 RETURNING id, v",
       "SELECT what FROM log ORDER BY n",
       "SELECT * FROM t",
+    ],
+  ],
+  [
+    "RAISE(IGNORE) in a trigger body's SET stops at the first row in scan order",
+    [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY, v)",
+      "INSERT INTO t VALUES(3, 0), (2, 0), (1, 0)",
+      "CREATE TABLE o(x, y)",
+      "CREATE TRIGGER oi AFTER INSERT ON o BEGIN UPDATE t SET v = CASE id WHEN new.x THEN RAISE(IGNORE) WHEN new.y THEN RAISE(ABORT, 'stop') ELSE v + 1 END; END",
+      "INSERT INTO o VALUES(1, 2)",
+      "SELECT * FROM t",
+      "INSERT INTO o VALUES(2, 0)",
+      "SELECT * FROM t",
+      "SELECT * FROM o",
     ],
   ],
 ];
