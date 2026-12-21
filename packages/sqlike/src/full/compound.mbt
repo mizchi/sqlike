@@ -57,6 +57,18 @@ fn compound_relation(
     output.length(),
     !existence && !select.orders.is_empty(),
   )
+  // LIMIT first, as in one SELECT.
+  let mut limits = if (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    !has_subquery(select.limit) &&
+    !has_subquery(select.offset) {
+    Some(query_limit(select, context))
+  } else {
+    None
+  }
+  if limits is Some((0L, _)) &&
+    (!CAP_QUERY_CTE || !select.ctes.any(c => early_cte(select, c.0))) {
+    return { rows: [], template: output, }
+  }
   if CAP_QUERY_CTE {
     bind_select_ctes(
       select,
@@ -66,6 +78,12 @@ fn compound_relation(
     )
   }
   let ctx = { ..context, ctes, }
+  if (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) && limits is None {
+    limits = Some(query_limit(select, ctx))
+  }
+  if limits is Some((0L, _)) {
+    return { rows: [], template: output, }
+  }
   let core = {
     ..select,
     ctes: [],
@@ -74,13 +92,72 @@ fn compound_relation(
     limit: Literal(Integer(-1L)),
     offset: Literal(Integer(0L)),
   }
-  let mut rows = select_relation_in(
+  // The UNION ALL arms after the last other operator run one after another
+  // and share LIMIT and OFFSET: without ORDER BY SQLite skips the OFFSET rows
+  // of each arm without their result columns and runs no arm past the LIMIT.
+  // The arms before are computed whole.
+  let arms = select.compound.unwrap_or([])
+  let mut last = arms.length() - 1
+  while last >= 0 && arms[last].0 == "union all" {
+    last -= 1
+  }
+  let (count, start) = limits.unwrap_or((-1L, 0L))
+  let shared = (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    limits is Some(_) &&
+    (count >= 0L || start > 0L) &&
+    select.orders.is_empty() &&
+    last < arms.length() - 1
+  let mut left = start.max(0L)
+  fn streamed(
+    arm : Selection,
+    k : Int32,
+    have : Int32,
+  ) -> Array[Environment] raise SqlError {
+    let rows = select_relation_in(
+        {
+          ..arm,
+          limit: Literal(
+            Integer(if count < 0L { -1L } else { count - have.to_int64() }),
+          ),
+          offset: Literal(Integer(left)),
+        },
+        ctx,
+        false,
+        group_order=arm_orders[k + 1],
+        noop=existence,
+      ).rows
+    if !rows.is_empty() {
+      left = 0L
+    } else if left > 0L {
+      // The arm has no more rows than the OFFSET skips; an EXISTS-style run
+      // counts them without their result columns, unless DISTINCT needs them.
+      left -= select_relation_in(
+          {
+            ..arm,
+            limit: Literal(Integer(left)),
+            offset: Literal(Integer(0L)),
+          },
+          ctx,
+          !arm.distinct,
+          group_order=arm_orders[k + 1],
+          noop=existence,
+        ).rows
+        .length()
+        .to_int64()
+    }
+    rows
+  }
+  let mut rows = if shared && last < 0 {
+    streamed(core, -1, 0)
+  } else {
+    select_relation_in(
       core,
       ctx,
       false,
       group_order=arm_orders[0],
       noop=existence,
     ).rows
+  }
   fn same(a : Environment, b : Environment) -> Bool {
     a.length() == b.length() &&
     a
@@ -93,6 +170,22 @@ fn compound_relation(
   if select.compound is Some(arms) {
     for k, pair in arms {
       let (op, arm) = pair
+      if shared && k > last {
+        if k == last + 1 && last >= 0 {
+          // The rows computed whole meet the OFFSET and LIMIT first.
+          let skip = left.min(rows.length().to_int64()).to_int()
+          left -= skip.to_int64()
+          rows = rows[skip:].to_array()
+          if count >= 0L && rows.length().to_int64() > count {
+            rows = rows[:count.to_int()].to_array()
+          }
+        }
+        if count >= 0L && rows.length().to_int64() >= count {
+          break
+        }
+        rows = rows + streamed(arm, k, rows.length())
+        continue
+      }
       let right = select_relation_in(
           arm,
           ctx,
@@ -178,8 +271,7 @@ fn compound_relation(
       }),
     )
   }
-  let selected = if CAP_QUERY_LIMIT_OFFSET {
-    let (count, start) = query_limit(select, ctx)
+  let selected = if !shared && limits is Some((count, start)) {
     ranked
     .mapi((i, r) => (i, r.output))
     .filter(p => {

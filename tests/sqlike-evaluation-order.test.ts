@@ -14,6 +14,15 @@
 // index tests the other terms in clause order. Where SQLite's plan decides the
 // order (a join, an index, a term holding a subquery), SQLike tests every
 // term, which reads at least what SQLite reads.
+//
+// LIMIT and OFFSET are computed before any row is read; LIMIT 0 reads nothing.
+// A scan whose rows SQLite outputs as it reads them (one table without an
+// index, no ORDER BY but the rowid's or the WITHOUT ROWID key's, no DISTINCT,
+// aggregate or window) stops at the LIMIT and skips the OFFSET rows without
+// their result columns. Groups stop the same way in key order; every
+// aggregate of a group is still computed before HAVING. A scalar subquery
+// reads one row, and UNION ALL arms share LIMIT and OFFSET. A join, a FROM
+// subquery, a view, a sorter, DISTINCT or a window reads every row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -94,6 +103,43 @@ const terms: Group = [
   seed,
 ];
 
+const rows: Group = [
+  [
+    // LIMIT stops the scan and OFFSET skips rows without their result columns,
+    // in rowid order, or in key order on a WITHOUT ROWID table.
+    `SELECT json(body) FROM g LIMIT 1`,
+    `SELECT json(body) FROM g LIMIT 0`,
+    `SELECT json(body) FROM g ORDER BY id DESC LIMIT 1 OFFSET 1`,
+    `SELECT id, json(body) FROM g WHERE k = 'json' OR json(body) LIMIT 1`,
+    `SELECT json(body) FROM w ORDER BY k LIMIT 1`,
+    `SELECT json(body) FROM w ORDER BY k DESC LIMIT 1 OFFSET 1`,
+    `SELECT ${bad} LIMIT 1 OFFSET 1`,
+    // A scalar subquery reads one row.
+    `SELECT (SELECT json(body) FROM g), (SELECT abs(n) FROM g ORDER BY id)`,
+    `SELECT (SELECT json(body) FROM g ORDER BY id DESC LIMIT 5 OFFSET 1)`,
+    `SELECT id, (SELECT json(i.body) FROM g AS i WHERE i.id <= o.id) FROM g AS o`,
+    `SELECT (SELECT json(body) FROM g LIMIT 'x'), (SELECT json(body) FROM g LIMIT 0)`,
+    `UPDATE g SET body = (SELECT json(i.body) FROM g AS i) WHERE id = 1 RETURNING body`,
+    // Groups are read in key order up to the LIMIT; the OFFSET skips the
+    // result columns of an aggregate.
+    `SELECT sum(abs(n)) FROM g GROUP BY id LIMIT 1`,
+    `SELECT k, json(max(body)) FROM g GROUP BY k LIMIT 1`,
+    `SELECT abs(min(n)) FROM g LIMIT 1 OFFSET 1`,
+    // UNION ALL arms share LIMIT and OFFSET.
+    `SELECT 1 UNION ALL SELECT ${bad} LIMIT 1`,
+    `SELECT ${bad} UNION ALL SELECT 1 LIMIT 1 OFFSET 1`,
+    `SELECT 1 UNION ALL SELECT abs(min(n)) FROM g LIMIT 1 OFFSET 2`,
+    `SELECT json(body) FROM g WHERE id = 1 UNION ALL SELECT json(body) FROM g LIMIT 2`,
+    `SELECT 1 UNION SELECT 2 UNION ALL SELECT ${bad} LIMIT 1 OFFSET 1`,
+    // INSERT SELECT reads as SELECT does.
+    `INSERT INTO e SELECT id, json(body) FROM g LIMIT 1`,
+    `INSERT INTO e SELECT id + 10, json(body) FROM g ORDER BY id DESC LIMIT 1 OFFSET 1`,
+    `SELECT * FROM e`,
+  ],
+  [...schema, "CREATE TABLE w(k TEXT PRIMARY KEY, body) WITHOUT ROWID"],
+  [...seed, "INSERT INTO w VALUES('b', 'bad'), ('a', '{}')"],
+];
+
 // Statements whose outcome, a failure included, is compared on JS and Wasm.
 const cases: [string, string[]][] = [
   [
@@ -117,6 +163,34 @@ const cases: [string, string[]][] = [
       `SELECT id FROM g WHERE ${bad} AND 0`,
       `SELECT 1 WHERE ${bad} AND (SELECT 0)`,
       `DELETE FROM e WHERE ${overflow}`,
+    ]),
+  ],
+  [
+    "LIMIT is computed first, and OFFSET unless LIMIT is 0",
+    [...schema, ...seed].concat([
+      `SELECT json(body) FROM g LIMIT 'x'`,
+      `SELECT json(body) FROM g LIMIT 1 OFFSET 'x'`,
+      `SELECT json(body) FROM g LIMIT 0 OFFSET 'x'`,
+      `SELECT 1 LIMIT NULL`,
+      `SELECT 1 LIMIT 0.5`,
+      `SELECT 1 LIMIT '0'`,
+      // A scalar subquery and EXISTS take LIMIT as LIMIT <> 0.
+      `SELECT (SELECT 1 LIMIT 'x'), (SELECT 1 LIMIT 0.5), EXISTS (SELECT 1 LIMIT 0)`,
+    ]),
+  ],
+  [
+    "the rows SQLite reads still raise their errors",
+    [...schema, ...seed].concat([
+      `SELECT json(body) FROM g LIMIT 2`,
+      `SELECT json(body) FROM g ORDER BY id DESC LIMIT 1`,
+      `SELECT (SELECT json(body) FROM g LIMIT 1 OFFSET 1)`,
+      `SELECT abs(min(n)) FROM g LIMIT 1`,
+      // Every aggregate of a group is computed before HAVING.
+      `SELECT sum(abs(n)) FROM g GROUP BY k HAVING count(*) > 5`,
+      `SELECT 1 UNION ALL SELECT ${bad} LIMIT 2`,
+      `SELECT 1 UNION ALL SELECT abs(min(n)) FROM g LIMIT 1 OFFSET 1`,
+      `SELECT ${bad} UNION SELECT 1 LIMIT 1 OFFSET 1`,
+      `SELECT DISTINCT k FROM g UNION ALL SELECT ${bad} LIMIT 1 OFFSET 2`,
     ]),
   ],
   [
@@ -163,10 +237,14 @@ for (const [name, statements] of cases) {
   });
 }
 
+test("LIMIT and OFFSET leave unread the rows SQLite does not read", async () => {
+  await compareSixQueries(...rows);
+});
+
 test("SQLite 3.53.4 and 3.54.1 agree on every statement", async () => {
   const sqlite = await sqlite3InitModule();
   const groups = [
-    ...[operands, terms].map(([queries, schema, seed]) => [...schema, ...seed, ...queries]),
+    ...[operands, terms, rows].map(([queries, schema, seed]) => [...schema, ...seed, ...queries]),
     ...cases.map(([, statements]) => statements),
   ];
   for (const statements of groups) {

@@ -883,6 +883,20 @@ fn subquery_relation(
   ctx : Evaluation,
   existence : Bool,
 ) -> Relation raise SqlError {
+  // A scalar subquery and EXISTS read one row: SQLite makes the LIMIT
+  // (LIMIT <> 0), or 1, and keeps the OFFSET.
+  let select = if expression is InSelect(_, _) {
+    select
+  } else {
+    {
+      ..select,
+      limit: if select.limit is Literal(Integer(-1L)) {
+        Literal(Integer(1L))
+      } else {
+        Binary("<>", select.limit, Literal(Integer(0L)))
+      },
+    }
+  }
   if once_frame(ctx.store, expression) is Some(frame) {
     return once_relation(frame, select, ctx, existence)
   }
