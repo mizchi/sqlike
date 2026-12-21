@@ -25,6 +25,8 @@ fn function_collation(
           })
         }
       Cast(e, _) | Unary("+", e) => function_collation([e], ctx, explicit_only)
+      Call("$fixed", [_, column, _]) =>
+        function_collation([column], ctx, explicit_only)
       Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
         function_collation([e], outer_reading(ctx, levels, tag), explicit_only)
       Unary(_, e) => function_collation([e], ctx, true)
@@ -64,6 +66,8 @@ fn explicit_collation(e : Expr) -> String? {
         None => explicit_collation(b)
       }
     Between(e, a, b) => first_explicit_collation([e, a, b])
+    // A fixed column has its own collation, not its constant's.
+    Call("$fixed", _) => None
     Call("$filter", [e, _])
     | Call("$aggregate-order", [e, ..])
     | Call("$distinct", [e]) => explicit_collation(e)

@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 8f1cd00426e924ce7ded880f3ceb51a77b89de90522e745ecf55418bda833a8c
+// Source SHA256: 8c01e8ee99a64ccb7bd681b821f97df878a3d1e251fbbc14e046191bab81eac4
 
 // Source: aggregate_filter.mbt
 
@@ -7135,6 +7135,7 @@ fn expression_affinity(
       .unwrap_or("")
     Cast(_, name) => name
     Collate(e, _) => expression_affinity(e, context)
+    Call("$fixed", [_, column, _]) => expression_affinity(column, context)
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_affinity(e, outer_reading(context, levels, tag))
     ScalarSelect(select) =>
@@ -7166,6 +7167,7 @@ fn expression_collation(
       find_context(context, "", if value { "true" } else { "false" })
       .map(b => b.collation)
       .unwrap_or("binary")
+    Call("$fixed", [_, column, _]) => expression_collation(column, context)
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_collation(e, outer_reading(context, levels, tag))
     ScalarSelect(_) => "binary"
@@ -7393,6 +7395,25 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
     // call: a catalog that reads an AS name from a subquery may have none.
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
+    // A column SQLite's constant propagation fixes (where_terms): its
+    // constant with the column's affinity, computed when it is first read.
+    Call("$fixed", [Literal(Integer(i)), column, value]) => {
+      let key = "$fixed:" + i.to_string()
+      match ctx.window_values.get(key) {
+        Some(v) => v
+        None => {
+          let v = expression_value(
+            apply_affinity(
+              evaluate(value, ctx),
+              expression_affinity(column, ctx),
+            ),
+            ctx.store,
+          )
+          ctx.window_values[key] = v
+          v
+        }
+      }
+    }
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         evaluate_call(name, args, ctx)
@@ -7542,7 +7563,16 @@ fn evaluate_call(
     }
     return if index < args.length() { evaluate(args[index], ctx) } else { Null }
   }
-  let values = args.map(e => evaluate(e, ctx))
+  // sqlite3ExprCodeIN compares a list of at most two values in order and
+  // stops at the first match (IN_INDEX_NOOP). Only where no index can be
+  // driven from it: the left operand reads nothing of the row.
+  let in_order = CAP_FUNCTION_IN_LIST &&
+    name == "in" &&
+    args.length() > 1 &&
+    args.length() <= 3 &&
+    !(FEATURE_ROW_VALUES && row_value_expression(args[0])) &&
+    constant_term(args[0], ctx)
+  let values = if in_order { [] } else { args.map(e => evaluate(e, ctx)) }
   match name {
     "like" => {
       guard CAP_FUNCTION_LIKE else { fail("catalog capability disabled: like") }
@@ -7736,11 +7766,24 @@ fn evaluate_call(
       guard CAP_FUNCTION_IN_LIST else {
         fail("catalog capability disabled: in")
       }
-      guard values.length() > 0 else { fail("invalid IN") }
-      if values.length() == 1 {
+      guard args.length() > 0 else { fail("invalid IN") }
+      if args.length() == 1 {
         return Integer(0L)
       }
-      if values[0] is Null {
+      fn operand(i : Int32) -> Value raise SqlError {
+        if in_order {
+          evaluate(args[i], ctx)
+        } else {
+          values[i]
+        }
+      }
+
+      let left = operand(0)
+      if left is Null {
+        // A NULL left operand still computes every value.
+        for i = 1; i < args.length(); i = i + 1 {
+          ignore(operand(i))
+        }
         return Null
       }
       // Comparison uses NUMERIC coercion, not REAL storage affinity. Keeping
@@ -7748,13 +7791,14 @@ fn evaluate_call(
       let affinity = expression_affinity(args[0], ctx)
       let a = if affinity == "real" { "numeric" } else { affinity }
       let mut unknown = false
-      for i = 1; i < values.length(); i = i + 1 {
-        if values[i] is Null {
+      for i = 1; i < args.length(); i = i + 1 {
+        let value = operand(i)
+        if value is Null {
           unknown = true
         } else if compare_stored(
             ctx.store,
-            values[0],
-            apply_affinity(values[i], a),
+            left,
+            apply_affinity(value, a),
             expression_collation(args[0], ctx),
           ) ==
           0 {
@@ -8189,6 +8233,21 @@ fn jumps(
       }
     }
     Unary("not", x) => jumps(x, ctx, !want, on_null, literals)
+    // exprCodeBetween: `x >= low AND x <= high`, the AND jumping as above.
+    // Only where no index can be sought with the bounds: x reads nothing of
+    // the row, so computing it twice is computing it once. SQLite's AND has
+    // no subquery flag, so it never tests the high bound first.
+    Between(x, low, high) if CAP_EXPRESSION_BETWEEN &&
+      !(FEATURE_ROW_VALUES && [x, low, high].any(row_value_expression)) &&
+      !has_subquery(low) &&
+      constant_term(x, ctx) =>
+      jumps(
+        Binary("and", Binary(">=", x, low), Binary("<=", x, high)),
+        ctx,
+        want,
+        on_null,
+        literals,
+      )
     Binary(op, x, TruthLiteral(v)) if (op == "is" || op == "is not") &&
       find_context(ctx, "", if v { "true" } else { "false" }) is None => {
       // x IS TRUE and x IS NOT FALSE hold when x does; IS FALSE and
@@ -12323,6 +12382,8 @@ fn function_collation(
           })
         }
       Cast(e, _) | Unary("+", e) => function_collation([e], ctx, explicit_only)
+      Call("$fixed", [_, column, _]) =>
+        function_collation([column], ctx, explicit_only)
       Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
         function_collation([e], outer_reading(ctx, levels, tag), explicit_only)
       Unary(_, e) => function_collation([e], ctx, true)
@@ -12362,6 +12423,8 @@ fn explicit_collation(e : Expr) -> String? {
         None => explicit_collation(b)
       }
     Between(e, a, b) => first_explicit_collation([e, a, b])
+    // A fixed column has its own collation, not its constant's.
+    Call("$fixed", _) => None
     Call("$filter", [e, _])
     | Call("$aggregate-order", [e, ..])
     | Call("$distinct", [e]) => explicit_collation(e)
@@ -32072,6 +32135,7 @@ fn row_column_operand(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     TruthLiteral(value) =>
       find_context(ctx, "", if value { "true" } else { "false" }) is Some(_)
     Unary("+", e) | Cast(e, _) => row_column_operand(e, ctx)
+    Call("$fixed", [_, column, _]) => row_column_operand(column, ctx)
     // A copy of an enclosing result column is a column where that one is.
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       row_column_operand(e, outer_reading(ctx, levels, tag))
@@ -40993,9 +41057,9 @@ fn sql_real(n : Double) -> Value {
 /// tested on each row.
 priv struct WherePlan {
   constants : Array[Expr]
-  /// For each constant term, the bindings of the FROM's row that SQLite's
-  /// constant propagation fixes in it, with their constants.
-  fixed : Array[Array[(Int32, Expr)]]
+  /// For each constant term, whether SQLite's constant propagation fixes
+  /// columns of the FROM in it: the term reads them through `$fixed`.
+  fixed : Array[Bool]
   terms : Array[Expr]
   /// SQLite's order of the row terms is known: it scans one table without an
   /// index and tests the terms in clause order, so a row stops at the first
@@ -41067,12 +41131,19 @@ fn where_plan(
   let constants = []
   let fixed = []
   let terms = []
+  let memo = Array::make(ctx.row.length(), None)
   for i, term in split {
     let reads = []
     if ctx.row.is_empty() ||
       (!has_subquery(term) && constant_term(term, ctx, columns~, own=i, reads~)) {
-      constants.push(term)
-      fixed.push(reads)
+      constants.push(
+        if reads.is_empty() {
+          term
+        } else {
+          fix_reads(term, ctx, columns, memo)
+        },
+      )
+      fixed.push(!reads.is_empty())
     } else {
       terms.push(term)
     }
@@ -41092,22 +41163,12 @@ fn WherePlan::constants_hold(
   ctx : Evaluation,
 ) -> Bool raise SqlError {
   for i, term in plan.constants {
-    // A term constant propagation fixes reads the constants it was given,
-    // with the affinity of their columns, computed only when it is tested.
-    // A constant that reads fixed columns comes after theirs.
-    let ctx = if plan.fixed[i].is_empty() {
-      ctx
+    // A term constant propagation fixes computes each fixed column's constant
+    // when it reads the column, once for each test (`$fixed`).
+    let ctx = if plan.fixed[i] {
+      { ..ctx, window_values: ctx.window_values.copy(), }
     } else {
-      let row = ctx.row.copy()
-      let fixed = { ..ctx, row, }
-      for read in plan.fixed[i] {
-        let b = row[read.0]
-        row[read.0] = {
-          ..b,
-          value: apply_affinity(evaluate(read.1, fixed), b.affinity),
-        }
-      }
-      fixed
+      ctx
     }
     if !holds(term, ctx) {
       return false
@@ -41138,7 +41199,8 @@ fn WherePlan::row_holds(
 /// outside the SELECT or is one of the `columns` constant propagation fixes
 /// (not in the term `own` that fixes it), and it calls no function whose
 /// value changes between calls (SQLite tests such a term on each row).
-/// Anything unknown reads the row. The fixed columns it reads go to `reads`.
+/// Anything unknown reads the row; `$fixed` reads nothing. The fixed columns
+/// it reads go to `reads`.
 /// A column of BLOB affinity is fixed only as an operand of a comparison,
 /// the right one when the left has no TEXT affinity (bHasAffBlob).
 fn constant_term(
@@ -41146,7 +41208,7 @@ fn constant_term(
   ctx : Evaluation,
   columns~ : Array[(Expr, Int32)?] = [],
   own~ : Int32 = -1,
-  reads~ : Array[(Int32, Expr)] = [],
+  reads~ : Array[Int32] = [],
   operand~ : Bool = false,
 ) -> Bool raise SqlError {
   fn go(x : Expr, operand : Bool) -> Bool raise SqlError {
@@ -41154,28 +41216,34 @@ fn constant_term(
   }
 
   let operands = match e {
-    Literal(_) | Parameter(_) | CurrentTime(_) => return true
+    Literal(_) | Parameter(_) | CurrentTime(_) | Call("$fixed", _) =>
+      return true
     Column(q, n) =>
       return match find_binding(ctx.row, q, n) {
         None => find_context(ctx, q, n) is Some(_)
+        Some(_) if columns.is_empty() => false
         Some(b) => {
           let i = ctx.row
             .search_by(x => x.qualifier == b.qualifier && x.name == b.name)
             .unwrap_or(-1)
           guard i >= 0 &&
             i < columns.length() &&
-            columns[i] is Some((value, term)) &&
+            columns[i] is Some((_, term)) &&
             term != own &&
             (operand || b.affinity != "blob") else {
             return false
           }
-          ignore(constant_term(value, ctx, columns~, own=term, reads~))
-          reads.push((i, value))
+          // Its constant reads no column but fixed ones (propagated_columns).
+          reads.push(i)
           true
         }
       }
-    TruthLiteral(v) =>
-      return find_binding(ctx.row, "", if v { "true" } else { "false" }) is None
+    TruthLiteral(v) => {
+      // TRUE and FALSE name a column of that name first.
+      let name = if v { "true" } else { "false" }
+      return find_binding(ctx.row, "", name) is None ||
+        go(Column("", name), operand)
+    }
     Binary("=" | "==" | "<" | "<=" | ">" | ">=" | "is", a, b) =>
       return go(a, true) &&
         go(
@@ -41205,6 +41273,60 @@ fn constant_term(
     }
   }
   true
+}
+
+///|
+/// A constant term with each column constant propagation fixes in it read
+/// through `$fixed`: the column's index in `ctx.row`, the column, and its
+/// constant, its own fixed columns read the same way. As in SQLite, the
+/// constant is computed only when the term reads the column. Each column's
+/// `$fixed` is built once and shared, however many terms and constants read it.
+fn fix_reads(
+  e : Expr,
+  ctx : Evaluation,
+  columns : Array[(Expr, Int32)?],
+  memo : Array[Expr?],
+) -> Expr {
+  fn go(x : Expr) -> Expr {
+    fix_reads(x, ctx, columns, memo)
+  }
+
+  let (q, n) = match e {
+    Column(q, n) => (q, n)
+    TruthLiteral(v) => ("", if v { "true" } else { "false" })
+    Unary(op, x) => return Unary(op, go(x))
+    Binary(op, a, b) => return Binary(op, go(a), go(b))
+    Call(name, args) => return Call(name, args.map(go))
+    Collate(x, c) => return Collate(go(x), c)
+    Cast(x, t) => return Cast(go(x), t)
+    Between(x, a, b) => return Between(go(x), go(a), go(b))
+    Case(base, arms, otherwise) => {
+      let base = match base {
+        Some(x) => Some(go(x))
+        None => None
+      }
+      return Case(base, arms.map(arm => (go(arm.0), go(arm.1))), go(otherwise))
+    }
+    _ => return e
+  }
+  // constant_term resolved these names first.
+  guard (find_binding(ctx.row, q, n) catch { _ => None }) is Some(b) else {
+    return e
+  }
+  let i = ctx.row
+    .search_by(x => x.qualifier == b.qualifier && x.name == b.name)
+    .unwrap_or(-1)
+  guard i >= 0 && i < columns.length() && columns[i] is Some((value, _)) else {
+    return e
+  }
+  match memo[i] {
+    Some(x) => x
+    None => {
+      let x = Call("$fixed", [Literal(Integer(i.to_int64())), e, go(value)])
+      memo[i] = Some(x)
+      x
+    }
+  }
 }
 
 ///|
@@ -41253,7 +41375,11 @@ fn propagated_columns(
         continue
       }
       for side in [(a, b), (b, a)] {
-        guard side.0 is Column(q, n) &&
+        let column = match side.0 {
+          TruthLiteral(v) => Column("", if v { "true" } else { "false" })
+          x => x
+        }
+        guard column is Column(q, n) &&
           find_binding(ctx.row, q, n) is Some(c) &&
           !(skip_collations(side.1) is (Cast(_, _) | Column(_, _))) &&
           constant_term(side.1, free, columns=known, own=t) &&
@@ -41351,12 +41477,21 @@ fn having_to_where(select : Selection, ctx : Evaluation) -> Selection {
     .filter(g => (expression_collation(g, ctx) catch { _ => "" }) == "binary")
     .map(key)
     .filter(k => !json_has_subquery(k))
+  // TRUE and FALSE name a column of that name first, an outer one too.
+  fn named(v : Bool) -> Bool {
+    let found = find_context(ctx, "", if v { "true" } else { "false" }) catch {
+      _ => return true
+    }
+    found is Some(_)
+  }
+
   fn movable(e : Expr) -> Bool {
     if keys.contains(key(e)) {
       return true
     }
     match e {
-      Literal(_) | TruthLiteral(_) | Parameter(_) | CurrentTime(_) => true
+      Literal(_) | Parameter(_) | CurrentTime(_) => true
+      TruthLiteral(v) => !named(v)
       Unary(_, x) | Collate(x, _) | Cast(x, _) => movable(x)
       Binary(_, a, b) => movable(a) && movable(b)
       Between(x, a, b) => movable(x) && movable(a) && movable(b)
@@ -41378,7 +41513,8 @@ fn having_to_where(select : Selection, ctx : Evaluation) -> Selection {
     match e {
       Binary("and", a, b) if !folds_to_zero(e) =>
         Binary("and", walk(a), walk(b))
-      Literal(Integer(0L)) | TruthLiteral(false) => e
+      Literal(Integer(0L)) => e
+      TruthLiteral(false) if !named(false) => e
       _ =>
         if !folds_to_zero(e) && movable(e) {
           moved.push(e)

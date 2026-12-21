@@ -189,6 +189,7 @@ fn expression_affinity(
       .unwrap_or("")
     Cast(_, name) => name
     Collate(e, _) => expression_affinity(e, context)
+    Call("$fixed", [_, column, _]) => expression_affinity(column, context)
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_affinity(e, outer_reading(context, levels, tag))
     ScalarSelect(select) =>
@@ -220,6 +221,7 @@ fn expression_collation(
       find_context(context, "", if value { "true" } else { "false" })
       .map(b => b.collation)
       .unwrap_or("binary")
+    Call("$fixed", [_, column, _]) => expression_collation(column, context)
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_collation(e, outer_reading(context, levels, tag))
     ScalarSelect(_) => "binary"
@@ -447,6 +449,25 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
     // call: a catalog that reads an AS name from a subquery may have none.
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
+    // A column SQLite's constant propagation fixes (where_terms): its
+    // constant with the column's affinity, computed when it is first read.
+    Call("$fixed", [Literal(Integer(i)), column, value]) => {
+      let key = "$fixed:" + i.to_string()
+      match ctx.window_values.get(key) {
+        Some(v) => v
+        None => {
+          let v = expression_value(
+            apply_affinity(
+              evaluate(value, ctx),
+              expression_affinity(column, ctx),
+            ),
+            ctx.store,
+          )
+          ctx.window_values[key] = v
+          v
+        }
+      }
+    }
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         evaluate_call(name, args, ctx)
@@ -596,7 +617,16 @@ fn evaluate_call(
     }
     return if index < args.length() { evaluate(args[index], ctx) } else { Null }
   }
-  let values = args.map(e => evaluate(e, ctx))
+  // sqlite3ExprCodeIN compares a list of at most two values in order and
+  // stops at the first match (IN_INDEX_NOOP). Only where no index can be
+  // driven from it: the left operand reads nothing of the row.
+  let in_order = CAP_FUNCTION_IN_LIST &&
+    name == "in" &&
+    args.length() > 1 &&
+    args.length() <= 3 &&
+    !(FEATURE_ROW_VALUES && row_value_expression(args[0])) &&
+    constant_term(args[0], ctx)
+  let values = if in_order { [] } else { args.map(e => evaluate(e, ctx)) }
   match name {
     "like" => {
       guard CAP_FUNCTION_LIKE else { fail("catalog capability disabled: like") }
@@ -790,11 +820,24 @@ fn evaluate_call(
       guard CAP_FUNCTION_IN_LIST else {
         fail("catalog capability disabled: in")
       }
-      guard values.length() > 0 else { fail("invalid IN") }
-      if values.length() == 1 {
+      guard args.length() > 0 else { fail("invalid IN") }
+      if args.length() == 1 {
         return Integer(0L)
       }
-      if values[0] is Null {
+      fn operand(i : Int32) -> Value raise SqlError {
+        if in_order {
+          evaluate(args[i], ctx)
+        } else {
+          values[i]
+        }
+      }
+
+      let left = operand(0)
+      if left is Null {
+        // A NULL left operand still computes every value.
+        for i = 1; i < args.length(); i = i + 1 {
+          ignore(operand(i))
+        }
         return Null
       }
       // Comparison uses NUMERIC coercion, not REAL storage affinity. Keeping
@@ -802,13 +845,14 @@ fn evaluate_call(
       let affinity = expression_affinity(args[0], ctx)
       let a = if affinity == "real" { "numeric" } else { affinity }
       let mut unknown = false
-      for i = 1; i < values.length(); i = i + 1 {
-        if values[i] is Null {
+      for i = 1; i < args.length(); i = i + 1 {
+        let value = operand(i)
+        if value is Null {
           unknown = true
         } else if compare_stored(
             ctx.store,
-            values[0],
-            apply_affinity(values[i], a),
+            left,
+            apply_affinity(value, a),
             expression_collation(args[0], ctx),
           ) ==
           0 {
@@ -1243,6 +1287,21 @@ fn jumps(
       }
     }
     Unary("not", x) => jumps(x, ctx, !want, on_null, literals)
+    // exprCodeBetween: `x >= low AND x <= high`, the AND jumping as above.
+    // Only where no index can be sought with the bounds: x reads nothing of
+    // the row, so computing it twice is computing it once. SQLite's AND has
+    // no subquery flag, so it never tests the high bound first.
+    Between(x, low, high) if CAP_EXPRESSION_BETWEEN &&
+      !(FEATURE_ROW_VALUES && [x, low, high].any(row_value_expression)) &&
+      !has_subquery(low) &&
+      constant_term(x, ctx) =>
+      jumps(
+        Binary("and", Binary(">=", x, low), Binary("<=", x, high)),
+        ctx,
+        want,
+        on_null,
+        literals,
+      )
     Binary(op, x, TruthLiteral(v)) if (op == "is" || op == "is not") &&
       find_context(ctx, "", if v { "true" } else { "false" }) is None => {
       // x IS TRUE and x IS NOT FALSE hold when x does; IS FALSE and

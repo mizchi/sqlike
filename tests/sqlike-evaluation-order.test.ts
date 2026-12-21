@@ -183,11 +183,14 @@ const indexed: Group = [
 
 // SQLite's constant propagation: in a SELECT, `column = constant` fixes the
 // column in the other WHERE terms, and a term that then reads no column is
-// tested once before the scan with the constant. On a table with an index,
-// whose terms are all tested on each row, it is not tested on the rows.
+// tested once before the scan with the constant, computed only where the term
+// reads the column. On a table with an index, whose terms are all tested on
+// each row, it is not tested on the rows.
 const propagated: Group = [
   [
     `SELECT id FROM q WHERE c = '{}' AND json(c) IS NOT NULL`,
+    `SELECT id FROM q WHERE x = ${overflow} AND CASE WHEN 1 THEN 0 ELSE x END`,
+    `SELECT c FROM q WHERE id = 2 AND x = ${overflow} AND coalesce(0, x)`,
     `SELECT id FROM q WHERE x = 1 AND abs(x) > 0`,
     `SELECT count(*) FROM q WHERE x = 1 AND abs(x) > 0`,
     `SELECT id FROM q WHERE c = '{}' AND x = 1 AND json(c) || abs(x) IS NOT NULL`,
@@ -325,6 +328,17 @@ const cases: [string, string[]][] = [
       'CREATE TABLE w(id INTEGER PRIMARY KEY, "true", x)',
       "INSERT INTO w VALUES(1, 0, -9223372036854775808), (2, 1, 1)",
       `SELECT sum(abs(x)) FROM w GROUP BY "true" HAVING TRUE`,
+      // TRUE that names another column, also an outer one, stays in HAVING;
+      // FALSE that names a GROUP BY term moves.
+      'CREATE TABLE wm(k, "true", x)',
+      "INSERT INTO wm VALUES(1, 1, 5), (1, 0, 7)",
+      `SELECT k, max(x) FROM wm GROUP BY k HAVING TRUE`,
+      'CREATE TABLE wo("true")',
+      "INSERT INTO wo VALUES(0)",
+      `SELECT (SELECT sum(abs(x)) FROM t GROUP BY g HAVING TRUE) FROM wo`,
+      'CREATE TABLE wf(id INTEGER PRIMARY KEY, "false", x)',
+      "INSERT INTO wf VALUES(1, 0, -9223372036854775808), (2, 1, 1)",
+      `SELECT sum(abs(x)) FROM wf GROUP BY "false" HAVING FALSE`,
       "CREATE TABLE a(k, x)",
       "CREATE TABLE b(k, y)",
       "INSERT INTO a VALUES(1, -9223372036854775808), (2, 1)",
@@ -422,11 +436,54 @@ const cases: [string, string[]][] = [
       `SELECT * FROM f WHERE c = 'x' AND x = c AND json(x)`,
       `SELECT * FROM fe WHERE c = 'x' AND x = c || '' AND json(x)`,
       `SELECT * FROM f WHERE likely(c = 'x' AND json(c))`,
+      'CREATE TABLE ft("true" TEXT)',
+      "INSERT INTO ft VALUES('a')",
+      `SELECT * FROM ft WHERE TRUE = 'x' AND json("true")`,
       `SELECT (SELECT 1 FROM f WHERE c = 'x' AND json(c))`,
       `INSERT INTO fe SELECT * FROM f WHERE c = 'x' AND json(c)`,
       `UPDATE f SET x = 2 WHERE c = 'x' AND json(c)`,
       `DELETE FROM f WHERE c = 'x' AND json(c)`,
       `SELECT * FROM f`,
+    ],
+  ],
+  [
+    // A fixed column's constant is computed when the term reads the column,
+    // so CASE, AND/OR, coalesce, iif, IN and BETWEEN skip it as SQLite does.
+    // Where its left operand reads nothing of the row, IN of at most two
+    // values stops at the first match, and BETWEEN as a condition at the
+    // bound that settles it; a longer IN list computes every value.
+    "a fixed column's constant is computed only where the term reads it",
+    [
+      "CREATE TABLE fz(x INT, y INT)",
+      "CREATE TABLE fy(x INT, y INT)",
+      `SELECT * FROM fz WHERE x = ${overflow} AND CASE WHEN 1 THEN 1 ELSE x END`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND CASE WHEN 0 THEN 1 ELSE x END`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND coalesce(1, x)`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND iif(1, 1, x)`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND (1 OR x)`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND (0 OR x)`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND 1 IN (1, x)`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND 1 IN (2, x)`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND 1 IN (1, 2, x)`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND 5 BETWEEN 9 AND x`,
+      `SELECT * FROM fz WHERE x = ${overflow} AND 5 BETWEEN x AND 9`,
+      `SELECT * FROM fz WHERE x = 'a' AND y = x || 'b' AND json(CASE WHEN 1 THEN '1' ELSE y END)`,
+      `SELECT * FROM fz WHERE x = 'a' AND y = x || 'b' AND json(CASE WHEN 0 THEN '1' ELSE y END)`,
+      `INSERT INTO fy SELECT * FROM fz WHERE x = ${overflow} AND coalesce(1, x)`,
+      `SELECT * FROM fz WHERE 1 IN (1, ${overflow})`,
+      `SELECT * FROM fz WHERE 1 IN (1, 2, ${overflow})`,
+      `SELECT * FROM fz WHERE 5 BETWEEN 9 AND ${overflow}`,
+      `SELECT * FROM fz WHERE NULL NOT BETWEEN 1 AND ${overflow}`,
+      `SELECT 1 IN (1, ${overflow}), NULL IN (1, 2), '1' IN (1, 2), 'a' COLLATE NOCASE IN ('b', 'A')`,
+      `SELECT 5 BETWEEN 9 AND ${overflow}`,
+      "INSERT INTO fz VALUES(1, -9223372036854775808)",
+      `SELECT * FROM fz WHERE 1 IN (1, abs(y))`,
+      `SELECT * FROM fz WHERE 5 BETWEEN 9 AND abs(y)`,
+      `SELECT * FROM fz WHERE 5 NOT BETWEEN 9 AND abs(y)`,
+      `SELECT * FROM fz WHERE 1 IN (2, abs(y))`,
+      "CREATE TABLE fc(a, CHECK (1 IN (1, abs(a))))",
+      "INSERT INTO fc VALUES(-9223372036854775808)",
+      "SELECT * FROM fc",
     ],
   ],
 ];
@@ -520,6 +577,28 @@ test("a partial index exported to SQLite holds the rows its WHERE admits", async
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// Each column's constant is built once and read once for each test, however
+// many fixed columns a constant reads. SQLite copies them into every term, so
+// it is not run here: this chain takes it seconds.
+test("a chain of fixed columns is planned and tested in linear time", () => {
+  const n = 24;
+  const columns = Array.from({ length: n }, (_, i) => `c${i} INT`).join(", ");
+  for (const [label, runtime] of runtimes) {
+    for (const step of ["coalesce(p, p)", "p + p"]) {
+      const db = new MoonDatabase(undefined, undefined, runtime);
+      db.values(`CREATE TABLE chain(${columns})`);
+      const terms = ["c0 = 1"];
+      for (let i = 1; i < n; i++) terms.push(`c${i} = ${step.replaceAll("p", `c${i - 1}`)}`);
+      terms.push(`c${n - 1} > 0`);
+      const sql = `SELECT c${n - 1} FROM chain WHERE ${terms.join(" AND ")}`;
+      assert.deepEqual(db.values(sql), [], `${label}: ${step}`);
+      const value = (i: number) => (step === "p + p" ? 2 ** i : 1);
+      db.values(`INSERT INTO chain VALUES(${Array.from({ length: n }, (_, i) => value(i)).join(", ")})`);
+      assert.deepEqual(db.values(sql), [[BigInt(value(n - 1))]], `${label}: ${step}`);
+    }
   }
 });
 
