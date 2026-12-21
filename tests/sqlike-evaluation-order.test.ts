@@ -8,10 +8,10 @@
 // AND/OR as a value computes both operands, except that an integer literal
 // that fits 32 bits or TRUE/FALSE settles it alone, and an operand holding a
 // subquery is skipped when the other one settles it. As a condition (a WHERE
-// term, CASE WHEN, HAVING, FILTER, ON, a trigger's WHEN, CHECK) it stops at
-// the first operand that settles it. A WHERE term that reads no column of the
-// FROM is tested once before the scan; a single table scanned without an
-// index tests the other terms in clause order. Where SQLite's plan decides the
+// term, CASE WHEN, HAVING, FILTER, ON, a trigger's WHEN, CHECK, a partial
+// index's WHERE) it stops at the first operand that settles it. A WHERE term
+// that reads no column of the FROM is tested once before the scan; a single
+// table scanned without an index tests the other terms in clause order. Where SQLite's plan decides the
 // order (a join, an index, a term holding a subquery), SQLike tests every
 // term, which reads at least what SQLite reads.
 //
@@ -25,7 +25,9 @@
 // subquery, a view, a sorter, DISTINCT or a window reads every row.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as js from "../_build/js/release/build/mizchi/sqlike/full/full.js";
 import { compareSixQueries } from "./compatibility/six-paths.ts";
 import { nativeValues } from "./compatibility/native-values.ts";
@@ -33,6 +35,12 @@ import { NodeDatabase } from "../adapters/node-database.ts";
 import { MoonDatabase } from "../adapters/moon-database.ts";
 import { WasmDatabase } from "../adapters/wasm-database.ts";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+import * as aot from "../_build/js/release/build/mizchi/litestream-example/runtime/runtime.js";
+import { buildCatalog } from "../scripts/aot-compiler.ts";
+import { buildDefinedCatalog } from "../scripts/defined-compiler.ts";
+import { DefinedDatabase } from "../adapters/defined-database.ts";
+import { exportDefinedSQLite } from "../adapters/defined-sqlite.ts";
+import { aotBindings } from "../src/aot-values.ts";
 
 const wasm = (
   await WebAssembly.instantiate(
@@ -128,6 +136,12 @@ const rows: Group = [
     `SELECT sum(abs(n)) FROM g GROUP BY id LIMIT 1`,
     `SELECT k, json(max(body)) FROM g GROUP BY k LIMIT 1`,
     `SELECT abs(min(n)) FROM g LIMIT 1 OFFSET 1`,
+    // A HAVING term that reads only the GROUP BY key is a WHERE term, so the
+    // group it rejects computes no aggregate. An EXISTS reads its groups in
+    // key order up to the first it keeps.
+    `SELECT k, sum(abs(n)) FROM g GROUP BY k HAVING k = 'json'`,
+    `SELECT k AS j FROM g GROUP BY g.k HAVING j LIKE 'j%' AND sum(abs(n)) > 0`,
+    `SELECT EXISTS (SELECT sum(abs(n)) FROM g GROUP BY k), EXISTS (SELECT 1 FROM g GROUP BY k ORDER BY sum(abs(n)))`,
     // UNION ALL arms share LIMIT and OFFSET.
     `SELECT 1 UNION ALL SELECT ${bad} LIMIT 1`,
     `SELECT ${bad} UNION ALL SELECT 1 LIMIT 1 OFFSET 1`,
@@ -144,6 +158,29 @@ const rows: Group = [
 ];
 
 // Statements whose outcome, a failure included, is compared on JS and Wasm.
+// A partial index's WHERE is a condition wherever its rows are decided:
+// admission, the same-key UNIQUE scan, the cached index and the SQLite export.
+// Rows 1 and 4 are outside the index: k = 0 settles the WHERE before abs()
+// overflows.
+const partial = ["CREATE TABLE p(id INTEGER PRIMARY KEY, k, n, u)", "CREATE UNIQUE INDEX pu ON p(u) WHERE k = 1 AND abs(n) > 0"];
+const partialRows = [
+  [1n, 0n, -9223372036854775808n, 5n],
+  [2n, 1n, 3n, 5n],
+  [4n, 0n, -9223372036854775808n, 5n],
+];
+const indexed: Group = [
+  [
+    ...partialRows.map(([id, k, n, u]) => `INSERT INTO p VALUES(${id}, ${k}, ${n}, ${u})`),
+    `UPDATE p SET u = 6 WHERE id = 1`,
+    `UPDATE p SET n = 9 WHERE id = 2`,
+    `INSERT INTO p VALUES(3, 1, 4, 6)`,
+    `DELETE FROM p WHERE id = 4`,
+    `SELECT * FROM p ORDER BY id`,
+  ],
+  partial,
+  [],
+];
+
 const cases: [string, string[]][] = [
   [
     "a literal that does not fit 32 bits, -0, 0.0 or '0' settles nothing",
@@ -239,6 +276,92 @@ const cases: [string, string[]][] = [
       `SELECT id FROM g AS o WHERE json(o.body) AND EXISTS (SELECT 1 WHERE o.id = 3)`,
     ]),
   ],
+  [
+    // havingToWhere: an AND term of HAVING that is not the integer 0 or FALSE
+    // and reads only constants and GROUP BY terms of BINARY collation, through
+    // deterministic functions, filters the rows. The parser makes `0 AND x`
+    // the integer 0 when neither side calls a function.
+    "a HAVING term that reads only GROUP BY keys filters the rows",
+    [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY, g, x, h)",
+      "INSERT INTO t VALUES(1, 'a', -9223372036854775808, 1), (2, 'b', 1, 2)",
+      "CREATE TABLE u(id INTEGER PRIMARY KEY, g COLLATE NOCASE, x)",
+      "INSERT INTO u VALUES(1, 'a', -9223372036854775808), (2, 'b', 1)",
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING g = 'b'`,
+      `SELECT g AS k, sum(abs(x)) FROM t GROUP BY t.g HAVING k GLOB 'b*' AND count(*) > 0`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g, h HAVING h + 0 = 2 OR g IN ('c')`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING -0`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING 0x0`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING FALSE`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING FALSE AND g = 'b'`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING 0 AND g = 'b'`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING 0 AND upper(g) = 'B'`,
+      `SELECT sum(abs(x)) FROM t GROUP BY g HAVING g = (SELECT 'b')`,
+      `SELECT sum(abs(x)) FROM t HAVING 0.0`,
+      `SELECT sum(abs(x)) FROM u GROUP BY g HAVING g = 'b'`,
+      `SELECT sum(abs(x)) FROM u GROUP BY g COLLATE BINARY HAVING g = 'b'`,
+      `SELECT (SELECT sum(abs(t.x)) FROM t GROUP BY g HAVING g = o.g) FROM t AS o WHERE o.id = 2`,
+      `SELECT EXISTS (SELECT sum(abs(x)) FROM t GROUP BY g HAVING g = 'b')`,
+      // A subquery equals no GROUP BY term; TRUE and a USING name resolve
+      // to their columns first.
+      `SELECT sum(abs(x)) FROM t GROUP BY (SELECT g) HAVING (SELECT g) = 'b'`,
+      'CREATE TABLE w(id INTEGER PRIMARY KEY, "true", x)',
+      "INSERT INTO w VALUES(1, 0, -9223372036854775808), (2, 1, 1)",
+      `SELECT sum(abs(x)) FROM w GROUP BY "true" HAVING TRUE`,
+      "CREATE TABLE a(k, x)",
+      "CREATE TABLE b(k, y)",
+      "INSERT INTO a VALUES(1, -9223372036854775808), (2, 1)",
+      "INSERT INTO b VALUES(1, 0), (2, 0), (3, 0)",
+      `SELECT sum(abs(x)) FROM a FULL JOIN b USING (k) GROUP BY k HAVING k = 2`,
+      `SELECT sum(abs(x)) FROM a FULL JOIN b USING (k) GROUP BY a.k HAVING a.k = 2`,
+    ],
+  ],
+  [
+    // An EXISTS computes every aggregate of the groups it reads, in key order
+    // up to the first it keeps, and drops ORDER BY. An index or a WITHOUT
+    // ROWID key can give SQLite another order, so every group is read.
+    "an EXISTS reads its groups in key order, and an index can change the order",
+    [
+      "CREATE TABLE s(id INTEGER PRIMARY KEY, g, x)",
+      "INSERT INTO s VALUES(1, 'b', -9223372036854775808), (2, 'a', 1), (3, 'b', 0)",
+      `SELECT EXISTS (SELECT sum(abs(x)) FROM s GROUP BY g)`,
+      `SELECT EXISTS (SELECT sum(abs(x)) FROM s GROUP BY g ORDER BY g DESC)`,
+      `SELECT EXISTS (SELECT sum(abs(x)) FROM s GROUP BY g LIMIT 1 OFFSET 1)`,
+      `SELECT EXISTS (SELECT sum(abs(x)) FROM s GROUP BY g HAVING count(*) > 1)`,
+      `SELECT EXISTS (SELECT sum(abs(x)) FROM s WHERE g = 'b')`,
+      `SELECT EXISTS (SELECT coalesce(sum(abs(x)), 0) FROM s GROUP BY -id)`,
+      "CREATE TABLE d(id INTEGER PRIMARY KEY, g, x)",
+      "CREATE INDEX dg ON d(g DESC)",
+      "INSERT INTO d VALUES(1, 'b', -9223372036854775808), (2, 'a', 1)",
+      `SELECT sum(abs(x)) FROM d GROUP BY g LIMIT 1`,
+      `SELECT EXISTS (SELECT sum(abs(x)) FROM d GROUP BY g)`,
+      "CREATE TABLE v(k TEXT, x, PRIMARY KEY(k DESC)) WITHOUT ROWID",
+      "INSERT INTO v VALUES('b', -9223372036854775808), ('a', 1)",
+      `SELECT sum(abs(x)) FROM v GROUP BY k LIMIT 1`,
+    ],
+  ],
+  [
+    // The UNIQUE check of a partial index skips a row its WHERE leaves out,
+    // also when the index is created over rows that exist.
+    "a partial index tests its WHERE as a condition",
+    [
+      ...partial,
+      `INSERT INTO p VALUES(1, 0, -9223372036854775808, 5), (2, 1, 3, 5)`,
+      `INSERT INTO p VALUES(3, 1, 4, 5)`,
+      `INSERT INTO p VALUES(4, 0, -9223372036854775808, 5)`,
+      `SELECT * FROM p ORDER BY id`,
+      `CREATE TABLE q(id INTEGER PRIMARY KEY, k, n, u)`,
+      `INSERT INTO q VALUES(1, 0, -9223372036854775808, 5), (2, 1, 3, 5)`,
+      `CREATE UNIQUE INDEX qu ON q(u) WHERE k = 1 AND abs(n) > 0`,
+      `INSERT INTO q VALUES(3, 1, 4, 5)`,
+      `INSERT INTO q VALUES(4, 1, 4, 6), (5, 0, -9223372036854775808, 6)`,
+      `CREATE TABLE r(id INTEGER PRIMARY KEY, k, n, u)`,
+      `INSERT INTO r VALUES(1, 0, -9223372036854775808, 5), (2, 1, 3, 5), (3, 1, 4, 5)`,
+      `CREATE UNIQUE INDEX ru ON r(u) WHERE k = 1 AND abs(n) > 0`,
+      `CREATE INDEX rn ON r(u) WHERE k = 1 AND abs(n) > 0`,
+      `SELECT * FROM q ORDER BY id`,
+    ],
+  ],
 ];
 
 test("AND, OR and conditions compute only the operands SQLite computes", async () => {
@@ -276,6 +399,59 @@ test("LIMIT and OFFSET leave unread the rows SQLite does not read", async () => 
   await compareSixQueries(...rows);
 });
 
+test("a partial index tests its WHERE as a condition on every path", async () => {
+  await compareSixQueries(...indexed);
+});
+
+test("a partial index exported to SQLite holds the rows its WHERE admits", async () => {
+  const queries = [{ name: "add", sql: "INSERT INTO p VALUES(?, ?, ?, ?)" }];
+  const images: [string, Uint8Array][] = [];
+  const built = buildCatalog({ schema: partial, queries });
+  const aotWasm = (
+    await WebAssembly.instantiate(
+      readFileSync("_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm"),
+      {},
+      { builtins: ["js-string"], importedStringConstants: "_" },
+    )
+  ).instance.exports as unknown as typeof aot;
+  for (const [label, engine] of [
+    ["AOT JS", aot],
+    ["AOT Wasm", aotWasm],
+  ] as const) {
+    const db = engine.aot_open(built.artifact, "");
+    for (const row of partialRows)
+      assert.equal(JSON.parse(engine.aot_execute(db, "add", aotBindings(row))).error, undefined, label);
+    const result = engine.aot_export_sqlite(db);
+    assert.equal(JSON.parse(engine.sqlite_info(result)).error, undefined, label);
+    images.push([label, Uint8Array.from(Buffer.from(engine.sqlite_data_base64(result), "base64"))]);
+  }
+  const catalog = buildDefinedCatalog({ schema: partial, queries }, { sqliteExport: true });
+  const defined = await DefinedDatabase.memory(catalog);
+  try {
+    for (const row of partialRows) await defined.execute("add", row);
+    images.push(["defined", await exportDefinedSQLite(catalog, await defined.snapshot())]);
+  } finally {
+    await defined.close();
+  }
+  const directory = mkdtempSync(join(tmpdir(), "partial-index-"));
+  try {
+    for (const [label, image] of images) {
+      const path = join(directory, `${label.replace(" ", "-")}.sqlite`);
+      writeFileSync(path, image);
+      const native = new NodeDatabase(path, true, true);
+      try {
+        assert.deepEqual(native.values("PRAGMA integrity_check"), [["ok"]], label);
+        assert.deepEqual(native.values("SELECT id FROM p ORDER BY id"), [[1n], [2n], [4n]], label);
+        assert.deepEqual(native.values("SELECT id FROM p INDEXED BY pu WHERE k = 1 AND abs(n) > 0"), [[2n]], label);
+      } finally {
+        native.close();
+      }
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("UNION ALL arms that share the LIMIT keep the 100,000-row result limit", () => {
   const c = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 60000) ";
   const both = `${c}SELECT x FROM c UNION ALL SELECT x FROM c`;
@@ -291,7 +467,7 @@ test("UNION ALL arms that share the LIMIT keep the 100,000-row result limit", ()
 test("SQLite 3.53.4 and 3.54.1 agree on every statement", async () => {
   const sqlite = await sqlite3InitModule();
   const groups = [
-    ...[operands, terms, rows].map(([queries, schema, seed]) => [...schema, ...seed, ...queries]),
+    ...[operands, terms, rows, indexed].map(([queries, schema, seed]) => [...schema, ...seed, ...queries]),
     ...cases.map(([, statements]) => statements),
   ];
   for (const statements of groups) {

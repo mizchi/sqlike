@@ -456,13 +456,10 @@ fn sqlite_export(
     let rows = if tree.predicate is Some(predicate) {
       let table = get_table(store, tree.table)
       rows.filter(row => {
-        truth(
-          evaluate(
-            predicate,
-            evaluation(store, [], row_environment(table, row, table.name)),
-          ),
-        ) ==
-        1
+        holds(
+          predicate,
+          evaluation(store, [], row_environment(table, row, table.name)),
+        )
       })
     } else {
       rows

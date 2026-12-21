@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: d70120c9f2acc2b8633cec69bf5fd1d4718db92e12cc3edf78cecc91a0531256
+// Source SHA256: a05300cc9dd3f69859c5b44cfc7e243365ae361d75981ff8cc7ae319e63b65cc
 
 // Source: aggregate_filter.mbt
 
@@ -14248,14 +14248,10 @@ fn cached_index_member(
 ) -> Bool raise SqlError {
   match predicate {
     None => true
+    // A partial index's WHERE is a condition (sqlite3ExprIfFalseDup), as at
+    // admission: an operand it does not need is not computed.
     Some(e) =>
-      truth(
-        evaluate(
-          e,
-          evaluation(store, [], row_environment(table, row, table.name)),
-        ),
-      ) ==
-      1
+      holds(e, evaluation(store, [], row_environment(table, row, table.name)))
   }
 }
 
@@ -27438,6 +27434,11 @@ fn select_relation_in(
     stream_selection_rows(select, base, input, stream)
     return { rows: [], template: output_template, }
   }
+  let select = if CAP_QUERY_GROUP_BY {
+    having_to_where(select, base)
+  } else {
+    select
+  }
   let scan = scanned_table(select, base)
   let filter = where_plan(select.predicate, base, scan)
   input = if !filter.constants_hold(base) {
@@ -27512,6 +27513,16 @@ fn select_relation_in(
       orders,
     }
   }
+  // SQLite reads the groups in key order off its sorter and can stop at the
+  // LIMIT, but it may read them in an index's or a WITHOUT ROWID key's order
+  // instead. An EXISTS drops ORDER BY and DISTINCT (IgnorableOrderby).
+  let certain = (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    scan is Some(table) &&
+    !table.without_rowid &&
+    !secondary_indexed(store, table)
+  let exists_stops = existence &&
+    certain &&
+    group_stops({ ..select, orders: [], distinct: false, })
   let groups : Array[Array[Environment]] = []
   if CAP_QUERY_GROUP_BY && !select.groups.is_empty() {
     let collations = select.groups.map(e => expression_collation(e, base))
@@ -27538,9 +27549,11 @@ fn select_relation_in(
     }
     // SQLite sorts the rows by the GROUP BY key, ascending in the key's
     // collation, and reads each group off the sorter; the rows of a group
-    // keep their input order. An EXISTS reads only how many groups there are.
-    let ordering = if existence || found.length() < 2 {
+    // keep their input order. An EXISTS sorts them only to stop at its LIMIT.
+    let ordering = if found.length() < 2 || (existence && !exists_stops) {
       []
+    } else if existence {
+      group_by_ordering({ ..select, orders: [], }, expressions, [], None, base)
     } else {
       group_by_ordering(select, expressions, orders, group_order, base)
     }
@@ -27583,22 +27596,26 @@ fn select_relation_in(
   let contexts : Array[Evaluation] = []
   let grouped = (CAP_QUERY_GROUP_BY && !select.groups.is_empty()) ||
     select.projections.any(p => aggregate(p.expression))
-  // SQLite reads the groups in key order and stops at the LIMIT when no other
-  // ORDER BY sorts them again. An EXISTS here has not sorted its groups.
-  let stops = (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
-    !existence &&
+  // It stops at the LIMIT when no other ORDER BY sorts the groups again.
+  let stops = certain &&
     limits is Some((count, start)) &&
     grouped &&
     (count >= 0L || start > 0L) &&
-    group_stops(select)
+    (if existence { exists_stops } else { group_stops(select) })
   // It accumulates every aggregate of a group, also of one that HAVING drops
-  // or the OFFSET skips, and one that HAVING or a result column skips.
-  let calls = if grouped && (stops || !(select.having is Literal(Integer(1L)))) {
-    aggregate_calls(select)
+  // or the OFFSET skips, and one that HAVING or a result column skips. An
+  // EXISTS computes no result column, but its groups still compute theirs.
+  let calls = if grouped &&
+    (existence || stops || !(select.having is Literal(Integer(1L)))) {
+    aggregate_calls(select, orders=!existence)
   } else {
     []
   }
-  let skippable = if grouped { aggregate_calls(select, lazy=true) } else { [] }
+  let skippable = if grouped {
+    aggregate_calls(select, lazy=true, orders=!existence)
+  } else {
+    []
+  }
   let calls = calls.filter(c => !skippable.any(x => physical_equal(x, c)))
   let (count, start) = limits.unwrap_or((-1L, 0L))
   let mut skipped = 0L
@@ -27626,12 +27643,13 @@ fn select_relation_in(
     let kept = holds(select.having, ctx)
     if kept && !(stops && skipped < start) {
       contexts.push(ctx)
-      continue
-    }
-    if kept {
+      // The result columns compute the aggregates of the groups kept.
+      if !existence {
+        continue
+      }
+    } else if kept {
       skipped += 1L
     }
-    // The result columns compute the aggregates of the groups kept.
     for call in calls {
       ignore(evaluate(call, ctx))
     }
@@ -27865,7 +27883,13 @@ fn group_stops(select : Selection) -> Bool {
 /// can fail, with those lifted from their scalar and IN subqueries; SQLite
 /// accumulates each of them for every group. With `lazy`, only those that an
 /// AND/OR, CASE, coalesce, ifnull, iif or a subquery may leave uncomputed.
-fn aggregate_calls(select : Selection, lazy~ : Bool = false) -> Array[Expr] {
+/// Without `orders`, not those of the ORDER BY, which SQLite drops in an
+/// EXISTS (IgnorableOrderby).
+fn aggregate_calls(
+  select : Selection,
+  lazy~ : Bool = false,
+  orders~ : Bool = true,
+) -> Array[Expr] {
   let calls = []
   fn visit(e : Expr, skippable : Bool) -> Unit {
     match e {
@@ -27926,8 +27950,10 @@ fn aggregate_calls(select : Selection, lazy~ : Bool = false) -> Array[Expr] {
   for p in select.projections {
     visit(p.expression, false)
   }
-  for o in select.orders {
-    visit(o.expression, false)
+  if orders {
+    for o in select.orders {
+      visit(o.expression, false)
+    }
   }
   visit(select.having, false)
   calls
@@ -35965,13 +35991,10 @@ fn sqlite_export(
     let rows = if tree.predicate is Some(predicate) {
       let table = get_table(store, tree.table)
       rows.filter(row => {
-        truth(
-          evaluate(
-            predicate,
-            evaluation(store, [], row_environment(table, row, table.name)),
-          ),
-        ) ==
-        1
+        holds(
+          predicate,
+          evaluation(store, [], row_environment(table, row, table.name)),
+        )
       })
     } else {
       rows
@@ -41083,10 +41106,8 @@ fn constant_term(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
       all.push(otherwise)
       all
     }
-    Call(name, args) if !name.has_prefix("$") &&
-      !["random", "randomblob", "changes", "total_changes", "last_insert_rowid"].contains(
-        name,
-      ) => args
+    Call(name, args) if !name.has_prefix("$") && !volatile_function(name) =>
+      args
     _ => return false
   }
   for x in operands {
@@ -41138,6 +41159,122 @@ fn scanned_table(select : Selection, ctx : Evaluation) -> Table? {
     }
   }
   None
+}
+
+///|
+/// A function whose value can change between calls in one statement, which
+/// SQLite never treats as constant (SQLITE_FUNC_CONSTANT).
+fn volatile_function(name : String) -> Bool {
+  ["random", "randomblob", "changes", "total_changes", "last_insert_rowid"].contains(
+    name,
+  )
+}
+
+///|
+/// SQLite moves a HAVING term into the WHERE of a SELECT with a GROUP BY
+/// (havingToWhere): an AND term that is not the integer 0 or FALSE and reads
+/// only constants and GROUP BY terms of BINARY collation, through
+/// deterministic functions, with no aggregate or subquery. The WHERE tests it
+/// on each row, so a group it rejects is never formed and none of its
+/// aggregates is computed; its place in HAVING becomes 1. As SQLite's parser
+/// does (sqlite3ExprAnd), an AND with the integer 0 as a side and no function
+/// call is the integer 0, which moves nothing.
+fn having_to_where(select : Selection, ctx : Evaluation) -> Selection {
+  guard !select.groups.is_empty() && !(select.having is Literal(Integer(1L))) else {
+    return select
+  }
+  // The GROUP BY terms as sqlite3ExprCompare sees them: columns resolved,
+  // COLLATE around the whole ignored, and a subquery equal to none.
+  fn key(e : Expr) -> Json {
+    resolved_expression_json(@json.to_json(skip_collations(e)), ctx)
+  }
+
+  let keys = select.groups
+    .filter(g => (expression_collation(g, ctx) catch { _ => "" }) == "binary")
+    .map(key)
+    .filter(k => !json_has_subquery(k))
+  fn movable(e : Expr) -> Bool {
+    if keys.contains(key(e)) {
+      return true
+    }
+    match e {
+      Literal(_) | TruthLiteral(_) | Parameter(_) | CurrentTime(_) => true
+      Unary(_, x) | Collate(x, _) | Cast(x, _) => movable(x)
+      Binary(_, a, b) => movable(a) && movable(b)
+      Between(x, a, b) => movable(x) && movable(a) && movable(b)
+      Case(base, arms, otherwise) =>
+        base.map(movable).unwrap_or(true) &&
+        arms.all(arm => movable(arm.0) && movable(arm.1)) &&
+        movable(otherwise)
+      Call(name, args) =>
+        !name.has_prefix("$") &&
+        !aggregate_name(name, args.length()) &&
+        !volatile_function(name) &&
+        args.all(movable)
+      _ => false
+    }
+  }
+
+  let moved = []
+  fn walk(e : Expr) -> Expr {
+    match e {
+      Binary("and", a, b) if !folds_to_zero(e) =>
+        Binary("and", walk(a), walk(b))
+      Literal(Integer(0L)) | TruthLiteral(false) => e
+      _ =>
+        if !folds_to_zero(e) && movable(e) {
+          moved.push(e)
+          yes()
+        } else {
+          e
+        }
+    }
+  }
+
+  let having = walk(select.having)
+  guard !moved.is_empty() else { return select }
+  let mut predicate = select.predicate
+  for term in moved {
+    predicate = Binary("and", predicate, term)
+  }
+  { ..select, predicate, having, }
+}
+
+///|
+/// Whether SQLite's parser makes the AND `e` the integer 0 (sqlite3ExprAnd):
+/// a side is the integer 0 or becomes it, and neither side calls a function.
+/// FALSE is a name until it is resolved, so it makes nothing 0.
+fn folds_to_zero(e : Expr) -> Bool {
+  guard e is Binary("and", a, b) else { return false }
+  (
+    a is Literal(Integer(0L)) ||
+    folds_to_zero(a) ||
+    b is Literal(Integer(0L)) ||
+    folds_to_zero(b)
+  ) &&
+  !calls_function(a) &&
+  !calls_function(b)
+}
+
+///|
+/// Whether `e` calls a function outside its subqueries (EP_HasFunc). LIKE,
+/// GLOB and CURRENT_TIME are functions; IN with a list is not.
+fn calls_function(e : Expr) -> Bool {
+  match e {
+    Call(name, args) =>
+      !(name == "in" || name.has_prefix("$")) || args.any(calls_function)
+    Window(_, _, _, _, _) | RowNumber(_) | CurrentTime(_) => true
+    Binary(op, a, b) => op == "like" || calls_function(a) || calls_function(b)
+    Unary(_, x) | Collate(x, _) | Cast(x, _) | InSelect(x, _) =>
+      calls_function(x)
+    Between(x, a, b) =>
+      calls_function(x) || calls_function(a) || calls_function(b)
+    Case(base, arms, otherwise) =>
+      base.map(calls_function).unwrap_or(false) ||
+      arms.any(arm => calls_function(arm.0) || calls_function(arm.1)) ||
+      calls_function(otherwise)
+    _ => false
+  }
 }
 
 // Source: window.mbt

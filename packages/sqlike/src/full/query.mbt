@@ -542,6 +542,11 @@ fn select_relation_in(
     stream_selection_rows(select, base, input, stream)
     return { rows: [], template: output_template, }
   }
+  let select = if CAP_QUERY_GROUP_BY {
+    having_to_where(select, base)
+  } else {
+    select
+  }
   let scan = scanned_table(select, base)
   let filter = where_plan(select.predicate, base, scan)
   input = if !filter.constants_hold(base) {
@@ -616,6 +621,16 @@ fn select_relation_in(
       orders,
     }
   }
+  // SQLite reads the groups in key order off its sorter and can stop at the
+  // LIMIT, but it may read them in an index's or a WITHOUT ROWID key's order
+  // instead. An EXISTS drops ORDER BY and DISTINCT (IgnorableOrderby).
+  let certain = (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    scan is Some(table) &&
+    !table.without_rowid &&
+    !secondary_indexed(store, table)
+  let exists_stops = existence &&
+    certain &&
+    group_stops({ ..select, orders: [], distinct: false, })
   let groups : Array[Array[Environment]] = []
   if CAP_QUERY_GROUP_BY && !select.groups.is_empty() {
     let collations = select.groups.map(e => expression_collation(e, base))
@@ -642,9 +657,11 @@ fn select_relation_in(
     }
     // SQLite sorts the rows by the GROUP BY key, ascending in the key's
     // collation, and reads each group off the sorter; the rows of a group
-    // keep their input order. An EXISTS reads only how many groups there are.
-    let ordering = if existence || found.length() < 2 {
+    // keep their input order. An EXISTS sorts them only to stop at its LIMIT.
+    let ordering = if found.length() < 2 || (existence && !exists_stops) {
       []
+    } else if existence {
+      group_by_ordering({ ..select, orders: [], }, expressions, [], None, base)
     } else {
       group_by_ordering(select, expressions, orders, group_order, base)
     }
@@ -687,22 +704,26 @@ fn select_relation_in(
   let contexts : Array[Evaluation] = []
   let grouped = (CAP_QUERY_GROUP_BY && !select.groups.is_empty()) ||
     select.projections.any(p => aggregate(p.expression))
-  // SQLite reads the groups in key order and stops at the LIMIT when no other
-  // ORDER BY sorts them again. An EXISTS here has not sorted its groups.
-  let stops = (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
-    !existence &&
+  // It stops at the LIMIT when no other ORDER BY sorts the groups again.
+  let stops = certain &&
     limits is Some((count, start)) &&
     grouped &&
     (count >= 0L || start > 0L) &&
-    group_stops(select)
+    (if existence { exists_stops } else { group_stops(select) })
   // It accumulates every aggregate of a group, also of one that HAVING drops
-  // or the OFFSET skips, and one that HAVING or a result column skips.
-  let calls = if grouped && (stops || !(select.having is Literal(Integer(1L)))) {
-    aggregate_calls(select)
+  // or the OFFSET skips, and one that HAVING or a result column skips. An
+  // EXISTS computes no result column, but its groups still compute theirs.
+  let calls = if grouped &&
+    (existence || stops || !(select.having is Literal(Integer(1L)))) {
+    aggregate_calls(select, orders=!existence)
   } else {
     []
   }
-  let skippable = if grouped { aggregate_calls(select, lazy=true) } else { [] }
+  let skippable = if grouped {
+    aggregate_calls(select, lazy=true, orders=!existence)
+  } else {
+    []
+  }
   let calls = calls.filter(c => !skippable.any(x => physical_equal(x, c)))
   let (count, start) = limits.unwrap_or((-1L, 0L))
   let mut skipped = 0L
@@ -730,12 +751,13 @@ fn select_relation_in(
     let kept = holds(select.having, ctx)
     if kept && !(stops && skipped < start) {
       contexts.push(ctx)
-      continue
-    }
-    if kept {
+      // The result columns compute the aggregates of the groups kept.
+      if !existence {
+        continue
+      }
+    } else if kept {
       skipped += 1L
     }
-    // The result columns compute the aggregates of the groups kept.
     for call in calls {
       ignore(evaluate(call, ctx))
     }
@@ -969,7 +991,13 @@ fn group_stops(select : Selection) -> Bool {
 /// can fail, with those lifted from their scalar and IN subqueries; SQLite
 /// accumulates each of them for every group. With `lazy`, only those that an
 /// AND/OR, CASE, coalesce, ifnull, iif or a subquery may leave uncomputed.
-fn aggregate_calls(select : Selection, lazy~ : Bool = false) -> Array[Expr] {
+/// Without `orders`, not those of the ORDER BY, which SQLite drops in an
+/// EXISTS (IgnorableOrderby).
+fn aggregate_calls(
+  select : Selection,
+  lazy~ : Bool = false,
+  orders~ : Bool = true,
+) -> Array[Expr] {
   let calls = []
   fn visit(e : Expr, skippable : Bool) -> Unit {
     match e {
@@ -1030,8 +1058,10 @@ fn aggregate_calls(select : Selection, lazy~ : Bool = false) -> Array[Expr] {
   for p in select.projections {
     visit(p.expression, false)
   }
-  for o in select.orders {
-    visit(o.expression, false)
+  if orders {
+    for o in select.orders {
+      visit(o.expression, false)
+    }
   }
   visit(select.having, false)
   calls
