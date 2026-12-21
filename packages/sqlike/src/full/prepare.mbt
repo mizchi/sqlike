@@ -487,6 +487,8 @@ fn has_subquery(e : Expr) -> Bool {
       base.map(has_subquery).unwrap_or(false) ||
       arms.any(arm => has_subquery(arm.0) || has_subquery(arm.1)) ||
       has_subquery(otherwise)
+    // A fixed column's constant has none (constant_term).
+    Call("$fixed", _) => false
     Call(_, args) => args.any(has_subquery)
     _ => false
   }

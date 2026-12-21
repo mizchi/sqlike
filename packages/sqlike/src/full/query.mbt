@@ -990,7 +990,8 @@ fn group_stops(select : Selection) -> Bool {
 /// The aggregate calls of `select`'s result columns, ORDER BY and HAVING that
 /// can fail, with those lifted from their scalar and IN subqueries; SQLite
 /// accumulates each of them for every group. With `lazy`, only those that an
-/// AND/OR, CASE, coalesce, ifnull, iif or a subquery may leave uncomputed.
+/// AND/OR, CASE, coalesce, ifnull, iif, IN list, BETWEEN bound or a subquery
+/// may leave uncomputed.
 /// Without `orders`, not those of the ORDER BY, which SQLite drops in an
 /// EXISTS (IgnorableOrderby).
 fn aggregate_calls(
@@ -1013,7 +1014,7 @@ fn aggregate_calls(
           }
         } else if !name.has_prefix("$") {
           let skippable = skippable ||
-            ["coalesce", "ifnull", "iif", "if"].contains(name)
+            ["coalesce", "ifnull", "iif", "if", "in"].contains(name)
           for x in args {
             visit(x, skippable)
           }
@@ -1026,8 +1027,8 @@ fn aggregate_calls(
       }
       Between(x, a, b) => {
         visit(x, skippable)
-        visit(a, skippable)
-        visit(b, skippable)
+        visit(a, true)
+        visit(b, true)
       }
       Case(base, arms, otherwise) => {
         if base is Some(x) {

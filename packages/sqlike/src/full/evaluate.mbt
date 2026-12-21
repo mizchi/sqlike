@@ -625,7 +625,7 @@ fn evaluate_call(
     args.length() > 1 &&
     args.length() <= 3 &&
     !(FEATURE_ROW_VALUES && row_value_expression(args[0])) &&
-    constant_term(args[0], ctx)
+    row_free(args[0], ctx)
   let values = if in_order { [] } else { args.map(e => evaluate(e, ctx)) }
   match name {
     "like" => {
@@ -824,30 +824,24 @@ fn evaluate_call(
       if args.length() == 1 {
         return Integer(0L)
       }
-      fn operand(i : Int32) -> Value raise SqlError {
-        if in_order {
-          evaluate(args[i], ctx)
-        } else {
-          values[i]
-        }
-      }
-
-      let left = operand(0)
-      if left is Null {
-        // A NULL left operand still computes every value.
-        for i = 1; i < args.length(); i = i + 1 {
-          ignore(operand(i))
-        }
-        return Null
-      }
+      let left = if in_order { evaluate(args[0], ctx) } else { values[0] }
       // Comparison uses NUMERIC coercion, not REAL storage affinity. Keeping
       // INTEGER RHS values exact avoids rounding beyond 2^53 before equality.
-      let affinity = expression_affinity(args[0], ctx)
-      let a = if affinity == "real" { "numeric" } else { affinity }
-      let mut unknown = false
+      let a = if left is Null {
+        ""
+      } else {
+        let affinity = expression_affinity(args[0], ctx)
+        if affinity == "real" {
+          "numeric"
+        } else {
+          affinity
+        }
+      }
+      // A NULL left operand still computes every value.
+      let mut unknown = left is Null
       for i = 1; i < args.length(); i = i + 1 {
-        let value = operand(i)
-        if value is Null {
+        let value = if in_order { evaluate(args[i], ctx) } else { values[i] }
+        if left is Null || value is Null {
           unknown = true
         } else if compare_stored(
             ctx.store,
@@ -1294,7 +1288,7 @@ fn jumps(
     Between(x, low, high) if CAP_EXPRESSION_BETWEEN &&
       !(FEATURE_ROW_VALUES && [x, low, high].any(row_value_expression)) &&
       !has_subquery(low) &&
-      constant_term(x, ctx) =>
+      row_free(x, ctx) =>
       jumps(
         Binary("and", Binary(">=", x, low), Binary("<=", x, high)),
         ctx,

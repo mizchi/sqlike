@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 8c01e8ee99a64ccb7bd681b821f97df878a3d1e251fbbc14e046191bab81eac4
+// Source SHA256: a725044f004fe11e0f20aac71f2314b30e6bf790f1219a0c18e0703bc0c42fb4
 
 // Source: aggregate_filter.mbt
 
@@ -7571,7 +7571,7 @@ fn evaluate_call(
     args.length() > 1 &&
     args.length() <= 3 &&
     !(FEATURE_ROW_VALUES && row_value_expression(args[0])) &&
-    constant_term(args[0], ctx)
+    row_free(args[0], ctx)
   let values = if in_order { [] } else { args.map(e => evaluate(e, ctx)) }
   match name {
     "like" => {
@@ -7770,30 +7770,24 @@ fn evaluate_call(
       if args.length() == 1 {
         return Integer(0L)
       }
-      fn operand(i : Int32) -> Value raise SqlError {
-        if in_order {
-          evaluate(args[i], ctx)
-        } else {
-          values[i]
-        }
-      }
-
-      let left = operand(0)
-      if left is Null {
-        // A NULL left operand still computes every value.
-        for i = 1; i < args.length(); i = i + 1 {
-          ignore(operand(i))
-        }
-        return Null
-      }
+      let left = if in_order { evaluate(args[0], ctx) } else { values[0] }
       // Comparison uses NUMERIC coercion, not REAL storage affinity. Keeping
       // INTEGER RHS values exact avoids rounding beyond 2^53 before equality.
-      let affinity = expression_affinity(args[0], ctx)
-      let a = if affinity == "real" { "numeric" } else { affinity }
-      let mut unknown = false
+      let a = if left is Null {
+        ""
+      } else {
+        let affinity = expression_affinity(args[0], ctx)
+        if affinity == "real" {
+          "numeric"
+        } else {
+          affinity
+        }
+      }
+      // A NULL left operand still computes every value.
+      let mut unknown = left is Null
       for i = 1; i < args.length(); i = i + 1 {
-        let value = operand(i)
-        if value is Null {
+        let value = if in_order { evaluate(args[i], ctx) } else { values[i] }
+        if left is Null || value is Null {
           unknown = true
         } else if compare_stored(
             ctx.store,
@@ -8240,7 +8234,7 @@ fn jumps(
     Between(x, low, high) if CAP_EXPRESSION_BETWEEN &&
       !(FEATURE_ROW_VALUES && [x, low, high].any(row_value_expression)) &&
       !has_subquery(low) &&
-      constant_term(x, ctx) =>
+      row_free(x, ctx) =>
       jumps(
         Binary("and", Binary(">=", x, low), Binary("<=", x, high)),
         ctx,
@@ -25801,6 +25795,8 @@ fn has_subquery(e : Expr) -> Bool {
       base.map(has_subquery).unwrap_or(false) ||
       arms.any(arm => has_subquery(arm.0) || has_subquery(arm.1)) ||
       has_subquery(otherwise)
+    // A fixed column's constant has none (constant_term).
+    Call("$fixed", _) => false
     Call(_, args) => args.any(has_subquery)
     _ => false
   }
@@ -27962,7 +27958,8 @@ fn group_stops(select : Selection) -> Bool {
 /// The aggregate calls of `select`'s result columns, ORDER BY and HAVING that
 /// can fail, with those lifted from their scalar and IN subqueries; SQLite
 /// accumulates each of them for every group. With `lazy`, only those that an
-/// AND/OR, CASE, coalesce, ifnull, iif or a subquery may leave uncomputed.
+/// AND/OR, CASE, coalesce, ifnull, iif, IN list, BETWEEN bound or a subquery
+/// may leave uncomputed.
 /// Without `orders`, not those of the ORDER BY, which SQLite drops in an
 /// EXISTS (IgnorableOrderby).
 fn aggregate_calls(
@@ -27985,7 +27982,7 @@ fn aggregate_calls(
           }
         } else if !name.has_prefix("$") {
           let skippable = skippable ||
-            ["coalesce", "ifnull", "iif", "if"].contains(name)
+            ["coalesce", "ifnull", "iif", "if", "in"].contains(name)
           for x in args {
             visit(x, skippable)
           }
@@ -27998,8 +27995,8 @@ fn aggregate_calls(
       }
       Between(x, a, b) => {
         visit(x, skippable)
-        visit(a, skippable)
-        visit(b, skippable)
+        visit(a, true)
+        visit(b, true)
       }
       Case(base, arms, otherwise) => {
         if base is Some(x) {
@@ -41248,7 +41245,7 @@ fn constant_term(
       return go(a, true) &&
         go(
           b,
-          !(b is Column(_, _)) ||
+          !(b is (Column(_, _) | TruthLiteral(_))) ||
           (expression_affinity(a, ctx) catch { _ => "" }) != "text",
         )
     Unary(_, x) | Collate(x, _) | Cast(x, _) => [x]
@@ -41330,6 +41327,29 @@ fn fix_reads(
 }
 
 ///|
+/// TRUE or FALSE as the column of that name it reads, of this SELECT or an
+/// enclosing one; any other expression as it is.
+fn truth_column(e : Expr, ctx : Evaluation) -> Expr {
+  guard e is TruthLiteral(v) else { return e }
+  let column = Column("", if v { "true" } else { "false" })
+  let found = find_context(ctx, "", if v { "true" } else { "false" }) catch {
+    _ => return column
+  }
+  if found is Some(_) {
+    column
+  } else {
+    e
+  }
+}
+
+///|
+/// Whether `e` reads nothing of the row, without resolving a bare column
+/// where no enclosing SELECT has one.
+fn row_free(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
+  !(e is Column(_, _) && ctx.outer.is_empty()) && constant_term(e, ctx)
+}
+
+///|
 /// SQLite's constant propagation in a SELECT (propagateConstants): in a WHERE
 /// whose top is AND, a top-level term `column = constant` that compares a
 /// column of the FROM under BINARY with a constant of no affinity (no
@@ -41375,13 +41395,10 @@ fn propagated_columns(
         continue
       }
       for side in [(a, b), (b, a)] {
-        let column = match side.0 {
-          TruthLiteral(v) => Column("", if v { "true" } else { "false" })
-          x => x
-        }
-        guard column is Column(q, n) &&
+        guard truth_column(side.0, ctx) is Column(q, n) &&
           find_binding(ctx.row, q, n) is Some(c) &&
-          !(skip_collations(side.1) is (Cast(_, _) | Column(_, _))) &&
+          !(truth_column(skip_collations(side.1), ctx)
+          is (Cast(_, _) | Column(_, _))) &&
           constant_term(side.1, free, columns=known, own=t) &&
           comparison_collation(a, b, ctx) == "binary" else {
           continue

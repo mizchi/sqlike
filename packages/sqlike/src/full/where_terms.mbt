@@ -198,7 +198,7 @@ fn constant_term(
       return go(a, true) &&
         go(
           b,
-          !(b is Column(_, _)) ||
+          !(b is (Column(_, _) | TruthLiteral(_))) ||
           (expression_affinity(a, ctx) catch { _ => "" }) != "text",
         )
     Unary(_, x) | Collate(x, _) | Cast(x, _) => [x]
@@ -280,6 +280,29 @@ fn fix_reads(
 }
 
 ///|
+/// TRUE or FALSE as the column of that name it reads, of this SELECT or an
+/// enclosing one; any other expression as it is.
+fn truth_column(e : Expr, ctx : Evaluation) -> Expr {
+  guard e is TruthLiteral(v) else { return e }
+  let column = Column("", if v { "true" } else { "false" })
+  let found = find_context(ctx, "", if v { "true" } else { "false" }) catch {
+    _ => return column
+  }
+  if found is Some(_) {
+    column
+  } else {
+    e
+  }
+}
+
+///|
+/// Whether `e` reads nothing of the row, without resolving a bare column
+/// where no enclosing SELECT has one.
+fn row_free(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
+  !(e is Column(_, _) && ctx.outer.is_empty()) && constant_term(e, ctx)
+}
+
+///|
 /// SQLite's constant propagation in a SELECT (propagateConstants): in a WHERE
 /// whose top is AND, a top-level term `column = constant` that compares a
 /// column of the FROM under BINARY with a constant of no affinity (no
@@ -325,13 +348,10 @@ fn propagated_columns(
         continue
       }
       for side in [(a, b), (b, a)] {
-        let column = match side.0 {
-          TruthLiteral(v) => Column("", if v { "true" } else { "false" })
-          x => x
-        }
-        guard column is Column(q, n) &&
+        guard truth_column(side.0, ctx) is Column(q, n) &&
           find_binding(ctx.row, q, n) is Some(c) &&
-          !(skip_collations(side.1) is (Cast(_, _) | Column(_, _))) &&
+          !(truth_column(skip_collations(side.1), ctx)
+          is (Cast(_, _) | Column(_, _))) &&
           constant_term(side.1, free, columns=known, own=t) &&
           comparison_collation(a, b, ctx) == "binary" else {
           continue

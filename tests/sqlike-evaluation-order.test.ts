@@ -486,6 +486,50 @@ const cases: [string, string[]][] = [
       "SELECT * FROM fc",
     ],
   ],
+  [
+    // A group accumulates the aggregates that an IN list stops before or a
+    // BETWEEN bound leaves unread, as SQLite steps every aggregate per row.
+    "an aggregate in an IN list or a BETWEEN bound is computed for every group",
+    [
+      "CREATE TABLE ag(n INT, g INT)",
+      "INSERT INTO ag VALUES(-9223372036854775807, 1), (-2, 1)",
+      "SELECT 1 IN (1, sum(abs(n))) FROM ag",
+      "SELECT 1 IN (1, sum(n)) FROM ag",
+      "SELECT 1 IN (1, total(n) + sum(abs(n))) FROM ag",
+      "SELECT count(*) FROM ag HAVING 1 IN (1, sum(abs(n)))",
+      "SELECT count(*) FROM ag GROUP BY g HAVING 1 IN (1, sum(abs(n)))",
+      "SELECT count(*) FROM ag ORDER BY 1 IN (1, sum(abs(n)))",
+      "SELECT count(*) FROM ag HAVING NOT (5 BETWEEN 9 AND sum(abs(n)))",
+      "SELECT count(*) FROM ag GROUP BY g HAVING 5 NOT BETWEEN 9 AND sum(abs(n))",
+      "SELECT (SELECT 1 IN (1, sum(abs(n))) FROM ag)",
+      "SELECT 1 IN (1, max(abs(n))), 1 IN (1, count(*)) FROM ag",
+      "SELECT 1 IN (1, sum(abs(n))) FROM ag GROUP BY g LIMIT 0",
+      "SELECT 1 IN (1, sum(abs(n))) FROM ag WHERE 0",
+    ],
+  ],
+  [
+    // TRUE and FALSE that name a column, of this SELECT or an outer one, are
+    // that column: not a constant that fixes another column, and a BLOB column
+    // on the right of a TEXT operand stays unfixed. Unbound ones are constants.
+    "TRUE and FALSE that name a column are columns in constant propagation",
+    [
+      `CREATE TABLE tf("false", b TEXT, "true" TEXT, x INT)`,
+      "CREATE TABLE tg(x INT, b TEXT)",
+      `CREATE TABLE th("true" TEXT)`,
+      "INSERT INTO th VALUES('bad')",
+      `SELECT * FROM tf WHERE false = ${overflow} AND CAST('a' AS TEXT) = false`,
+      `SELECT * FROM tf WHERE false = ${overflow} AND CAST('a' AS TEXT) IS false`,
+      `SELECT * FROM tf WHERE false = ${overflow} AND CAST('a' AS TEXT) >= false`,
+      `SELECT * FROM tf WHERE false = ${overflow} AND (CAST('a' AS TEXT) = false) = 0`,
+      `SELECT * FROM tf WHERE false = ${overflow} AND 'a' = false`,
+      "SELECT * FROM tf WHERE TRUE = 'bad' AND x = TRUE AND json(x)",
+      "SELECT * FROM tf WHERE TRUE = 'bad' AND TRUE = x AND json(x)",
+      `SELECT * FROM tf WHERE "true" = 'bad' AND x = "true" AND json(x)`,
+      "SELECT (SELECT 1 FROM tg WHERE x = TRUE AND json(x)) FROM th",
+      "SELECT (SELECT 1 FROM tg WHERE x = 1 AND b = TRUE AND json(b)) FROM th",
+      "SELECT * FROM tg WHERE x = TRUE AND json(x || 'z')",
+    ],
+  ],
 ];
 
 test("AND, OR and conditions compute only the operands SQLite computes", async () => {
@@ -583,8 +627,8 @@ test("a partial index exported to SQLite holds the rows its WHERE admits", async
 // Each column's constant is built once and read once for each test, however
 // many fixed columns a constant reads. SQLite copies them into every term, so
 // it is not run here: this chain takes it seconds.
-test("a chain of fixed columns is planned and tested in linear time", () => {
-  const n = 24;
+test("a chain of fixed columns is planned and tested without exponential growth", () => {
+  const n = 32;
   const columns = Array.from({ length: n }, (_, i) => `c${i} INT`).join(", ");
   for (const [label, runtime] of runtimes) {
     for (const step of ["coalesce(p, p)", "p + p"]) {
@@ -592,10 +636,11 @@ test("a chain of fixed columns is planned and tested in linear time", () => {
       db.values(`CREATE TABLE chain(${columns})`);
       const terms = ["c0 = 1"];
       for (let i = 1; i < n; i++) terms.push(`c${i} = ${step.replaceAll("p", `c${i - 1}`)}`);
-      terms.push(`c${n - 1} > 0`);
+      const value = (i: number) => (step === "p + p" ? 2 ** i : 1);
+      // BETWEEN is tested as an AND, whose operands are searched for a subquery.
+      terms.push(`c${n - 1} > 0`, `c${n - 1} BETWEEN 1 AND ${value(n - 1)}`);
       const sql = `SELECT c${n - 1} FROM chain WHERE ${terms.join(" AND ")}`;
       assert.deepEqual(db.values(sql), [], `${label}: ${step}`);
-      const value = (i: number) => (step === "p + p" ? 2 ** i : 1);
       db.values(`INSERT INTO chain VALUES(${Array.from({ length: n }, (_, i) => value(i)).join(", ")})`);
       assert.deepEqual(db.values(sql), [[BigInt(value(n - 1))]], `${label}: ${step}`);
     }
