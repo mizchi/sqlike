@@ -1185,7 +1185,7 @@ fn alter_add_column(
         row_environment(next, { id: row.id, values: row.values, }, next.name),
       )
       for check in next.checks {
-        if truth(evaluate(check, ctx)) == 0 {
+        if !check_passes(check, ctx) {
           fail("CHECK constraint failed")
         }
       }

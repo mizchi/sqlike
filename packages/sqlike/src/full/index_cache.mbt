@@ -267,14 +267,10 @@ fn cached_index_member(
 ) -> Bool raise SqlError {
   match predicate {
     None => true
+    // A partial index's WHERE is a condition (sqlite3ExprIfFalseDup), as at
+    // admission: an operand it does not need is not computed.
     Some(e) =>
-      truth(
-        evaluate(
-          e,
-          evaluation(store, [], row_environment(table, row, table.name)),
-        ),
-      ) ==
-      1
+      holds(e, evaluation(store, [], row_environment(table, row, table.name)))
   }
 }
 

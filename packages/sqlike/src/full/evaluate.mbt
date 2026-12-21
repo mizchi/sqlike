@@ -189,6 +189,7 @@ fn expression_affinity(
       .unwrap_or("")
     Cast(_, name) => name
     Collate(e, _) => expression_affinity(e, context)
+    Call("$fixed", [_, column, _]) => expression_affinity(column, context)
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_affinity(e, outer_reading(context, levels, tag))
     ScalarSelect(select) =>
@@ -220,6 +221,7 @@ fn expression_collation(
       find_context(context, "", if value { "true" } else { "false" })
       .map(b => b.collation)
       .unwrap_or("binary")
+    Call("$fixed", [_, column, _]) => expression_collation(column, context)
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       expression_collation(e, outer_reading(context, levels, tag))
     ScalarSelect(_) => "binary"
@@ -278,6 +280,9 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
           row_value(right, ctx, false),
           ctx,
         )
+      }
+      if op == "and" || op == "or" {
+        return and_or_value(expression, op, left, right, ctx)
       }
       let a = evaluate(left, ctx)
       let b = evaluate(right, ctx)
@@ -365,7 +370,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
             ) ==
             1
           } else {
-            truth(evaluate(condition, ctx)) == 1
+            holds(condition, ctx)
           }
           if matches {
             return evaluate(result, ctx)
@@ -444,6 +449,25 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
     // call: a catalog that reads an AS name from a subquery may have none.
     Call("$outer", [Literal(Integer(levels)), Literal(Integer(tag)), e]) if CAP_EXPRESSION_SUBQUERY =>
       evaluate_outer(levels.to_int(), tag.to_int(), e, ctx)
+    // A column SQLite's constant propagation fixes (where_terms): its
+    // constant with the column's affinity, computed when it is first read.
+    Call("$fixed", [Literal(Integer(i)), column, value]) => {
+      let key = "$fixed:" + i.to_string()
+      match ctx.window_values.get(key) {
+        Some(v) => v
+        None => {
+          let v = expression_value(
+            apply_affinity(
+              evaluate(value, ctx),
+              expression_affinity(column, ctx),
+            ),
+            ctx.store,
+          )
+          ctx.window_values[key] = v
+          v
+        }
+      }
+    }
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         evaluate_call(name, args, ctx)
@@ -527,7 +551,7 @@ fn evaluate_call(
       } else {
         { ..ctx, row, group: None, }
       }
-      if predicate is Some(p) && truth(evaluate(p, here)) != 1 {
+      if predicate is Some(p) && !holds(p, here) {
         continue
       }
       let value : Value = if arg is Star(_) {
@@ -586,14 +610,23 @@ fn evaluate_call(
   if CAP_FUNCTION_CONDITIONAL && (name == "iif" || name == "if") {
     let mut index = 0
     while index + 1 < args.length() {
-      if truth(evaluate(args[index], ctx)) == 1 {
+      if holds(args[index], ctx) {
         return evaluate(args[index + 1], ctx)
       }
       index += 2
     }
     return if index < args.length() { evaluate(args[index], ctx) } else { Null }
   }
-  let values = args.map(e => evaluate(e, ctx))
+  // sqlite3ExprCodeIN compares a list of at most two values in order and
+  // stops at the first match (IN_INDEX_NOOP). Only where no index can be
+  // driven from it: the left operand reads nothing of the row.
+  let in_order = CAP_FUNCTION_IN_LIST &&
+    name == "in" &&
+    args.length() > 1 &&
+    args.length() <= 3 &&
+    !(FEATURE_ROW_VALUES && row_value_expression(args[0])) &&
+    row_free(args[0], ctx)
+  let values = if in_order { [] } else { args.map(e => evaluate(e, ctx)) }
   match name {
     "like" => {
       guard CAP_FUNCTION_LIKE else { fail("catalog capability disabled: like") }
@@ -787,25 +820,33 @@ fn evaluate_call(
       guard CAP_FUNCTION_IN_LIST else {
         fail("catalog capability disabled: in")
       }
-      guard values.length() > 0 else { fail("invalid IN") }
-      if values.length() == 1 {
+      guard args.length() > 0 else { fail("invalid IN") }
+      if args.length() == 1 {
         return Integer(0L)
       }
-      if values[0] is Null {
-        return Null
-      }
+      let left = if in_order { evaluate(args[0], ctx) } else { values[0] }
       // Comparison uses NUMERIC coercion, not REAL storage affinity. Keeping
       // INTEGER RHS values exact avoids rounding beyond 2^53 before equality.
-      let affinity = expression_affinity(args[0], ctx)
-      let a = if affinity == "real" { "numeric" } else { affinity }
-      let mut unknown = false
-      for i = 1; i < values.length(); i = i + 1 {
-        if values[i] is Null {
+      let a = if left is Null {
+        ""
+      } else {
+        let affinity = expression_affinity(args[0], ctx)
+        if affinity == "real" {
+          "numeric"
+        } else {
+          affinity
+        }
+      }
+      // A NULL left operand still computes every value.
+      let mut unknown = left is Null
+      for i = 1; i < args.length(); i = i + 1 {
+        let value = if in_order { evaluate(args[i], ctx) } else { values[i] }
+        if left is Null || value is Null {
           unknown = true
         } else if compare_stored(
             ctx.store,
-            values[0],
-            apply_affinity(values[i], a),
+            left,
+            apply_affinity(value, a),
             expression_collation(args[0], ctx),
           ) ==
           0 {
@@ -1093,6 +1134,183 @@ fn unary_value(op : String, value : Value) -> Value {
       // Any other minus is 0 - x, whose zero is positive.
       Real(n) => Real(0.0 - n)
       _ => Integer(0L)
+    }
+  }
+}
+
+///|
+/// The truth SQLite gives an AND/OR operand without computing it
+/// (ExprAlwaysTrue/ExprAlwaysFalse): an integer literal that fits a 32-bit int,
+/// or TRUE/FALSE that names no column. -1 for every other operand.
+fn literal_truth(e : Expr, ctx : Evaluation) -> Int32 raise SqlError {
+  match e {
+    Literal(Integer(n)) if n >= 0L && n <= 2147483647L =>
+      if n == 0L {
+        0
+      } else {
+        1
+      }
+    TruthLiteral(v) if find_context(ctx, "", if v { "true" } else { "false" })
+      is None => if v { 1 } else { 0 }
+    _ => -1
+  }
+}
+
+///|
+/// sqlite3ExprSimplifiedAndOr: the operand left once a literal operand decides
+/// or drops the other one, applied to the operands first. `e` itself when no
+/// operand goes.
+fn simplified_and_or(e : Expr, ctx : Evaluation) -> Expr raise SqlError {
+  guard e is Binary(op, left, right) && (op == "and" || op == "or") else {
+    return e
+  }
+  let left = simplified_and_or(left, ctx)
+  let right = simplified_and_or(right, ctx)
+  let l = literal_truth(left, ctx)
+  let r = literal_truth(right, ctx)
+  if l == 1 || r == 0 {
+    if op == "and" {
+      right
+    } else {
+      left
+    }
+  } else if r == 1 || l == 0 {
+    if op == "and" {
+      left
+    } else {
+      right
+    }
+  } else {
+    e
+  }
+}
+
+///|
+/// AND/OR as a value, computed the way SQLite codes it (exprCodeTargetAndOr):
+/// both operands are computed, except that a literal operand can settle the
+/// result alone, and an operand that holds a subquery is skipped when the
+/// other one settles the result. The other operand goes first then.
+fn and_or_value(
+  e : Expr,
+  op : String,
+  left : Expr,
+  right : Expr,
+  ctx : Evaluation,
+) -> Value raise SqlError {
+  let simple = simplified_and_or(e, ctx)
+  if !physical_equal(simple, e) {
+    return match truth(evaluate(simple, ctx)) {
+      -1 => Null
+      t => Integer(t.to_int64())
+    }
+  }
+  let settles = if op == "and" { 0 } else { 1 }
+  if has_subquery(left) && !has_subquery(right) {
+    let b = evaluate(right, ctx)
+    if truth(b) == settles {
+      return Integer(settles.to_int64())
+    }
+    binary_value(op, evaluate(left, ctx), b)
+  } else {
+    let a = evaluate(left, ctx)
+    if has_subquery(right) && truth(a) == settles {
+      return Integer(settles.to_int64())
+    }
+    binary_value(op, a, evaluate(right, ctx))
+  }
+}
+
+///|
+/// Whether a condition holds, tested the way SQLite tests a WHERE term, a CASE
+/// WHEN, HAVING, FILTER and a join's ON (sqlite3ExprIfFalse with
+/// SQLITE_JUMPIFNULL): AND and OR stop at the first operand that settles the
+/// test, so a false or NULL operand of AND fails it at once. A LEFT JOIN's ON
+/// passes `literals=false`: SQLite does not fold its literal operands.
+fn holds(
+  e : Expr,
+  ctx : Evaluation,
+  literals~ : Bool = true,
+) -> Bool raise SqlError {
+  !jumps(e, ctx, false, true, literals)
+}
+
+///|
+/// Whether a CHECK constraint passes: it holds or is NULL
+/// (sqlite3ExprIfTrue with SQLITE_JUMPIFNULL).
+fn check_passes(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
+  jumps(e, ctx, true, true, true)
+}
+
+///|
+/// sqlite3ExprIfTrue (`want` true) and sqlite3ExprIfFalse (`want` false):
+/// whether the jump is taken, that is whether `e` is `want`, or NULL when
+/// `on_null`. The operands are computed in the order SQLite computes them and
+/// only until the result is settled.
+fn jumps(
+  e : Expr,
+  ctx : Evaluation,
+  want : Bool,
+  on_null : Bool,
+  literals : Bool,
+) -> Bool raise SqlError {
+  match e {
+    Binary(op, left, right) if op == "and" || op == "or" => {
+      if literals {
+        let simple = simplified_and_or(e, ctx)
+        if !physical_equal(simple, e) {
+          return jumps(simple, ctx, want, on_null, literals)
+        }
+      }
+      // exprEvalRhsFirst: when only the left operand holds a subquery, the
+      // right one is tested first.
+      let (left, right) = if CAP_EXPRESSION_SUBQUERY &&
+        has_subquery(left) &&
+        !has_subquery(right) {
+        (right, left)
+      } else {
+        (left, right)
+      }
+      if (op == "and") == want {
+        // IfTrue(A AND B) and IfFalse(A OR B) leave as soon as A settles the
+        // other way; a NULL A goes on to B only when NULL does not jump.
+        !jumps(left, ctx, !want, !on_null, literals) &&
+        jumps(right, ctx, want, on_null, literals)
+      } else {
+        jumps(left, ctx, want, on_null, literals) ||
+        jumps(right, ctx, want, on_null, literals)
+      }
+    }
+    Unary("not", x) => jumps(x, ctx, !want, on_null, literals)
+    // exprCodeBetween: `x >= low AND x <= high`, the AND jumping as above.
+    // Only where no index can be sought with the bounds: x reads nothing of
+    // the row, so computing it twice is computing it once. SQLite's AND has
+    // no subquery flag, so it never tests the high bound first.
+    Between(x, low, high) if CAP_EXPRESSION_BETWEEN &&
+      !(FEATURE_ROW_VALUES && [x, low, high].any(row_value_expression)) &&
+      !has_subquery(low) &&
+      row_free(x, ctx) =>
+      jumps(
+        Binary("and", Binary(">=", x, low), Binary("<=", x, high)),
+        ctx,
+        want,
+        on_null,
+        literals,
+      )
+    Binary(op, x, TruthLiteral(v)) if (op == "is" || op == "is not") &&
+      find_context(ctx, "", if v { "true" } else { "false" }) is None => {
+      // x IS TRUE and x IS NOT FALSE hold when x does; IS FALSE and
+      // IS NOT TRUE when x fails. NULL settles IS NOT either way.
+      let negated = op == "is not"
+      jumps(x, ctx, (v != negated) == want, want == negated, literals)
+    }
+    _ => {
+      let t = if literals { literal_truth(e, ctx) } else { -1 }
+      let t = if t >= 0 { t } else { truth(evaluate(e, ctx)) }
+      if t < 0 {
+        on_null
+      } else {
+        (t == 1) == want
+      }
     }
   }
 }

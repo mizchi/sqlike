@@ -97,7 +97,7 @@ fn pager_index_values(
   row : StoredRow,
 ) -> Array[Value]? raise SqlError {
   let context = evaluation(store, [], row_environment(table, row, table.name))
-  if tree.predicate is Some(e) && truth(evaluate(e, context)) != 1 {
+  if tree.predicate is Some(e) && !holds(e, context) {
     return None
   }
   Some(

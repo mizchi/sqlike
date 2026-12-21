@@ -235,7 +235,7 @@ fn index_values(
   } else {
     evaluation(store, [], [])
   }
-  if index.predicate is Some(e) && truth(evaluate(e, ctx)) != 1 {
+  if index.predicate is Some(e) && !holds(e, ctx) {
     return None
   }
   Some(

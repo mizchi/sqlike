@@ -224,6 +224,9 @@ fn prepare_expression(
       fail("misuse of aliased window function " + label)
     Call("$misused-aggregate", [Literal(Text(message))]) if CAP_EXPRESSION_SUBQUERY =>
       fail(message)
+    // The LIMIT <> 0 of a scalar or EXISTS subquery (`subquery_relation`).
+    Call("$nonzero", [e]) if CAP_EXPRESSION_SUBQUERY =>
+      prepare_expression(e, ctx, aggregates, windows)
     Call(name, args) =>
       if CAP_EXPRESSION_CALL {
         // IN is a lowered SQL operator, not a variadic function invocation.
@@ -484,6 +487,8 @@ fn has_subquery(e : Expr) -> Bool {
       base.map(has_subquery).unwrap_or(false) ||
       arms.any(arm => has_subquery(arm.0) || has_subquery(arm.1)) ||
       has_subquery(otherwise)
+    // A fixed column's constant has none (constant_term).
+    Call("$fixed", _) => false
     Call(_, args) => args.any(has_subquery)
     _ => false
   }

@@ -214,11 +214,11 @@ test("source/order/distinct/limit gates preserve collation, NULL order, paramete
               assert.deepEqual((await db.execute(q.name, params)).rows, nativeValues(native, q.sql, params), `${mode}/${i}/${q.name}/${params}`);
             if (q.name !== "view") {
               for (const params of [[null, 0n], [1.5, 0n], [1n, "bad"]] satisfies Value[][]) {
-                // SQLite rewrites EXISTS's nonzero LIMIT to one, including
-                // fractional values. The current subset rejects this input.
+                // SQLite rewrites EXISTS's LIMIT to LIMIT <> 0, so a
+                // fractional value reads one row.
                 if (q.name === "exists" && params[0] === 1.5) {
                   assert.deepEqual(nativeValues(native, q.sql, params), [[1n]]);
-                  await assert.rejects(async () => db.execute(q.name, params), /datatype mismatch/);
+                  assert.deepEqual((await db.execute(q.name, params)).rows, [[1n]]);
                   continue;
                 }
                 assert.throws(() => nativeValues(native, q.sql, params), /datatype mismatch/);

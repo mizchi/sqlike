@@ -469,11 +469,21 @@ fn stream_selection_rows(
   if stream.remaining == 0L {
     return
   }
+  // The WHERE is tested as a SELECT's is.
+  let filter = where_plan(
+    select.predicate,
+    base,
+    scanned_table(select, base),
+    propagate=true,
+  )
+  if !filter.constants_hold(base) {
+    return
+  }
   let distinct = CAP_QUERY_DISTINCT && select.distinct
   let yielded : Array[Environment] = []
   let mut position = 0
   for row in input {
-    if truth(evaluate(select.predicate, { ..base, row, })) != 1 {
+    if !filter.row_holds({ ..base, row, }) {
       continue
     }
     if !distinct && stream.skip > 0L {

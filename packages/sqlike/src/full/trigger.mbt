@@ -176,7 +176,7 @@ fn fire_trigger(
     store.last_rowid = rowid
   }
   try {
-    if truth(evaluate(t.condition, evaluation(store, [], []))) != 1 {
+    if !holds(t.condition, evaluation(store, [], [])) {
       return true
     }
     for statement in t.body {

@@ -272,6 +272,21 @@ fn select_relation_in(
         selection_template(select, context, resolved=true, parts=parts.val)
     }
   }
+  // SQLite computes LIMIT, and OFFSET unless LIMIT is 0, before it reads a
+  // row (computeLimitRegisters). A LIMIT that holds a subquery waits for the
+  // CTEs it may read.
+  let mut limits = if (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    !has_subquery(select.limit) &&
+    !has_subquery(select.offset) {
+    Some(query_limit(select, context))
+  } else {
+    None
+  }
+  // LIMIT 0 reads nothing but the CTEs SQLite computes as the SELECT starts.
+  if limits is Some((0L, _)) &&
+    (!CAP_QUERY_CTE || !select.ctes.any(c => early_cte(select, c.0))) {
+    return { rows: [], template: output_template, }
+  }
   if prepared is None &&
     !existence &&
     (!FEATURE_UPDATE_FROM || !source_only) &&
@@ -387,6 +402,12 @@ fn select_relation_in(
   if CAP_QUERY_CTE {
     bind_select_ctes(select, ctes, context, judge)
   }
+  if (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) && limits is None {
+    limits = Some(query_limit(select, { ..context, ctes, }))
+  }
+  if limits is Some((0L, _)) {
+    return { rows: [], template: output_template, }
+  }
   let json_budget : JsonTableBudget? = if FEATURE_JSON_TABLE &&
     select.sources.any(json_table_source) {
     json_table_joins(select.sources)
@@ -461,6 +482,8 @@ fn select_relation_in(
         )
         let pairs = using_pairs(source, template, empty)
         let track_right = FEATURE_OUTER_JOIN && source.right == Some(true)
+        // SQLite folds no literal operand of an outer join's ON.
+        let outer_on = source.left || track_right
         let empty_left = if track_right {
           template.map(b => { ..b, value: Null, })
         } else {
@@ -477,8 +500,11 @@ fn select_relation_in(
           let mut matched = false
           for ri, row in right {
             let joined = left + row
-            if truth(evaluate(source.on, { ..context, ctes, row: joined, })) ==
-              1 &&
+            if where_holds(
+                source.on,
+                { ..context, ctes, row: joined, },
+                literals=!outer_on,
+              ) &&
               using_matches(left, row, pairs, context) {
               next.push(using_row(source, left, row, pairs))
               matched = true
@@ -516,9 +542,42 @@ fn select_relation_in(
     stream_selection_rows(select, base, input, stream)
     return { rows: [], template: output_template, }
   }
-  input = input.filter(row => {
-    truth(evaluate(select.predicate, { ..base, row, })) == 1
-  })
+  let select = if CAP_QUERY_GROUP_BY {
+    having_to_where(select, base)
+  } else {
+    select
+  }
+  let scan = scanned_table(select, base)
+  let filter = where_plan(select.predicate, base, scan, propagate=true)
+  input = if !filter.constants_hold(base) {
+    []
+  } else if (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    limits is Some((count, start)) &&
+    (count >= 0L || start > 0L) &&
+    scan_stops(select, scan, store) is Some(reverse) {
+    // SQLite stops reading rows at the LIMIT and computes nothing of a row
+    // the OFFSET skips; the rows left are output as they are.
+    let kept = []
+    let mut skipped = 0L
+    for i in 0..<input.length() {
+      if count >= 0L && kept.length().to_int64() >= count {
+        break
+      }
+      let row = input[if reverse { input.length() - 1 - i } else { i }]
+      if !filter.row_holds({ ..base, row, }) {
+        continue
+      }
+      if skipped < start {
+        skipped += 1L
+        continue
+      }
+      kept.push(row)
+    }
+    limits = Some((-1L, 0L))
+    kept
+  } else {
+    input.filter(row => filter.row_holds({ ..base, row, }))
+  }
   // Legacy catalogs store a top-level row_number() as RowNumber; it is the
   // window row_number() OVER (ORDER BY …) in its place.
   let expressions = select.projections.map(p => {
@@ -562,6 +621,16 @@ fn select_relation_in(
       orders,
     }
   }
+  // SQLite reads the groups in key order off its sorter and can stop at the
+  // LIMIT, but it may read them in an index's or a WITHOUT ROWID key's order
+  // instead. An EXISTS drops ORDER BY and DISTINCT (IgnorableOrderby).
+  let certain = (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
+    scan is Some(table) &&
+    !table.without_rowid &&
+    !secondary_indexed(store, table)
+  let exists_stops = existence &&
+    certain &&
+    group_stops({ ..select, orders: [], distinct: false, })
   let groups : Array[Array[Environment]] = []
   if CAP_QUERY_GROUP_BY && !select.groups.is_empty() {
     let collations = select.groups.map(e => expression_collation(e, base))
@@ -588,9 +657,11 @@ fn select_relation_in(
     }
     // SQLite sorts the rows by the GROUP BY key, ascending in the key's
     // collation, and reads each group off the sorter; the rows of a group
-    // keep their input order. An EXISTS reads only how many groups there are.
-    let ordering = if existence || found.length() < 2 {
+    // keep their input order. An EXISTS sorts them only to stop at its LIMIT.
+    let ordering = if found.length() < 2 || (existence && !exists_stops) {
       []
+    } else if existence {
+      group_by_ordering({ ..select, orders: [], }, expressions, [], None, base)
     } else {
       group_by_ordering(select, expressions, orders, group_order, base)
     }
@@ -631,7 +702,36 @@ fn select_relation_in(
     None
   }
   let contexts : Array[Evaluation] = []
-  for group in groups {
+  let grouped = (CAP_QUERY_GROUP_BY && !select.groups.is_empty()) ||
+    select.projections.any(p => aggregate(p.expression))
+  // It stops at the LIMIT when no other ORDER BY sorts the groups again.
+  let stops = certain &&
+    limits is Some((count, start)) &&
+    grouped &&
+    (count >= 0L || start > 0L) &&
+    (if existence { exists_stops } else { group_stops(select) })
+  // It accumulates every aggregate of a group, also of one that HAVING drops
+  // or the OFFSET skips, and one that HAVING or a result column skips. An
+  // EXISTS computes no result column, but its groups still compute theirs.
+  let calls = if grouped &&
+    (existence || stops || !(select.having is Literal(Integer(1L)))) {
+    aggregate_calls(select, orders=!existence)
+  } else {
+    []
+  }
+  let skippable = if grouped {
+    aggregate_calls(select, lazy=true, orders=!existence)
+  } else {
+    []
+  }
+  let calls = calls.filter(c => !skippable.any(x => physical_equal(x, c)))
+  let (count, start) = limits.unwrap_or((-1L, 0L))
+  let mut skipped = 0L
+  for i in 0..<groups.length() {
+    if stops && count >= 0L && contexts.length().to_int64() >= count {
+      break
+    }
+    let group = groups[i]
     let ctx = {
       ..base,
       row: if CAP_QUERY_AGGREGATE_REPRESENTATIVE && representative is Some(plan) {
@@ -645,13 +745,28 @@ fn select_relation_in(
       position: contexts.length(),
       window_values: Map([]),
     }
-    if truth(evaluate(select.having, ctx)) == 1 {
+    for call in skippable {
+      ignore(evaluate(call, ctx))
+    }
+    let kept = holds(select.having, ctx)
+    if kept && !(stops && skipped < start) {
       contexts.push(ctx)
+      // The result columns compute the aggregates of the groups kept.
+      if !existence {
+        continue
+      }
+    } else if kept {
+      skipped += 1L
+    }
+    for call in calls {
+      ignore(evaluate(call, ctx))
     }
   }
+  if stops {
+    limits = Some((-1L, 0L))
+  }
   if existence {
-    let rows = if CAP_QUERY_LIMIT_OFFSET {
-      let (count, start) = query_limit(select, base)
+    let rows = if limits is Some((count, start)) {
       contexts
       .mapi((i, _) => i)
       .filter(i => {
@@ -760,8 +875,7 @@ fn select_relation_in(
       query_order_collations(select, references, output_template, base),
     )
   }
-  let rows = if CAP_QUERY_LIMIT_OFFSET {
-    let (count, start) = query_limit(select, base)
+  let rows = if limits is Some((count, start)) {
     output
     .mapi((i, row) => (i, row))
     .filter(pair => {
@@ -776,19 +890,251 @@ fn select_relation_in(
 }
 
 ///|
+/// Whether SQLite outputs the rows of `select` over the table it scans in
+/// the order it reads them, so that LIMIT stops the scan: no aggregate,
+/// window, GROUP BY or DISTINCT, no index it could scan instead, and no ORDER
+/// BY but the rowid's or a WITHOUT ROWID key prefix, which reverses the scan
+/// when it runs the other way (the Some value). A SELECT without FROM has its
+/// one row.
+fn scan_stops(select : Selection, scan : Table?, store : Store) -> Bool? {
+  guard select.groups.is_empty() &&
+    !select.distinct &&
+    select.having is Literal(Integer(1L)) else {
+    return None
+  }
+  let windows = []
+  for
+    e in select.projections.map(p => p.expression) +
+    select.orders.map(o => o.expression) {
+    if aggregate(e) || e is RowNumber(_) {
+      return None
+    }
+    collect_windows(e, windows)
+  }
+  guard windows.is_empty() else { return None }
+  // Without FROM there is one row, whatever the ORDER BY.
+  guard scan is Some(table) else {
+    if select.sources.is_empty() {
+      return Some(false)
+    }
+    return None
+  }
+  guard !secondary_indexed(store, table) else { return None }
+  // An unqualified name reads a result column of that name first.
+  let column = (e : Expr) => {
+    match e {
+      Column(q, name) if q != "" ||
+        !select.projections.any(p => {
+          p.explicit_label && identifier(p.label) == identifier(name)
+        }) => Some(identifier(name))
+      _ => None
+    }
+  }
+  match select.orders {
+    [] => Some(false)
+    [{ expression, descending, }] if !table.without_rowid &&
+      column(expression) is Some(name) &&
+      rowid_name(table, name) => Some(descending)
+    // A WITHOUT ROWID table is scanned in its key order, which ORDER BY a
+    // prefix of the key in one direction (relative to the key's) reads.
+    orders if table.without_rowid => {
+      let key = primary_key(table)
+      guard orders.length() <= key.length() else { return None }
+      let directions = primary_directions(table)
+      let mut reverse = None
+      for i, o in orders {
+        guard column(o.expression) is Some(name) &&
+          identifier(table.columns[key[i]].name) == name else {
+          return None
+        }
+        let r = o.descending != directions[i]
+        guard reverse is None || reverse == Some(r) else { return None }
+        reverse = Some(r)
+      }
+      reverse
+    }
+    _ => None
+  }
+}
+
+///|
+/// Whether SQLite outputs the groups of an aggregate `select` in the order it
+/// reads them: no window or DISTINCT, and no ORDER BY but the GROUP BY terms,
+/// all ASC. A DESC one can make SQLite sort the groups again.
+fn group_stops(select : Selection) -> Bool {
+  guard !select.distinct else { return false }
+  let windows = []
+  for
+    e in select.projections.map(p => p.expression) +
+    select.orders.map(o => o.expression) +
+    [select.having] {
+    if e is RowNumber(_) {
+      return false
+    }
+    collect_windows(e, windows)
+  }
+  guard windows.is_empty() else { return false }
+  select.orders.is_empty() ||
+  (
+    select.orders.length() == select.groups.length() &&
+    select.orders
+    .mapi((i, o) => {
+      !o.descending &&
+      @json.to_json(o.expression) == @json.to_json(select.groups[i])
+    })
+    .all(same => same)
+  )
+}
+
+///|
+/// The aggregate calls of `select`'s result columns, ORDER BY and HAVING that
+/// can fail, with those lifted from their scalar and IN subqueries; SQLite
+/// accumulates each of them for every group. With `lazy`, only those that an
+/// AND/OR, CASE, coalesce, ifnull, iif, IN list, BETWEEN bound or a subquery
+/// may leave uncomputed.
+/// Without `orders`, not those of the ORDER BY, which SQLite drops in an
+/// EXISTS (IgnorableOrderby).
+fn aggregate_calls(
+  select : Selection,
+  lazy~ : Bool = false,
+  orders~ : Bool = true,
+) -> Array[Expr] {
+  let calls = []
+  fn visit(e : Expr, skippable : Bool) -> Unit {
+    match e {
+      Call(name, args) =>
+        if aggregate_name(name, args.length()) {
+          // Those of columns and literals that cannot fail are left out.
+          if (!lazy || skippable) &&
+            (
+              !["count", "min", "max", "avg", "total"].contains(name) ||
+              !args.all(a => a is (Column(_, _) | Literal(_)))
+            ) {
+            calls.push(e)
+          }
+        } else if !name.has_prefix("$") {
+          let skippable = skippable ||
+            ["coalesce", "ifnull", "iif", "if", "in"].contains(name)
+          for x in args {
+            visit(x, skippable)
+          }
+        }
+      Unary(_, x) | Cast(x, _) | Collate(x, _) => visit(x, skippable)
+      Binary(op, a, b) => {
+        let skippable = skippable || op == "and" || op == "or"
+        visit(a, skippable)
+        visit(b, skippable)
+      }
+      Between(x, a, b) => {
+        visit(x, skippable)
+        visit(a, true)
+        visit(b, true)
+      }
+      Case(base, arms, otherwise) => {
+        if base is Some(x) {
+          visit(x, skippable)
+        }
+        for arm in arms {
+          visit(arm.0, true)
+          visit(arm.1, true)
+        }
+        visit(otherwise, true)
+      }
+      // The result columns of a scalar or IN subquery compute the aggregates
+      // lifted into them. An EXISTS reads none, and SQLite drops the one that
+      // `0 AND` folds away or that a constant HAVING term moved to WHERE
+      // stops, so those are left to the subquery.
+      ScalarSelect(_) | InSelect(_, _) if CAP_EXPRESSION_SUBQUERY => {
+        if e is InSelect(x, _) {
+          visit(x, skippable)
+        }
+        for x in subquery_lifted_aggregates(e) {
+          visit(x, true)
+        }
+      }
+      _ => ()
+    }
+  }
+
+  for p in select.projections {
+    visit(p.expression, false)
+  }
+  if orders {
+    for o in select.orders {
+      visit(o.expression, false)
+    }
+  }
+  visit(select.having, false)
+  calls
+}
+
+///|
+/// Whether `name` reads the rowid of `table`: its INTEGER PRIMARY KEY, or
+/// rowid/oid/_rowid_ that no column takes.
+fn rowid_name(table : Table, name : String) -> Bool {
+  let ipk = integer_primary(table)
+  if ipk >= 0 && identifier(table.columns[ipk].name) == name {
+    return true
+  }
+  ["rowid", "oid", "_rowid_"].contains(name) &&
+  !table.columns.any(c => identifier(c.name) == name)
+}
+
+///|
+/// Whether SQLite computes the CTE `name` as the SELECT starts, before its
+/// LIMIT stops it: a named CTE read other than once in this FROM. Counting a
+/// flattened one that SQLite computes later reads more, never less.
+fn early_cte(select : Selection, name : String) -> Bool {
+  guard !name.has_prefix("\u{0}derived:") else { return false }
+  let key = identifier(name)
+  select.sources.filter(s => identifier(s.name) == key).length() != 1 ||
+  cte_read_beyond_from(select, key)
+}
+
+///|
 fn query_limit(
   select : Selection,
   base : Evaluation,
 ) -> (Int64, Int64) raise SqlError {
-  if CAP_QUERY_LIMIT_OFFSET {
-    let limit = apply_affinity(evaluate(select.limit, base), "integer")
-    let offset = apply_affinity(evaluate(select.offset, base), "integer")
-    guard limit is Integer(count) && offset is Integer(start) else {
-      fail("datatype mismatch: LIMIT/OFFSET")
+  // A scalar subquery and EXISTS have a LIMIT without the limitOffset part.
+  if CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY {
+    let limit = if CAP_EXPRESSION_SUBQUERY &&
+      select.limit is Call("$nonzero", [limit]) {
+      limit_nonzero(evaluate(limit, base))
+    } else {
+      evaluate(select.limit, base)
+    }
+    guard apply_affinity(limit, "integer") is Integer(count) else {
+      fail("datatype mismatch")
+    }
+    if count == 0L {
+      return (0L, 0L)
+    }
+    guard apply_affinity(evaluate(select.offset, base), "integer")
+      is Integer(start) else {
+      fail("datatype mismatch")
     }
     (count, start)
   } else {
     (-1L, 0L)
+  }
+}
+
+///|
+/// `X <> 0` for a subquery's LIMIT X, where SQLite gives the 0 NUMERIC
+/// affinity (sqlite3CodeSubselect): text that looks like a number is compared
+/// as one, other text and a BLOB are never equal to 0, and NULL stays NULL.
+fn limit_nonzero(value : Value) -> Value {
+  let value = if value is Text(_) {
+    apply_affinity(value, "numeric")
+  } else {
+    value
+  }
+  match value {
+    Null => Null
+    Integer(0L) => Integer(0L)
+    Real(r) if r == 0.0 => Integer(0L)
+    _ => Integer(1L)
   }
 }
 
