@@ -29,7 +29,7 @@ SELECT c FROM w;
 - **走査**: SELECTの表の行（`query.mbt`）を`scan_rows`で並べるようにし、`foreign_key_check`・UPDATE FROMと同じ`primary_fields`の順（collationとDESC）にした。
 - **PRAGMA**: 主キーの索引の`desc`を返す。WITHOUT ROWIDの表の索引の後ろの主キーの列は、`CREATE INDEX`の索引では主キーの向き、UNIQUE制約の索引では昇順で返す。以前は表のSQLに`desc`という文字列があるだけで（列名・既定値・CHECKの中でも）`unsupported implicit index metadata` / `unsupported primary index metadata direction`で拒否していた。主キーとUNIQUE制約の両方を持つ表は、`unique_indexes`と同じく`table_primary_slot`で主キーの位置を読み戻して番号を付ける。以前は主キーがINTEGER PRIMARY KEYでない限り拒否していた。
 - **SQLite画像のimport**: WITHOUT ROWIDの表のB-treeの順と、rowid表の主キーの索引のrecordを、主キーの向きで照合する。`CREATE INDEX`の索引の後ろの主キーの列は主キーの向きで、UNIQUE制約の索引のものは昇順で照合する。以前はDESCの主キーを持つ表を含む本家のファイルを`unordered WITHOUT ROWID keys` / `index/table records disagree`で拒否していた。
-- **スキーマ形式が4より前のファイル**: 表の主キーか索引がDESCを宣言していれば、`unsupported SQLite schema format: DESC keys before format 4`で拒否する。SQLikeの表はDESCを表のSQLから読んで常に守り、スキーマ形式を画像に持たないため、importすると走査と`index_xinfo`が本家と違ってしまう。この変更の前は向きを読まなかったので、こうしたファイルのうち表の主キーがDESCのものを受け付けていた（`CREATE INDEX`のDESCは以前も拒否していた）。DESCを宣言しないファイルと、rowidの別名の表の制約`PRIMARY KEY(a DESC)`は以前と同じく受け付ける。
+- **スキーマ形式が4より前のファイル**: スキーマ形式4ならDESCになる索引（表の主キーの索引か`CREATE INDEX`の索引）があれば、`unsupported SQLite schema format: DESC keys before format 4`で拒否する。判定は宣言ではなく実際の向きで行うので、先に作るUNIQUE制約が主キーの索引になる表（`a TEXT UNIQUE, b, PRIMARY KEY(a DESC)`）は、どの形式でも本家が昇順に作るため受け付ける。SQLikeの表はDESCを表のSQLから読んで常に守り、スキーマ形式を画像に持たないため、importすると走査と`index_xinfo`が本家と違ってしまう。この変更の前は向きを読まなかったので、こうしたファイルのうち表の主キーがDESCのものを受け付けていた（`CREATE INDEX`のDESCは以前も拒否していた）。DESCの索引を持たないファイルと、rowidの別名の表の制約`PRIMARY KEY(a DESC)`は以前と同じく受け付ける。
 - **サイズ**: mainからfull JS +3.9 KB（0.39%）、Wasm +5.9 KB（0.65%）、aot-crud JS +3.0 KB（0.65%）、Wasm +2.4 KB（0.56%）、Brotliでは最大0.9 KB（[記録](size-budget.md)）。約2.3 KB（JS）が表のSQLを読む走査で、WITHOUT ROWIDの表を読むSELECTが常に使うため`CAP_*` / `FEATURE_*`の定数では除去できない。この走査と`table_primary_slot`を1つの字句分割にまとめるとJSは0.5 KB減るがWasmが1.1 KB増え、`scan_rows`の比較を`compare_index_rows`を使わずに書くとJSが0.3 KB、Wasmが3.4 KB増えたため、別々の走査と既存の`compare_index_rows`を使う形にした。`CREATE INDEX`の後ろの列の向きとimportの照合を加えると、未圧縮のWasmがfull・definedで約3 KB、aotで4.3 KB増えた（Brotliでは0.2 KB以内）。索引のmetadataから`primary_directions`を呼ぶだけで約3 KB増え、書き方を変えても（`primary_fields`を使う形・番号で回す形）0.1 KBも変わらなかったため、関数の展開の判断による増加として受け入れた。
 
 ## 検証
@@ -40,7 +40,7 @@ SELECT c FROM w;
 - 主キーとUNIQUE制約の13の組み合わせ（列の制約・表の制約、どちらが先か、INTEGER、rowid表）で、走査と全ての索引のmetadataをJS / Wasmで比べる。
 - 6経路で、`CREATE INDEX` / `CREATE UNIQUE INDEX`（collationの違う主キーの列、DESCの項を含む）とUNIQUE制約の索引の`index_list` / `index_xinfo` / `index_info`の24文を比べる。走査の62文には、重複した列を持つ主キーとUNIQUE制約の3つの表と、rowidの別名とUNIQUE制約の表を加えた（走査は計74文、metadataは計53文）。
 - 本家が書いたSQLiteファイル（表の制約・列の制約のDESC、NOCASE、同じ列のUNIQUE、rowid表の主キーの索引、`b`の値が同じ行のある`CREATE INDEX` / `CREATE UNIQUE INDEX`とUNIQUE制約、重複した列の主キー、rowidの別名とUNIQUE制約）をJS / Wasmでimportし、走査と`index_xinfo`を比べ、論理画像を復元しても同じで、後の挿入も索引の順に入ること。
-- スキーマ形式1のファイルで本家が全ての索引を昇順に作ることを確かめ、DESCを宣言する4つのファイルの拒否と、宣言しない2つのファイルのimportと走査をJS / Wasmで確かめる。
+- スキーマ形式1のファイルで本家が全ての索引を昇順に作ることを確かめ、形式4ならDESCになる索引を持つ4つのファイルの拒否と、持たない2つのファイルのimportと走査をJS / Wasmで確かめる。
 - 両版の一致: 上の全ての文で本家Node（3.53.4）と公式SQLite WASM（3.54.1）が同じ結果になること。
 - [索引のmetadata](../../tests/sqlike-index-metadata.test.ts): 主キーとUNIQUE制約を持つ7つの表の番号を、通常SQLとAOTの4経路で本家と比べる（以前は拒否を確かめていた）。
 
