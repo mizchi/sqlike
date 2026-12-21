@@ -91,16 +91,23 @@ fn index_metadata_rows(
   let keys = fields.length()
   if wide {
     if table.without_rowid {
-      // Columns after the key are ascending, as SQLite builds them.
+      // A CREATE INDEX copies the key's directions to the key columns it
+      // appends; the UNIQUE constraints of a CREATE TABLE append them
+      // ascending.
+      let directions = primary_directions(table)
       let columns = if index.origin == "pk" {
         table.columns.mapi((i, _) => i)
       } else {
         primary_key(table)
       }
-      for column in columns {
+      for k, column in columns {
         let collation = table.columns[column].collation
         if !fields.any(f => f.column == column && f.collation == collation) {
-          fields.push({ column, collation, descending: false, })
+          fields.push({
+            column,
+            collation,
+            descending: index.origin == "c" && directions[k],
+          })
         }
       }
     } else {

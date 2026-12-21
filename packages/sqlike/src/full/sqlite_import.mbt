@@ -145,6 +145,7 @@ fn sqlite_index_matches(
   table : Table,
   index : UniqueIndex,
   records : Array[DiskRow],
+  explicit : Bool,
 ) -> Bool raise SqlError {
   let tail = if table.without_rowid {
     primary_key(table).filter(i => {
@@ -155,6 +156,9 @@ fn sqlite_index_matches(
   } else {
     [-1]
   }
+  // A CREATE INDEX appends the key with its directions, a UNIQUE constraint
+  // ascending.
+  let directions = primary_fields(table)
   let fields = index.parts +
     tail.map(column => {
       column,
@@ -164,7 +168,8 @@ fn sqlite_index_matches(
       } else {
         table.columns[column].collation
       },
-      descending: false,
+      descending: explicit &&
+      directions.any(f => f.column == column && f.descending),
     })
   let expected : Map[String, Int32] = Map([])
   let mut count = 0
@@ -241,6 +246,10 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       fail("unsupported SQLite table definition")
     }
     table.sql = sql
+    // Schema formats before 4 ignore DESC, which SQLike keeps.
+    guard file.format >= 4 || !primary_fields(table).any(f => f.descending) else {
+      fail("unsupported SQLite schema format: DESC keys before format 4")
+    }
     candidate.tables.push(table)
     sqlite_table_rows(file, table, entry.root, candidate)
   }
@@ -277,11 +286,16 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
     }
     let records = file.tree(entry.root, true)
     let table = get_table(candidate, entry.table)
+    let explicit = entry.sql is Some(_)
     let alternatives = if entry.sql is Some(sql) {
       guard parse_statement(lex(sql)) is CreateObject(object, _) else {
         fail("unsupported SQLite index definition")
       }
-      [object_index(object, table)]
+      let index = object_index(object, table)
+      guard file.format >= 4 || !index.parts.any(p => p.descending) else {
+        fail("unsupported SQLite schema format: DESC keys before format 4")
+      }
+      [index]
     } else {
       let primary = primary_key(table)
       table.unique_keys.map(key => {
@@ -298,7 +312,7 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       })
     }
     guard alternatives.any(index => {
-      sqlite_index_matches(candidate, table, index, records)
+      sqlite_index_matches(candidate, table, index, records, explicit)
     }) else {
       fail("corrupt SQLite: index/table records disagree")
     }

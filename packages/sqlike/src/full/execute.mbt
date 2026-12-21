@@ -206,24 +206,28 @@ fn table_primary_slot(table : Table) -> Int32 {
 /// but drops a table constraint's (`PRIMARY KEY (a DESC, b)`), so that is read
 /// back from the table SQL, scanning characters like `table_primary_slot`. A
 /// repeated column keeps its first direction. A UNIQUE constraint on the same
-/// columns that is created first becomes the key's index, which is ascending.
+/// columns, as declared, that is created first becomes the key's index, which
+/// is ascending. A rowid alias has no index.
 fn primary_directions(table : Table) -> Array[Bool] {
   let keys = primary_key(table)
   let directions = keys.map(i => table.columns[i].primary_desc == Some(true))
-  if !keys.is_empty() && !directions.contains(true) {
+  if !keys.is_empty() &&
+    !directions.contains(true) &&
+    integer_primary(table) < 0 {
     read_primary_directions(table, keys, directions)
   }
   guard directions.contains(true) else { return directions }
-  // The parser stores the PRIMARY KEY after the UNIQUE constraints.
+  // The parser stores the PRIMARY KEY as declared after the UNIQUE constraints.
   let uniques = table.unique_keys.copy()
-  ignore(uniques.pop())
-  let first = if primary_index_last(table) {
+  guard uniques.pop() is Some(declared) else { return directions }
+  // `PRIMARY KEY(a, a)` declares two terms, so its index is created in place.
+  let first = if primary_index_last(table) && declared.length() == 1 {
     uniques.length()
   } else {
     table_primary_slot(table)
   }
   for i, key in uniques {
-    if i < first && key == keys {
+    if i < first && key == declared {
       return keys.map(_ => false)
     }
   }

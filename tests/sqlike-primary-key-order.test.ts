@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
@@ -50,8 +50,16 @@ const schema = [
   // A UNIQUE index that covers the result is read instead (S05), so no query
   // here reads only a UNIQUE column.
   "CREATE TABLE wt(a DEFAULT 'desc' UNIQUE, b CHECK (b != 'primary key(a desc)'), c, PRIMARY KEY(b DESC)) WITHOUT ROWID",
-  // An INTEGER table-constraint key of a rowid table is still the rowid.
+  // A UNIQUE constraint is the key's index only with the same columns as
+  // declared, repeated ones included, and then the key is ascending.
+  "CREATE TABLE we(a, b, c, UNIQUE(a, a), PRIMARY KEY(a DESC, a)) WITHOUT ROWID",
+  "CREATE TABLE wf(a, b, c, UNIQUE(a), PRIMARY KEY(a DESC, a)) WITHOUT ROWID",
+  // A key of two terms is created in place, even on one INTEGER column.
+  "CREATE TABLE wg(a INTEGER, b, c, PRIMARY KEY(a DESC, a), UNIQUE(a, a)) WITHOUT ROWID",
+  // An INTEGER table-constraint key of a rowid table is still the rowid, and
+  // a UNIQUE constraint on it is ascending.
   "CREATE TABLE rr(a INTEGER, b, c, PRIMARY KEY(a DESC))",
+  "CREATE TABLE rs(a INTEGER, b, c, PRIMARY KEY(a DESC), UNIQUE(a))",
   "CREATE TABLE log(v)",
 ];
 const small = "VALUES(2, 'x', 1), (1, 'y', 2), (3, 'z', 3)";
@@ -59,10 +67,10 @@ const seed = [
   "INSERT INTO w VALUES(2, 'x', 1), (1, 'y', 2), (3, 'x', 3), (2, 'a', 4), (1, 'b', 5), (3, 'z', 6), ('t', 'q', 8), (x'01', 'r', 9), (2.5, 'm', 10)",
   "INSERT INTO wb VALUES(2, 'x', 1), (1, 'y', 2), (3, 'x', 3), (2, 'a', 4), (1, 'b', 5), (3, 'z', 6)",
   "INSERT INTO wn VALUES('b', 1, 1), ('A', 2, 2), ('a', 3, 3), ('C', 1, 4), ('B', 2, 5), ('c', 3, 6)",
-  ...["wi", "wc", "wu", "wv", "wl", "wd", "wq", "wk", "rr"].map((t) => `INSERT INTO ${t} ${small}`),
+  ...["wi", "wc", "wu", "wv", "wl", "wd", "wq", "wk", "we", "wf", "wg", "rr", "rs"].map((t) => `INSERT INTO ${t} ${small}`),
   "INSERT INTO wt VALUES(2, 'x', 1), (1, 'y', 2), (3, 'z', 3)",
 ];
-const tables = ["w", "wb", "wn", "wi", "wc", "wu", "wv", "wl", "wd", "wq", "wk", "wt", "rr"];
+const tables = ["w", "wb", "wn", "wi", "wc", "wu", "wv", "wl", "wd", "wq", "wk", "wt", "we", "wf", "wg", "rr", "rs"];
 const scans = tables.flatMap((t) => [
   `SELECT * FROM ${t}`,
   `SELECT c FROM ${t} LIMIT 2 OFFSET 1`,
@@ -94,9 +102,10 @@ const queries = [
   "INSERT INTO log SELECT c FROM wn",
   "SELECT rowid, v FROM log",
 ];
-// A repeated key column (`wd`) is not deduplicated in SQLike's metadata.
-const metadata = tables.filter((t) => t !== "wd").flatMap((t) => [`PRAGMA index_list(${t})`, `PRAGMA index_xinfo(${t})`, `PRAGMA index_info(${t})`]).concat(
-  ["w_1", "wb_1", "wn_1", "wi_1", "wi_2", "wc_1", "wc_2", "wu_1", "wv_1", "wl_1", "wt_1", "wt_2", "rr_1"].map(
+// A repeated key column is not deduplicated in SQLike's metadata.
+const repeated = ["wd", "we", "wf", "wg"];
+const metadata = tables.filter((t) => !repeated.includes(t)).flatMap((t) => [`PRAGMA index_list(${t})`, `PRAGMA index_xinfo(${t})`, `PRAGMA index_info(${t})`]).concat(
+  ["w_1", "wb_1", "wn_1", "wi_1", "wi_2", "wc_1", "wc_2", "wu_1", "wv_1", "wl_1", "wt_1", "wt_2", "rr_1", "rs_1"].map(
     (name) => `PRAGMA index_xinfo(sqlite_autoindex_${name})`,
   ),
 );
@@ -107,6 +116,34 @@ test("WITHOUT ROWID scans follow the PRIMARY KEY index on six paths", async () =
 
 test("PRIMARY KEY index metadata reports the key's directions on six paths", async () => {
   await compareSixQueries(metadata, schema, seed);
+});
+
+// A CREATE INDEX on a WITHOUT ROWID table appends the key columns it lacks
+// with the key's directions; a UNIQUE constraint of the CREATE TABLE appends
+// them ascending (SQLite's `bAscKeyBug`).
+const indexed = [
+  "CREATE TABLE x(a TEXT PRIMARY KEY DESC, b, c) WITHOUT ROWID",
+  "CREATE INDEX x_b ON x(b)",
+  "CREATE UNIQUE INDEX x_ba ON x(b, a)",
+  "CREATE INDEX x_bn ON x(b, a COLLATE NOCASE)",
+  "CREATE TABLE y(a, b, c, PRIMARY KEY(a DESC, b), UNIQUE(c)) WITHOUT ROWID",
+  "CREATE INDEX y_c ON y(c)",
+  "CREATE INDEX y_cb ON y(c DESC, b)",
+  "CREATE TABLE z(a COLLATE NOCASE, b, c, PRIMARY KEY(b DESC, a DESC)) WITHOUT ROWID",
+  "CREATE INDEX z_c ON z(c, a COLLATE BINARY)",
+  "CREATE TABLE r(a, b, c, PRIMARY KEY(a DESC))",
+  "CREATE INDEX r_b ON r(b)",
+];
+const indexedSeed = ["x", "y", "z", "r"].map((t) => `INSERT INTO ${t} ${small}`);
+const indexedMetadata = [
+  ...["x", "y", "z", "r"].map((t) => `PRAGMA index_list(${t})`),
+  ...["x_b", "x_ba", "x_bn", "y_c", "y_cb", "z_c", "r_b", "sqlite_autoindex_y_1", "sqlite_autoindex_y_2", "sqlite_autoindex_r_1"].flatMap(
+    (name) => [`PRAGMA index_xinfo(${name})`, `PRAGMA index_info(${name})`],
+  ),
+];
+
+test("CREATE INDEX copies the key's directions to the key columns it appends on six paths", async () => {
+  await compareSixQueries(indexedMetadata, indexed, indexedSeed);
 });
 
 /** Each of `checks` on native SQLite after `setup`, and on `moon`. */
@@ -165,11 +202,17 @@ test("a SQLite file with DESC keys imports in its index order, and its image res
     schema[4]!,
     schema[5]!,
     "CREATE TABLE r(a, b, c, PRIMARY KEY(a DESC, b))",
+    ...schema.filter((q) => / (we|wg|rs)\(/.test(q)),
+    // Equal `b` values put the key's direction in each index's order.
+    "CREATE TABLE x(a TEXT PRIMARY KEY DESC, b, c) WITHOUT ROWID",
+    "CREATE INDEX x_b ON x(b)",
+    "CREATE UNIQUE INDEX x_ba ON x(b, a)",
+    "CREATE TABLE y(a TEXT PRIMARY KEY DESC, b UNIQUE, c) WITHOUT ROWID",
     seed[0]!,
     seed[2]!,
-    `INSERT INTO wc ${small}`,
-    `INSERT INTO wu ${small}`,
-    `INSERT INTO r ${small}`,
+    ...["wc", "wu", "r", "we", "wg", "rs"].map((t) => `INSERT INTO ${t} ${small}`),
+    "INSERT INTO x VALUES('a', 'p', 1), ('b', 'p', 2), ('c', 'q', 3)",
+    "INSERT INTO y VALUES('a', 'p', 1), ('b', 'q', 2), ('c', 'r', 3)",
   ];
   const checks = [
     "SELECT * FROM w",
@@ -177,8 +220,17 @@ test("a SQLite file with DESC keys imports in its index order, and its image res
     "SELECT * FROM wc",
     "SELECT * FROM wu",
     "SELECT * FROM r",
+    "SELECT * FROM we",
+    "SELECT * FROM wg",
+    "SELECT * FROM rs",
+    "SELECT a, c FROM x",
+    "SELECT a, c FROM y",
     "PRAGMA index_xinfo(w)",
     "PRAGMA index_xinfo(sqlite_autoindex_r_1)",
+    "PRAGMA index_xinfo(sqlite_autoindex_rs_1)",
+    "PRAGMA index_xinfo(x_b)",
+    "PRAGMA index_xinfo(x_ba)",
+    "PRAGMA index_xinfo(sqlite_autoindex_y_2)",
   ];
   const dir = mkdtempSync(join(tmpdir(), "sqlike-pk-order-"));
   try {
@@ -205,16 +257,65 @@ test("a SQLite file with DESC keys imports in its index order, and its image res
   }
 });
 
+test("a SQLite file in a schema format before 4, which ignores DESC, is refused when it declares DESC keys", () => {
+  const refused = [
+    "CREATE TABLE t(a, b, PRIMARY KEY(a DESC))",
+    "CREATE TABLE t(a, b, PRIMARY KEY(a DESC)) WITHOUT ROWID",
+    "CREATE TABLE t(a TEXT PRIMARY KEY DESC, b) WITHOUT ROWID",
+    "CREATE TABLE t(a, b)\0CREATE INDEX i ON t(b DESC)",
+  ];
+  // A rowid alias has no index to order.
+  const accepted = ["CREATE TABLE t(a INTEGER, b, PRIMARY KEY(a DESC), UNIQUE(b))", "CREATE TABLE t(a, b, PRIMARY KEY(a))"];
+  const dir = mkdtempSync(join(tmpdir(), "sqlike-pk-format-"));
+  try {
+    for (const ddl of [...refused, ...accepted]) {
+      const file = join(dir, `${Math.random()}.sqlite`);
+      // A new file with the schema format of SQLite before 3.3.0 (or of the
+      // legacy file format option).
+      const empty = new DatabaseSync(file);
+      empty.exec("PRAGMA user_version = 1");
+      empty.close();
+      const header = readFileSync(file);
+      header.writeUInt32BE(1, 44);
+      header.writeUInt32BE(1, 56);
+      writeFileSync(file, header);
+      const setup = [...ddl.split("\0"), `INSERT INTO t ${small.replace(/, \d\)/g, ")")}`];
+      const created = new DatabaseSync(file);
+      setup.forEach((q) => created.exec(q));
+      // SQLite builds every index ascending in this format.
+      for (const { name } of created.prepare("PRAGMA index_list(t)").all() as { name: string }[])
+        assert.ok((created.prepare(`PRAGMA index_xinfo(${name})`).all() as { desc: number }[]).every((r) => r.desc === 0), ddl);
+      const scan = created.prepare("SELECT * FROM t").all().map((r) => Object.values(r as object));
+      created.close();
+      const image = readFileSync(file);
+      assert.equal(image.readUInt32BE(44), 1);
+      for (const [label, runtime] of runtimes) {
+        const imported = new MoonDatabase(undefined, undefined, runtime);
+        const connection = (imported as unknown as { connection: unknown }).connection;
+        const loaded = JSON.parse(runtime.database_import_sqlite_base64(connection, image.toString("base64")));
+        if (refused.includes(ddl)) {
+          assert.deepEqual(loaded, { error: "unsupported SQLite schema format: DESC keys before format 4" }, `${label} ${ddl}`);
+        } else {
+          assert.deepEqual(loaded, {}, `${label} ${ddl}`);
+          assert.deepEqual(imported.values("SELECT * FROM t"), scan.map((r) => r.map((v) => (typeof v === "number" ? BigInt(v) : v))), `${label} ${ddl}`);
+        }
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("SQLite 3.53.4 and 3.54.1 agree on every query", async () => {
   const sqlite = await sqlite3InitModule();
   const native = new NodeDatabase(":memory:"),
     official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));
   try {
-    for (const q of [...schema, ...seed]) {
+    for (const q of [...schema, ...seed, ...indexed, ...indexedSeed]) {
       native.raw.exec(q);
       official.raw.exec(q);
     }
-    for (const sql of [...queries, ...metadata]) {
+    for (const sql of [...queries, ...metadata, ...indexedMetadata]) {
       if (sql.startsWith("INSERT")) {
         native.raw.exec(sql);
         official.raw.exec(sql);

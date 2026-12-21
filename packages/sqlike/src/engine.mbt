@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: daa017c5711cbb689174ddafccbb90bb13956facae28b91557eb2d45f4a405d3
+// Source SHA256: 64c4ee9b4ebb43d65f48b5b73b98970d141e59661cd28d354a0ac0904e545cdc
 
 // Source: aggregate_filter.mbt
 
@@ -8163,24 +8163,28 @@ fn table_primary_slot(table : Table) -> Int32 {
 /// but drops a table constraint's (`PRIMARY KEY (a DESC, b)`), so that is read
 /// back from the table SQL, scanning characters like `table_primary_slot`. A
 /// repeated column keeps its first direction. A UNIQUE constraint on the same
-/// columns that is created first becomes the key's index, which is ascending.
+/// columns, as declared, that is created first becomes the key's index, which
+/// is ascending. A rowid alias has no index.
 fn primary_directions(table : Table) -> Array[Bool] {
   let keys = primary_key(table)
   let directions = keys.map(i => table.columns[i].primary_desc == Some(true))
-  if !keys.is_empty() && !directions.contains(true) {
+  if !keys.is_empty() &&
+    !directions.contains(true) &&
+    integer_primary(table) < 0 {
     read_primary_directions(table, keys, directions)
   }
   guard directions.contains(true) else { return directions }
-  // The parser stores the PRIMARY KEY after the UNIQUE constraints.
+  // The parser stores the PRIMARY KEY as declared after the UNIQUE constraints.
   let uniques = table.unique_keys.copy()
-  ignore(uniques.pop())
-  let first = if primary_index_last(table) {
+  guard uniques.pop() is Some(declared) else { return directions }
+  // `PRIMARY KEY(a, a)` declares two terms, so its index is created in place.
+  let first = if primary_index_last(table) && declared.length() == 1 {
     uniques.length()
   } else {
     table_primary_slot(table)
   }
   for i, key in uniques {
-    if i < first && key == keys {
+    if i < first && key == declared {
       return keys.map(_ => false)
     }
   }
@@ -14354,16 +14358,23 @@ fn index_metadata_rows(
   let keys = fields.length()
   if wide {
     if table.without_rowid {
-      // Columns after the key are ascending, as SQLite builds them.
+      // A CREATE INDEX copies the key's directions to the key columns it
+      // appends; the UNIQUE constraints of a CREATE TABLE append them
+      // ascending.
+      let directions = primary_directions(table)
       let columns = if index.origin == "pk" {
         table.columns.mapi((i, _) => i)
       } else {
         primary_key(table)
       }
-      for column in columns {
+      for k, column in columns {
         let collation = table.columns[column].collation
         if !fields.any(f => f.column == column && f.collation == collation) {
-          fields.push({ column, collation, descending: false, })
+          fields.push({
+            column,
+            collation,
+            descending: index.origin == "c" && directions[k],
+          })
         }
       }
     } else {
@@ -33808,6 +33819,7 @@ fn sqlite_index_matches(
   table : Table,
   index : UniqueIndex,
   records : Array[DiskRow],
+  explicit : Bool,
 ) -> Bool raise SqlError {
   let tail = if table.without_rowid {
     primary_key(table).filter(i => {
@@ -33818,6 +33830,9 @@ fn sqlite_index_matches(
   } else {
     [-1]
   }
+  // A CREATE INDEX appends the key with its directions, a UNIQUE constraint
+  // ascending.
+  let directions = primary_fields(table)
   let fields = index.parts +
     tail.map(column => {
       column,
@@ -33827,7 +33842,8 @@ fn sqlite_index_matches(
       } else {
         table.columns[column].collation
       },
-      descending: false,
+      descending: explicit &&
+      directions.any(f => f.column == column && f.descending),
     })
   let expected : Map[String, Int32] = Map([])
   let mut count = 0
@@ -33904,6 +33920,10 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       fail("unsupported SQLite table definition")
     }
     table.sql = sql
+    // Schema formats before 4 ignore DESC, which SQLike keeps.
+    guard file.format >= 4 || !primary_fields(table).any(f => f.descending) else {
+      fail("unsupported SQLite schema format: DESC keys before format 4")
+    }
     candidate.tables.push(table)
     sqlite_table_rows(file, table, entry.root, candidate)
   }
@@ -33940,11 +33960,16 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
     }
     let records = file.tree(entry.root, true)
     let table = get_table(candidate, entry.table)
+    let explicit = entry.sql is Some(_)
     let alternatives = if entry.sql is Some(sql) {
       guard parse_statement(lex(sql)) is CreateObject(object, _) else {
         fail("unsupported SQLite index definition")
       }
-      [object_index(object, table)]
+      let index = object_index(object, table)
+      guard file.format >= 4 || !index.parts.any(p => p.descending) else {
+        fail("unsupported SQLite schema format: DESC keys before format 4")
+      }
+      [index]
     } else {
       let primary = primary_key(table)
       table.unique_keys.map(key => {
@@ -33961,7 +33986,7 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       })
     }
     guard alternatives.any(index => {
-      sqlite_index_matches(candidate, table, index, records)
+      sqlite_index_matches(candidate, table, index, records, explicit)
     }) else {
       fail("corrupt SQLite: index/table records disagree")
     }
