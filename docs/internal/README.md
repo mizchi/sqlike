@@ -58,6 +58,7 @@
 | [foreign-key-check-order.md](foreign-key-check-order.md) | `PRAGMA foreign_key_check`の表・行・外部キーの順序、schemaのhash表と読み直しの規則、32-bitと画像で残る差 |
 | [primary-key-order.md](primary-key-order.md) | WITHOUT ROWIDの主キーの向き（表の制約のDESC、同じ列のUNIQUE、INTEGER PRIMARY KEYとの違い）と走査順、索引のmetadata、SQLite画像のimport、残る差 |
 | [alter-table.md](alter-table.md) | ALTER TABLEの検査の順序と文言、view・trigger・索引の書き換え、失敗後の読み直し、triggerの本体の名前、残る差 |
+| [write-order.md](write-order.md) | UPDATE / DELETEの対象を書く順（rowid・主キーの索引の順）、RETURNING・trigger・外部キーのactionの順、順が見えない文の保存順の書き込みと最初の失敗、TEXTの比較、残る差 |
 | [sqlike-app-features.md](sqlike-app-features.md) | 一般的なアプリ向けの追加機能 |
 | [sqlike-development.md](sqlike-development.md) | SQLike の互換性と速度 |
 | [sqlike-feature-profiles.md](sqlike-feature-profiles.md) | 機能を選択するランタイム |

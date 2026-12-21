@@ -282,6 +282,27 @@ fn foreign_actions_possible(
 }
 
 ///|
+/// The tables with a foreign key to `parent`, in the order SQLite runs their
+/// actions: `sqlite3FkReferences` lists the keys with the last one parsed
+/// first, so tables in reverse schema record order, and a table's keys in
+/// `fkid` order (the caller reverses `foreign_keys`).
+fn foreign_children(store : Store, parent : Table) -> Array[Table] {
+  let tables = store.tables.filter(t => {
+    t.foreign_keys.any(fk => identifier(fk.parent) == identifier(parent.name))
+  })
+  if tables.length() > 1 {
+    let records = store_schema_hash(store).records
+    let position = (table : Table) => {
+      records
+      .search_by(name => same_name(name, table.name))
+      .unwrap_or(records.length())
+    }
+    tables.sort_by((a, b) => position(b).compare(position(a)))
+  }
+  tables
+}
+
+///|
 fn foreign_actions(
   store : Store,
   table : Table,
@@ -300,8 +321,8 @@ fn foreign_actions(
   defer {
     store.changes = changes
   }
-  for child in store.tables {
-    for fk in child.foreign_keys {
+  for child in foreign_children(store, table) {
+    for fk in child.foreign_keys.rev() {
       if identifier(fk.parent) != identifier(table.name) ||
         foreign_unchanged(store, table, old, next, fk) {
         continue
@@ -310,8 +331,17 @@ fn foreign_actions(
       if action == "no action" || action == "restrict" {
         continue
       }
+      // The action is a statement on the child, which has a foreign key, so
+      // SQLite collects the matching rows in scan order before the first write
+      // and reads each again: a row an earlier action deleted is skipped.
+      let matched : Array[StoredRow] = []
       for row in child.rows.copy() {
-        if !foreign_matches(store, table, old, row, fk) {
+        if foreign_matches(store, table, old, row, fk) {
+          matched.push(row)
+        }
+      }
+      for candidate in scan_order(store, child, matched) {
+        guard reread_target_row(store, child, candidate) is Some(row) else {
           continue
         }
         if action == "cascade" && next is None {

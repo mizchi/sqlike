@@ -615,14 +615,71 @@ fn foreign_key_errors(
 /// A full scan in SQLite's order: rowid, or the PRIMARY KEY of a WITHOUT ROWID
 /// table with its collations and DESC.
 fn scan_rows(store : Store, table : Table) -> Array[StoredRow] {
-  let rows = table.rows.copy()
-  if table.without_rowid {
-    let fields = primary_fields(table)
-    rows.sort_by((a, b) => compare_index_rows(store, fields, a, b))
-  } else {
-    rows.sort_by((a, b) => a.id.compare(b.id))
+  scan_order(store, table, table.rows.copy())
+}
+
+///|
+/// Sorts `rows` of `table` into the order of a full scan (`scan_rows`), which
+/// is the order SQLite writes the targets of UPDATE and DELETE in. Storage
+/// keeps rows in insertion order, with a replaced row moved to the end.
+fn scan_order(
+  store : Store,
+  table : Table,
+  rows : Array[StoredRow],
+) -> Array[StoredRow] {
+  let compare = scan_compare(store, table)
+  for i in 1..<rows.length() {
+    if compare(rows[i - 1], rows[i]) > 0 {
+      // Keys are unique, so an unstable sort gives the same order.
+      rows.sort_by(compare)
+      break
+    }
   }
   rows
+}
+
+///|
+fn scan_compare(
+  store : Store,
+  table : Table,
+) -> (StoredRow, StoredRow) -> Int32 {
+  if table.without_rowid {
+    let fields = primary_fields(table)
+    (a, b) => compare_index_rows(store, fields, a, b)
+  } else {
+    (a, b) => a.id.compare(b.id)
+  }
+}
+
+///|
+/// Writes `rows` in their order. Rows out of scan order are written as stored,
+/// which is faster than sorting them (reading and replacing rows out of storage
+/// order costs more than the sort); the caller has made sure that nothing sees
+/// the order and that no row's outcome depends on another's. Only the failure
+/// is then left: SQLite reports the first row in scan order that fails, so when
+/// a row fails, the rows not yet written that come before it in scan order are
+/// written first. The statement is rolled back either way.
+fn write_targets(
+  store : Store,
+  table : Table,
+  rows : Array[StoredRow],
+  write : (StoredRow) -> Unit raise SqlError,
+) -> Unit raise SqlError {
+  for i, row in rows {
+    let failure : SqlError? = try {
+      write(row)
+      None
+    } catch {
+      error => Some(error)
+    }
+    guard failure is Some(error) else { continue }
+    let compare = scan_compare(store, table)
+    let before = rows[i + 1:].iter().filter(r => compare(r, row) < 0).to_array()
+    for earlier in scan_order(store, table, before) {
+      write(earlier)
+    }
+    raise error
+  }
 }
 
 ///|

@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 64c4ee9b4ebb43d65f48b5b73b98970d141e59661cd28d354a0ac0904e545cdc
+// Source SHA256: c58989fd713415f77e9ba0f02bfc1b6772a5ff0dc490f925e70ab9c5a77cbf17
 
 // Source: aggregate_filter.mbt
 
@@ -6292,7 +6292,15 @@ fn execute_data_statement(
           matched.push(candidate)
         }
       }
-      for candidate in matched {
+      // In scan order, as in UPDATE. Without RETURNING, triggers and foreign
+      // key actions nothing sees the order: a delete fails only for a foreign
+      // key, with the same message for every row.
+      let targets = if rereads || !returning.is_empty() {
+        scan_order(store, table, matched)
+      } else {
+        matched
+      }
+      for candidate in targets {
         let row = if rereads {
           guard reread_target_row(store, table, candidate) is Some(current) else {
             continue
@@ -8572,14 +8580,71 @@ fn foreign_key_errors(
 /// A full scan in SQLite's order: rowid, or the PRIMARY KEY of a WITHOUT ROWID
 /// table with its collations and DESC.
 fn scan_rows(store : Store, table : Table) -> Array[StoredRow] {
-  let rows = table.rows.copy()
-  if table.without_rowid {
-    let fields = primary_fields(table)
-    rows.sort_by((a, b) => compare_index_rows(store, fields, a, b))
-  } else {
-    rows.sort_by((a, b) => a.id.compare(b.id))
+  scan_order(store, table, table.rows.copy())
+}
+
+///|
+/// Sorts `rows` of `table` into the order of a full scan (`scan_rows`), which
+/// is the order SQLite writes the targets of UPDATE and DELETE in. Storage
+/// keeps rows in insertion order, with a replaced row moved to the end.
+fn scan_order(
+  store : Store,
+  table : Table,
+  rows : Array[StoredRow],
+) -> Array[StoredRow] {
+  let compare = scan_compare(store, table)
+  for i in 1..<rows.length() {
+    if compare(rows[i - 1], rows[i]) > 0 {
+      // Keys are unique, so an unstable sort gives the same order.
+      rows.sort_by(compare)
+      break
+    }
   }
   rows
+}
+
+///|
+fn scan_compare(
+  store : Store,
+  table : Table,
+) -> (StoredRow, StoredRow) -> Int32 {
+  if table.without_rowid {
+    let fields = primary_fields(table)
+    (a, b) => compare_index_rows(store, fields, a, b)
+  } else {
+    (a, b) => a.id.compare(b.id)
+  }
+}
+
+///|
+/// Writes `rows` in their order. Rows out of scan order are written as stored,
+/// which is faster than sorting them (reading and replacing rows out of storage
+/// order costs more than the sort); the caller has made sure that nothing sees
+/// the order and that no row's outcome depends on another's. Only the failure
+/// is then left: SQLite reports the first row in scan order that fails, so when
+/// a row fails, the rows not yet written that come before it in scan order are
+/// written first. The statement is rolled back either way.
+fn write_targets(
+  store : Store,
+  table : Table,
+  rows : Array[StoredRow],
+  write : (StoredRow) -> Unit raise SqlError,
+) -> Unit raise SqlError {
+  for i, row in rows {
+    let failure : SqlError? = try {
+      write(row)
+      None
+    } catch {
+      error => Some(error)
+    }
+    guard failure is Some(error) else { continue }
+    let compare = scan_compare(store, table)
+    let before = rows[i + 1:].iter().filter(r => compare(r, row) < 0).to_array()
+    for earlier in scan_order(store, table, before) {
+      write(earlier)
+    }
+    raise error
+  }
 }
 
 ///|
@@ -11187,6 +11252,27 @@ fn foreign_actions_possible(
 }
 
 ///|
+/// The tables with a foreign key to `parent`, in the order SQLite runs their
+/// actions: `sqlite3FkReferences` lists the keys with the last one parsed
+/// first, so tables in reverse schema record order, and a table's keys in
+/// `fkid` order (the caller reverses `foreign_keys`).
+fn foreign_children(store : Store, parent : Table) -> Array[Table] {
+  let tables = store.tables.filter(t => {
+    t.foreign_keys.any(fk => identifier(fk.parent) == identifier(parent.name))
+  })
+  if tables.length() > 1 {
+    let records = store_schema_hash(store).records
+    let position = (table : Table) => {
+      records
+      .search_by(name => same_name(name, table.name))
+      .unwrap_or(records.length())
+    }
+    tables.sort_by((a, b) => position(b).compare(position(a)))
+  }
+  tables
+}
+
+///|
 fn foreign_actions(
   store : Store,
   table : Table,
@@ -11205,8 +11291,8 @@ fn foreign_actions(
   defer {
     store.changes = changes
   }
-  for child in store.tables {
-    for fk in child.foreign_keys {
+  for child in foreign_children(store, table) {
+    for fk in child.foreign_keys.rev() {
       if identifier(fk.parent) != identifier(table.name) ||
         foreign_unchanged(store, table, old, next, fk) {
         continue
@@ -11215,8 +11301,17 @@ fn foreign_actions(
       if action == "no action" || action == "restrict" {
         continue
       }
+      // The action is a statement on the child, which has a foreign key, so
+      // SQLite collects the matching rows in scan order before the first write
+      // and reads each again: a row an earlier action deleted is skipped.
+      let matched : Array[StoredRow] = []
       for row in child.rows.copy() {
-        if !foreign_matches(store, table, old, row, fk) {
+        if foreign_matches(store, table, old, row, fk) {
+          matched.push(row)
+        }
+      }
+      for candidate in scan_order(store, child, matched) {
+        guard reread_target_row(store, child, candidate) is Some(row) else {
           continue
         }
         if action == "cascade" && next is None {
@@ -37893,10 +37988,10 @@ fn execute_update(
   }
   // A row a trigger changed is still updated from its current values; a row a
   // trigger deleted is skipped. WHERE is not tested again.
-  for candidate in matched {
+  let write = (candidate : StoredRow) => {
     let row = if rereads {
       guard reread_target_row(store, table, candidate) is Some(current) else {
-        continue
+        return
       }
       current
     } else {
@@ -37935,7 +38030,75 @@ fn execute_update(
       rows.push(result)
     }
   }
+  // SQLite writes the targets in scan order (rowid, or the PRIMARY KEY index
+  // of a WITHOUT ROWID table), which RETURNING, triggers, foreign key actions
+  // and each row's UNIQUE checks follow.
+  write_targets(
+    store,
+    table,
+    if update_order_seen(store, table, columns, setters, returning, rereads) {
+      scan_order(store, table, matched)
+    } else {
+      matched
+    },
+    write,
+  )
   rows
+}
+
+///|
+/// Whether the order UPDATE writes its targets in can show in more than which
+/// failure it reports. RETURNING, triggers and foreign key actions see it. A
+/// conflict clause, a SET subquery (which sees the rows written before it) or a
+/// UNIQUE key that may change (also through a generated column, an expression
+/// or a partial index) makes one row's outcome depend on the rows before it.
+/// RAISE(IGNORE) in a trigger body's SET ends the trigger program at the first
+/// row in scan order that reaches it and keeps the rows written before it.
+fn update_order_seen(
+  store : Store,
+  table : Table,
+  columns : Array[String],
+  setters : Array[(String, Expr)],
+  returning : Array[Projection],
+  rereads : Bool,
+) -> Bool raise SqlError {
+  if rereads ||
+    !returning.is_empty() ||
+    store.triggers.conflict_override is Some(_) ||
+    setters.length() != columns.length() ||
+    setters.any(setter => has_subquery(setter.1) || has_raise(setter.1)) {
+    return true
+  }
+  let changed = table.columns.map(column => {
+    FEATURE_GENERATED_COLUMNS && generated_column(column)
+  })
+  for name in columns {
+    let key = identifier(name)
+    // The rowid is a key of its own.
+    guard table.columns.search_by(c => identifier(c.name) == key) is Some(i) else {
+      return true
+    }
+    changed[i] = true
+  }
+  unique_indexes(store, table).any(index => {
+    index.predicate is Some(_) ||
+    index.parts.any(part => part.column < 0 || changed[part.column])
+  })
+}
+
+///|
+fn has_raise(e : Expr) -> Bool {
+  match e {
+    Call(name, args) => name == "raise" || args.any(has_raise)
+    Unary(_, e) | Collate(e, _) | Cast(e, _) => has_raise(e)
+    Binary(_, a, b) => has_raise(a) || has_raise(b)
+    Between(e, a, b) => has_raise(e) || has_raise(a) || has_raise(b)
+    Case(base, arms, otherwise) =>
+      base.map(has_raise).unwrap_or(false) ||
+      arms.any(arm => has_raise(arm.0) || has_raise(arm.1)) ||
+      has_raise(otherwise)
+    _ => false
+  }
 }
 
 // Source: update_from.mbt
@@ -39715,6 +39878,34 @@ fn bytes_compare(a : Bytes, b : Bytes) -> Int32 {
 }
 
 ///|
+/// `bytes_compare` of the UTF-8 encodings of `a` and `b`, without encoding
+/// them. Before the first code unit that differs both encode the same, and
+/// there a code unit outside a surrogate pair is its code point, which UTF-8
+/// orders the same way. A surrogate there or at the end of the shorter string
+/// takes the encoding, which decides what an unpaired one becomes.
+fn text_compare(a : String, b : String) -> Int32 {
+  let surrogate = (unit : UInt16) => {
+    let u = unit.to_int()
+    u >= 0xD800 && u <= 0xDFFF
+  }
+  let n = a.length().min(b.length())
+  let mut i = 0
+  while i < n && a[i] == b[i] {
+    i += 1
+  }
+  if i < n {
+    let x = a[i]
+    let y = b[i]
+    if !surrogate(x) && !surrogate(y) && (i == 0 || !surrogate(a[i - 1])) {
+      return if x < y { -1 } else { 1 }
+    }
+  } else if n == 0 || !surrogate(a[n - 1]) {
+    return a.length().compare(b.length())
+  }
+  bytes_compare(@utf8.encode(a), @utf8.encode(b))
+}
+
+///|
 /// Avoid rounding an Int64 to Double before comparison at the 2^53/2^63 edges.
 fn integer_real_compare(i : Int64, r : Double) -> Int32 {
   if r >= 9223372036854775808.0 {
@@ -39751,17 +39942,13 @@ fn compare_value(a : Value, b : Value, collation : String) -> Int32 {
       if collation == "nocase" {
         return nocase_compare(a, b)
       }
-      let a = if collation == "rtrim" {
-        a.trim_end(chars=" ").to_owned()
-      } else {
-        a
+      if collation == "rtrim" {
+        return text_compare(
+          a.trim_end(chars=" ").to_owned(),
+          b.trim_end(chars=" ").to_owned(),
+        )
       }
-      let b = if collation == "rtrim" {
-        b.trim_end(chars=" ").to_owned()
-      } else {
-        b
-      }
-      bytes_compare(@utf8.encode(a), @utf8.encode(b))
+      text_compare(a, b)
     }
     (Blob(a), Blob(b)) => bytes_compare(a, b)
     _ => rank(a).compare(rank(b))

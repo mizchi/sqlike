@@ -145,7 +145,15 @@ fn execute_data_statement(
           matched.push(candidate)
         }
       }
-      for candidate in matched {
+      // In scan order, as in UPDATE. Without RETURNING, triggers and foreign
+      // key actions nothing sees the order: a delete fails only for a foreign
+      // key, with the same message for every row.
+      let targets = if rereads || !returning.is_empty() {
+        scan_order(store, table, matched)
+      } else {
+        matched
+      }
+      for candidate in targets {
         let row = if rereads {
           guard reread_target_row(store, table, candidate) is Some(current) else {
             continue
