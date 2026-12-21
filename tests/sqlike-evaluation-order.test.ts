@@ -1,0 +1,187 @@
+// What SQLite leaves unread: the operands, terms and rows it never evaluates,
+// so that a malformed JSON value or an integer overflow there raises nothing.
+// SQLike used to compute every operand of AND/OR, every WHERE term and every
+// row, and so failed statements SQLite answers. Compared with native SQLite on
+// plain SQL (JS / Wasm), portable AOT (JS / Wasm) and binary defined
+// (JS / Wasm), and on 3.53.4 and 3.54.1.
+//
+// AND/OR as a value computes both operands, except that an integer literal
+// that fits 32 bits or TRUE/FALSE settles it alone, and an operand holding a
+// subquery is skipped when the other one settles it. As a condition (a WHERE
+// term, CASE WHEN, HAVING, FILTER, ON, a trigger's WHEN, CHECK) it stops at
+// the first operand that settles it. A WHERE term that reads no column of the
+// FROM is tested once before the scan; a single table scanned without an
+// index tests the other terms in clause order. Where SQLite's plan decides the
+// order (a join, an index, a term holding a subquery), SQLike tests every
+// term, which reads at least what SQLite reads.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as js from "../_build/js/release/build/mizchi/sqlike/full/full.js";
+import { compareSixQueries } from "./compatibility/six-paths.ts";
+import { nativeValues } from "./compatibility/native-values.ts";
+import { NodeDatabase } from "../adapters/node-database.ts";
+import { MoonDatabase } from "../adapters/moon-database.ts";
+import { WasmDatabase } from "../adapters/wasm-database.ts";
+import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+
+const wasm = (
+  await WebAssembly.instantiate(
+    readFileSync("_build/wasm-gc/release/build/mizchi/sqlike/full/full.wasm"),
+    {},
+    { builtins: ["js-string"], importedStringConstants: "_" },
+  )
+).instance.exports as unknown as typeof js;
+const runtimes = [
+  ["JS", js],
+  ["Wasm", wasm],
+] as const;
+
+// Queries, schema and seed rows, as `compareSixQueries` takes them.
+type Group = [string[], string[], string[]];
+
+// Row 2 holds malformed JSON and the smallest integer, whose abs() overflows.
+const schema = ["CREATE TABLE g(id INTEGER PRIMARY KEY, body, n, k)", "CREATE TABLE e(id INTEGER PRIMARY KEY, body)"];
+const seed = ["INSERT INTO g VALUES(1, '{\"a\":1}', 1, 'json'), (2, 'bad', -9223372036854775808, 'text')"];
+const bad = "json('bad')";
+const overflow = "abs(-9223372036854775808)";
+
+const operands: Group = [
+  [
+    // A literal settles AND/OR alone, also nested; the other side is skipped.
+    `SELECT ${bad} AND 0, 0 AND ${bad}, ${bad} OR 1, TRUE OR ${bad}, (${bad} AND 0) OR 0`,
+    `SELECT ${bad} AND 2147483647 OR 1, ${bad} OR 0x7fffffff, (${bad} OR 1) AND 1`,
+    // An operand holding a subquery is skipped when the other settles it.
+    `SELECT (1 = 0) AND (SELECT ${bad}), (SELECT ${bad}) AND (1 = 0), (1 = 1) OR (SELECT ${bad})`,
+    `SELECT (1 = 0) AND EXISTS (SELECT 1 WHERE ${bad}), (1 = 0) AND 1 IN (SELECT ${bad})`,
+    `SELECT (SELECT 0) AND (SELECT ${bad}), (SELECT 1) AND 0.0, typeof((SELECT 1) AND 0.0)`,
+    `SELECT n > 1 AND (SELECT json(body)) FROM g`,
+    `UPDATE g SET k = k WHERE id = 3 RETURNING n > 1 AND (SELECT json(body))`,
+    // A condition stops at the first operand that settles it.
+    `SELECT CASE WHEN k = 'text' OR json(body) THEN 1 ELSE 2 END FROM g`,
+    `SELECT CASE WHEN NULL AND json(body) THEN 1 ELSE 2 END FROM g`,
+    `SELECT iif(k = 'json' AND json_valid(body) AND json(body) IS NOT NULL, 1, 0) FROM g`,
+    `SELECT count(*) FILTER (WHERE k = 'json' AND json(body) IS NOT NULL) FROM g`,
+    `SELECT k FROM g GROUP BY k HAVING k = 'json' AND json(max(body)) IS NOT NULL`,
+    `SELECT id FROM g WHERE NOT (k = 'text' OR json(body) IS NULL)`,
+    `SELECT id FROM g WHERE (k = 'text' OR json(body) IS NULL) IS FALSE`,
+    `SELECT id FROM g WHERE (k = 'json' AND json(body) IS NOT NULL) IS NOT TRUE`,
+    `SELECT id FROM g WHERE likely(k = 'json' AND json(body) IS NOT NULL)`,
+  ],
+  schema,
+  seed,
+];
+
+const terms: Group = [
+  [
+    // One table without an index: the terms in clause order.
+    `SELECT id FROM g WHERE k = 'json' AND json(body) IS NOT NULL`,
+    `SELECT id FROM g WHERE k = 'json' AND ${overflow.replace("-9223372036854775808", "n")} > 0`,
+    `SELECT count(*), sum(n) FROM g WHERE k = 'json' AND json(body) IS NOT NULL`,
+    `SELECT id, (SELECT count(*) FROM g AS i WHERE i.k = 'x' AND json(i.body)) FROM g AS o`,
+    // A term that reads no column of the FROM is tested once, first.
+    `SELECT id FROM g WHERE json(body) AND 1 = 0`,
+    `SELECT id FROM g WHERE json(body) AND 0`,
+    `SELECT count(*) FROM e WHERE 0 AND ${overflow}`,
+    // UPDATE and DELETE test their WHERE the same way.
+    `UPDATE g SET k = k WHERE k = 'none' AND json(body) RETURNING id`,
+    `DELETE FROM g WHERE k = 'none' AND json(body) RETURNING id`,
+    `UPDATE g SET n = 2 WHERE k = 'json' AND json(body) IS NOT NULL RETURNING id, n`,
+    // An outer join's ON keeps its literal operands.
+    `SELECT a.id, b.id FROM g AS a LEFT JOIN g AS b ON a.id = b.id AND (b.n = 1 OR 1)`,
+  ],
+  schema,
+  seed,
+];
+
+// Statements whose outcome, a failure included, is compared on JS and Wasm.
+const cases: [string, string[]][] = [
+  [
+    "a literal that does not fit 32 bits, -0, 0.0 or '0' settles nothing",
+    [...schema, ...seed].concat([
+      `SELECT ${bad} OR 2147483648`,
+      `SELECT ${bad} OR 0x80000000`,
+      `SELECT ${bad} AND -0`,
+      `SELECT ${bad} AND 0.0`,
+      `SELECT ${bad} AND '0'`,
+      `SELECT NULL AND (SELECT ${bad})`,
+      `SELECT (SELECT ${bad}) AND (SELECT 0)`,
+    ]),
+  ],
+  [
+    "a term that reads no column is tested before the rows, even on an empty table",
+    [...schema, ...seed].concat([
+      `SELECT id FROM e WHERE ${overflow}`,
+      `SELECT count(*) FROM e WHERE ${overflow}`,
+      `SELECT id FROM g WHERE n > 5 AND ${overflow} > 0`,
+      `SELECT id FROM g WHERE ${bad} AND 0`,
+      `SELECT 1 WHERE ${bad} AND (SELECT 0)`,
+      `DELETE FROM e WHERE ${overflow}`,
+    ]),
+  ],
+  [
+    // SQLite tests such a term last when its subquery reads an outer column;
+    // SQLike tests every term of a WHERE that holds a subquery.
+    "a term holding a subquery leaves every term tested",
+    [...schema, ...seed].concat([
+      `SELECT id FROM g AS o WHERE EXISTS (SELECT 1 WHERE o.id = 3) AND json(o.body)`,
+      `SELECT id FROM g AS o WHERE (SELECT o.id = 3) AND json(o.body)`,
+      `SELECT id FROM g WHERE json(body) AND (SELECT 0)`,
+      `SELECT id FROM g AS o WHERE json(o.body) AND EXISTS (SELECT 1 WHERE o.id = 3)`,
+    ]),
+  ],
+];
+
+test("AND, OR and conditions compute only the operands SQLite computes", async () => {
+  await compareSixQueries(...operands);
+});
+
+test("WHERE tests its terms in SQLite's order", async () => {
+  await compareSixQueries(...terms);
+});
+
+const outcome = (run: () => unknown) => {
+  try {
+    return { rows: run() };
+  } catch (e) {
+    // The official SQLite WASM puts the result code in front of the message.
+    return { error: (e as Error).message.replace(/^SQLITE_\w+: sqlite3 result code \d+: /, "") };
+  }
+};
+
+for (const [name, statements] of cases) {
+  test(`${name}, as in SQLite`, () => {
+    const native = new NodeDatabase(":memory:");
+    const expected = statements.map((sql) => outcome(() => nativeValues(native, sql)));
+    native.close();
+    for (const [label, runtime] of runtimes) {
+      const db = new MoonDatabase(undefined, undefined, runtime);
+      statements.forEach((sql, i) => {
+        assert.deepEqual(outcome(() => db.values(sql)), expected[i], `${label}: ${sql}`);
+      });
+    }
+  });
+}
+
+test("SQLite 3.53.4 and 3.54.1 agree on every statement", async () => {
+  const sqlite = await sqlite3InitModule();
+  const groups = [
+    ...[operands, terms].map(([queries, schema, seed]) => [...schema, ...seed, ...queries]),
+    ...cases.map(([, statements]) => statements),
+  ];
+  for (const statements of groups) {
+    const native = new NodeDatabase(":memory:"),
+      official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));
+    try {
+      for (const sql of statements)
+        assert.deepEqual(
+          outcome(() => official.values(sql)),
+          outcome(() => nativeValues(native, sql)),
+          sql,
+        );
+    } finally {
+      native.close();
+      official.raw.close();
+    }
+  }
+});

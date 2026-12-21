@@ -473,7 +473,7 @@ fn stream_selection_rows(
   let yielded : Array[Environment] = []
   let mut position = 0
   for row in input {
-    if truth(evaluate(select.predicate, { ..base, row, })) != 1 {
+    if !where_holds(select.predicate, { ..base, row, }) {
       continue
     }
     if !distinct && stream.skip > 0L {

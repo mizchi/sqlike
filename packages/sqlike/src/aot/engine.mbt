@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: db89800898468333cff8749162f8a8c136d85e186d1c972f8de10947c4b3585d
+// Source SHA256: 2e4432af4c5daa5f87bfdfee45800da6b05a65eb467c6814a4b718b7ed7891aa
 
 // Source: aggregate_filter.mbt
 
@@ -219,7 +219,7 @@ fn ordered_aggregate_entries(
   let entries : Array[OrderedAggregateEntry] = []
   for sequence, row in ctx.group.unwrap_or([ctx.row]) {
     let here = { ..ctx, row, group: None, }
-    if predicate is Some(p) && truth(evaluate(p, here)) != 1 {
+    if predicate is Some(p) && !holds(p, here) {
       continue
     }
     let keys = orders.map(o => evaluate(ordering_expression(o.expression), here))
@@ -4062,6 +4062,16 @@ fn bind_expression(
     Unary("-", x) if minus_literal(x) is Some(r) => BoundLiteral(Real(-r))
     Unary(op, e) => BoundUnary(op, bind_expression(e, context))
     Binary(op, left, right) => {
+      // A literal operand that settles AND/OR, and an operand that holds a
+      // subquery, keep SQLite's evaluation order in the generic evaluator.
+      if (op == "and" || op == "or") &&
+        (
+          has_subquery(left) ||
+          has_subquery(right) ||
+          !physical_equal(simplified_and_or(e, context), e)
+        ) {
+        return bound_original(e, context)
+      }
       if !comparison_operator(op) {
         return BoundBinary(
           op,
@@ -4163,14 +4173,74 @@ fn evaluate_bound(
       }
     }
     BoundOriginal(e, metadata) =>
-      evaluate(
-        e,
-        if OPT_ROW_METADATA && FEATURE_ROW_VALUES && !metadata.is_empty() {
-          { ..input.environment(), row_metadata: metadata, }
-        } else {
-          input.environment()
-        },
-      )
+      evaluate(e, bound_original_environment(input, metadata))
+  }
+}
+
+///|
+fn bound_original_environment(
+  input : BoundInput,
+  metadata : Array[PreparedRowMetadata],
+) -> Evaluation {
+  if OPT_ROW_METADATA && FEATURE_ROW_VALUES && !metadata.is_empty() {
+    { ..input.environment(), row_metadata: metadata, }
+  } else {
+    input.environment()
+  }
+}
+
+///|
+/// `where_holds` for a bound WHERE: every top-level AND term is tested, each
+/// the way SQLite tests one.
+fn bound_where_holds(
+  e : BoundExpression,
+  input : BoundInput,
+) -> Bool raise SqlError {
+  match e {
+    BoundBinary("and", a, b) => {
+      let first = bound_where_holds(a, input)
+      bound_where_holds(b, input) && first
+    }
+    BoundOriginal(x, metadata) =>
+      where_holds(x, bound_original_environment(input, metadata))
+    _ => !bound_jumps(e, input, false, true)
+  }
+}
+
+///|
+/// `jumps` for a bound expression. Its AND/OR operands settle nothing by
+/// themselves: `bind_expression` leaves such an AND/OR to the generic one.
+fn bound_jumps(
+  e : BoundExpression,
+  input : BoundInput,
+  want : Bool,
+  on_null : Bool,
+) -> Bool raise SqlError {
+  match e {
+    BoundBinary(op, left, right) if op == "and" || op == "or" =>
+      if (op == "and") == want {
+        !bound_jumps(left, input, !want, !on_null) &&
+        bound_jumps(right, input, want, on_null)
+      } else {
+        bound_jumps(left, input, want, on_null) ||
+        bound_jumps(right, input, want, on_null)
+      }
+    BoundUnary("not", x) => bound_jumps(x, input, !want, on_null)
+    BoundCompare(op, x, _, metadata) if (op == "is" || op == "is not") &&
+      metadata.truth_literal is Some(v) => {
+      let negated = op == "is not"
+      bound_jumps(x, input, (v != negated) == want, want == negated)
+    }
+    BoundOriginal(x, metadata) =>
+      jumps(x, bound_original_environment(input, metadata), want, on_null, true)
+    _ => {
+      let t = truth(evaluate_bound(e, input))
+      if t < 0 {
+        on_null
+      } else {
+        (t == 1) == want
+      }
+    }
   }
 }
 
@@ -4322,7 +4392,7 @@ fn execute_bound_point(
       joined: None,
       in_lists: [],
     }
-    if truth(evaluate_bound(plan.predicate, input)) == 1 && offset <= 0L {
+    if bound_where_holds(plan.predicate, input) && offset <= 0L {
       return Some([
         match plan.columns {
           Some(columns) =>
@@ -6286,6 +6356,9 @@ fn execute_data_statement(
       }
       // As in UPDATE, every row is tested before the first delete.
       let matched : Array[StoredRow] = []
+      let scope = { ..evaluation(store, params, template), in_lists, }
+      let filter = where_plan(predicate, scope, Some(table))
+      let hoisted = filter.constants_hold(scope)
       for
         candidate in primary_candidates(store, table, predicate, params, name).unwrap_or_else(() => {
             candidate_rows(
@@ -6295,7 +6368,10 @@ fn execute_data_statement(
             )
           },
         ) {
-        if truth(evaluate(predicate, row_context(candidate))) == 1 {
+        if !hoisted {
+          break
+        }
+        if filter.row_holds(row_context(candidate)) {
           matched.push(candidate)
         }
       }
@@ -7056,6 +7132,9 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
           ctx,
         )
       }
+      if op == "and" || op == "or" {
+        return and_or_value(expression, op, left, right, ctx)
+      }
       let a = evaluate(left, ctx)
       let b = evaluate(right, ctx)
       if comparison_operator(op) {
@@ -7142,7 +7221,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
             ) ==
             1
           } else {
-            truth(evaluate(condition, ctx)) == 1
+            holds(condition, ctx)
           }
           if matches {
             return evaluate(result, ctx)
@@ -7304,7 +7383,7 @@ fn evaluate_call(
       } else {
         { ..ctx, row, group: None, }
       }
-      if predicate is Some(p) && truth(evaluate(p, here)) != 1 {
+      if predicate is Some(p) && !holds(p, here) {
         continue
       }
       let value : Value = if arg is Star(_) {
@@ -7363,7 +7442,7 @@ fn evaluate_call(
   if CAP_FUNCTION_CONDITIONAL && (name == "iif" || name == "if") {
     let mut index = 0
     while index + 1 < args.length() {
-      if truth(evaluate(args[index], ctx)) == 1 {
+      if holds(args[index], ctx) {
         return evaluate(args[index + 1], ctx)
       }
       index += 2
@@ -7870,6 +7949,159 @@ fn unary_value(op : String, value : Value) -> Value {
       // Any other minus is 0 - x, whose zero is positive.
       Real(n) => Real(0.0 - n)
       _ => Integer(0L)
+    }
+  }
+}
+
+///|
+/// The truth SQLite gives an AND/OR operand without computing it
+/// (ExprAlwaysTrue/ExprAlwaysFalse): an integer literal that fits a 32-bit int,
+/// or TRUE/FALSE that names no column. -1 for every other operand.
+fn literal_truth(e : Expr, ctx : Evaluation) -> Int32 raise SqlError {
+  match e {
+    Literal(Integer(n)) if n >= 0L && n <= 2147483647L =>
+      if n == 0L {
+        0
+      } else {
+        1
+      }
+    TruthLiteral(v) if find_context(ctx, "", if v { "true" } else { "false" })
+      is None => if v { 1 } else { 0 }
+    _ => -1
+  }
+}
+
+///|
+/// sqlite3ExprSimplifiedAndOr: the operand left once a literal operand decides
+/// or drops the other one, applied to the operands first. `e` itself when no
+/// operand goes.
+fn simplified_and_or(e : Expr, ctx : Evaluation) -> Expr raise SqlError {
+  guard e is Binary(op, left, right) && (op == "and" || op == "or") else {
+    return e
+  }
+  let left = simplified_and_or(left, ctx)
+  let right = simplified_and_or(right, ctx)
+  let l = literal_truth(left, ctx)
+  let r = literal_truth(right, ctx)
+  if l == 1 || r == 0 {
+    if op == "and" {
+      right
+    } else {
+      left
+    }
+  } else if r == 1 || l == 0 {
+    if op == "and" {
+      left
+    } else {
+      right
+    }
+  } else {
+    e
+  }
+}
+
+///|
+/// AND/OR as a value, computed the way SQLite codes it (exprCodeTargetAndOr):
+/// both operands are computed, except that a literal operand can settle the
+/// result alone, and an operand that holds a subquery is skipped when the
+/// other one settles the result. The other operand goes first then.
+fn and_or_value(
+  e : Expr,
+  op : String,
+  left : Expr,
+  right : Expr,
+  ctx : Evaluation,
+) -> Value raise SqlError {
+  let simple = simplified_and_or(e, ctx)
+  if !physical_equal(simple, e) {
+    return match truth(evaluate(simple, ctx)) {
+      -1 => Null
+      t => Integer(t.to_int64())
+    }
+  }
+  let settles = if op == "and" { 0 } else { 1 }
+  if has_subquery(left) && !has_subquery(right) {
+    let b = evaluate(right, ctx)
+    if truth(b) == settles {
+      return Integer(settles.to_int64())
+    }
+    binary_value(op, evaluate(left, ctx), b)
+  } else {
+    let a = evaluate(left, ctx)
+    if has_subquery(right) && truth(a) == settles {
+      return Integer(settles.to_int64())
+    }
+    binary_value(op, a, evaluate(right, ctx))
+  }
+}
+
+///|
+/// Whether a condition holds, tested the way SQLite tests a WHERE term, a CASE
+/// WHEN, HAVING, FILTER and a join's ON (sqlite3ExprIfFalse with
+/// SQLITE_JUMPIFNULL): AND and OR stop at the first operand that settles the
+/// test, so a false or NULL operand of AND fails it at once. A LEFT JOIN's ON
+/// passes `literals=false`: SQLite does not fold its literal operands.
+fn holds(
+  e : Expr,
+  ctx : Evaluation,
+  literals~ : Bool = true,
+) -> Bool raise SqlError {
+  !jumps(e, ctx, false, true, literals)
+}
+
+///|
+/// Whether a CHECK constraint passes: it holds or is NULL
+/// (sqlite3ExprIfTrue with SQLITE_JUMPIFNULL).
+fn check_passes(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
+  jumps(e, ctx, true, true, true)
+}
+
+///|
+/// sqlite3ExprIfTrue (`want` true) and sqlite3ExprIfFalse (`want` false):
+/// whether the jump is taken, that is whether `e` is `want`, or NULL when
+/// `on_null`. The operands are computed in the order SQLite computes them and
+/// only until the result is settled.
+fn jumps(
+  e : Expr,
+  ctx : Evaluation,
+  want : Bool,
+  on_null : Bool,
+  literals : Bool,
+) -> Bool raise SqlError {
+  match e {
+    Binary(op, left, right) if op == "and" || op == "or" => {
+      if literals {
+        let simple = simplified_and_or(e, ctx)
+        if !physical_equal(simple, e) {
+          return jumps(simple, ctx, want, on_null, literals)
+        }
+      }
+      if (op == "and") == want {
+        // IfTrue(A AND B) and IfFalse(A OR B) leave as soon as A settles the
+        // other way; a NULL A goes on to B only when NULL does not jump.
+        !jumps(left, ctx, !want, !on_null, literals) &&
+        jumps(right, ctx, want, on_null, literals)
+      } else {
+        jumps(left, ctx, want, on_null, literals) ||
+        jumps(right, ctx, want, on_null, literals)
+      }
+    }
+    Unary("not", x) => jumps(x, ctx, !want, on_null, literals)
+    Binary(op, x, TruthLiteral(v)) if (op == "is" || op == "is not") &&
+      find_context(ctx, "", if v { "true" } else { "false" }) is None => {
+      // x IS TRUE and x IS NOT FALSE hold when x does; IS FALSE and
+      // IS NOT TRUE when x fails. NULL settles IS NOT either way.
+      let negated = op == "is not"
+      jumps(x, ctx, (v != negated) == want, want == negated, literals)
+    }
+    _ => {
+      let t = if literals { literal_truth(e, ctx) } else { -1 }
+      let t = if t >= 0 { t } else { truth(evaluate(e, ctx)) }
+      if t < 0 {
+        on_null
+      } else {
+        (t == 1) == want
+      }
     }
   }
 }
@@ -8478,7 +8710,7 @@ fn check_row(
   if !table.checks.is_empty() {
     let ctx = evaluation(store, params, row_environment(table, row, table.name))
     for check in table.checks {
-      if truth(evaluate(check, ctx)) == 0 {
+      if !check_passes(check, ctx) {
         fail("CHECK constraint failed: " + table.name)
       }
     }
@@ -14237,7 +14469,7 @@ fn index_values(
   } else {
     evaluation(store, [], [])
   }
-  if index.predicate is Some(e) && truth(evaluate(e, ctx)) != 1 {
+  if index.predicate is Some(e) && !holds(e, ctx) {
     return None
   }
   Some(
@@ -15669,7 +15901,7 @@ fn stream_selection_rows(
   let yielded : Array[Environment] = []
   let mut position = 0
   for row in input {
-    if truth(evaluate(select.predicate, { ..base, row, })) != 1 {
+    if !where_holds(select.predicate, { ..base, row, }) {
       continue
     }
     if !distinct && stream.skip > 0L {
@@ -16491,7 +16723,7 @@ fn json_aggregate(
   let object : Array[(String, SqlJson)] = []
   for row in ctx.group.unwrap_or([ctx.row]) {
     let here = { ..ctx, row, group: None, }
-    if predicate is Some(p) && truth(evaluate(p, here)) != 1 {
+    if predicate is Some(p) && !holds(p, here) {
       continue
     }
     let value = evaluate(arg, here)
@@ -17936,7 +18168,7 @@ fn json_subtype(expr : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Call("iif", args) | Call("if", args) => {
       let mut index = 0
       while index + 1 < args.length() {
-        if truth(evaluate(args[index], ctx)) == 1 {
+        if holds(args[index], ctx) {
           return json_subtype(args[index + 1], ctx)
         }
         index += 2
@@ -18494,7 +18726,11 @@ fn json_table_join(
     let mut matched = false
     for right in json_table_rows(source, { ..context, row: left, }, budget) {
       let joined = left + right
-      if truth(evaluate(condition, { ..context, row: joined, })) == 1 &&
+      if where_holds(
+          condition,
+          { ..context, row: joined, },
+          literals=!source.left,
+        ) &&
         using_matches(left, right, pairs, context) {
         output.push(using_row(source, left, right, pairs))
         matched = true
@@ -20020,7 +20256,7 @@ fn alter_add_column(
         row_environment(next, { id: row.id, values: row.values, }, next.name),
       )
       for check in next.checks {
-        if truth(evaluate(check, ctx)) == 0 {
+        if !check_passes(check, ctx) {
           fail("CHECK constraint failed")
         }
       }
@@ -27022,6 +27258,8 @@ fn select_relation_in(
         )
         let pairs = using_pairs(source, template, empty)
         let track_right = FEATURE_OUTER_JOIN && source.right == Some(true)
+        // SQLite folds no literal operand of an outer join's ON.
+        let outer_on = source.left || track_right
         let empty_left = if track_right {
           template.map(b => { ..b, value: Null, })
         } else {
@@ -27038,8 +27276,11 @@ fn select_relation_in(
           let mut matched = false
           for ri, row in right {
             let joined = left + row
-            if truth(evaluate(source.on, { ..context, ctes, row: joined, })) ==
-              1 &&
+            if where_holds(
+                source.on,
+                { ..context, ctes, row: joined, },
+                literals=!outer_on,
+              ) &&
               using_matches(left, row, pairs, context) {
               next.push(using_row(source, left, row, pairs))
               matched = true
@@ -27077,9 +27318,12 @@ fn select_relation_in(
     stream_selection_rows(select, base, input, stream)
     return { rows: [], template: output_template, }
   }
-  input = input.filter(row => {
-    truth(evaluate(select.predicate, { ..base, row, })) == 1
-  })
+  let filter = where_plan(select.predicate, base, scanned_table(select, base))
+  input = if filter.constants_hold(base) {
+    input.filter(row => filter.row_holds({ ..base, row, }))
+  } else {
+    []
+  }
   // Legacy catalogs store a top-level row_number() as RowNumber; it is the
   // window row_number() OVER (ORDER BY …) in its place.
   let expressions = select.projections.map(p => {
@@ -27206,7 +27450,7 @@ fn select_relation_in(
       position: contexts.length(),
       window_values: Map([]),
     }
-    if truth(evaluate(select.having, ctx)) == 1 {
+    if holds(select.having, ctx) {
       contexts.push(ctx)
     }
   }
@@ -29107,6 +29351,14 @@ fn simple_relation(
       target is None &&
       !(select.predicate is Literal(Integer(1L)))
     )
+  let filter = where_plan(
+    select.predicate,
+    { ..context, row: layout, },
+    Some(table),
+  )
+  if test_predicate && !filter.constants_hold({ ..context, row: layout, }) {
+    return Some({ rows, template: output_template, })
+  }
   let mut skipped = 0L
   let count = candidates.end - candidates.start
   let first = if candidates.reverse {
@@ -29145,7 +29397,7 @@ fn simple_relation(
         []
       },
     }
-    if test_predicate && truth(evaluate(select.predicate, ctx)) != 1 {
+    if test_predicate && !filter.row_holds(ctx) {
       continue
     }
     if skipped < offset.max(0L) {
@@ -34262,7 +34514,7 @@ fn pager_index_values(
   row : StoredRow,
 ) -> Array[Value]? raise SqlError {
   let context = evaluation(store, [], row_environment(table, row, table.name))
-  if tree.predicate is Some(e) && truth(evaluate(e, context)) != 1 {
+  if tree.predicate is Some(e) && !holds(e, context) {
     return None
   }
   Some(
@@ -37765,7 +38017,7 @@ fn fire_trigger(
     store.last_rowid = rowid
   }
   try {
-    if truth(evaluate(t.condition, evaluation(store, [], []))) != 1 {
+    if !holds(t.condition, evaluation(store, [], [])) {
       return true
     }
     for statement in t.body {
@@ -37983,12 +38235,24 @@ fn execute_update(
   // SQLite evaluates the whole WHERE before the first write, so its subqueries
   // and the rows it tests are never the ones this statement or a trigger wrote.
   let matched : Array[StoredRow] = []
-  for candidate in candidates {
-    let matches = match prepared_update {
-      Some(plan) => evaluate_bound(plan.predicate, bound_input(candidate))
-      None => evaluate(predicate, bound_input(candidate).environment())
+  let scope = evaluation(store, params, template)
+  let filter = where_plan(predicate, scope, Some(table))
+  // A prepared plan binds against this layout alone; inside a trigger the
+  // terms read NEW/OLD and stay generic.
+  let ordered = if filter.ordered && prepared_update is Some(_) {
+    Some(filter.terms.map(t => bind_expression(t, scope)))
+  } else {
+    None
+  }
+  for candidate in (if filter.constants_hold(scope) { candidates } else { [] }) {
+    let matches = match (ordered, prepared_update) {
+      (Some(terms), _) =>
+        terms.all(t => bound_where_holds(t, bound_input(candidate)))
+      (None, Some(plan)) =>
+        bound_where_holds(plan.predicate, bound_input(candidate))
+      (None, None) => filter.row_holds(bound_input(candidate).environment())
     }
-    if truth(matches) == 1 {
+    if matches {
       matched.push(candidate)
     }
   }
@@ -38505,7 +38769,7 @@ fn execute_update_from(
             in_lists,
             joined: Some({ source, slots: slots.columns, }),
           }
-          if truth(evaluate_bound(slots.predicate, input)) == 1 {
+          if bound_where_holds(slots.predicate, input) {
             pending.push({
               row: previous,
               assignments: slots.setters.map(e => evaluate_bound(e, input)),
@@ -38544,7 +38808,7 @@ fn execute_update_from(
           in_lists,
           joined: Some({ source, slots: slots.columns, }),
         }
-        if truth(evaluate_bound(slots.predicate, input)) != 1 {
+        if !bound_where_holds(slots.predicate, input) {
           continue
         }
         guard matched is None else {
@@ -38571,8 +38835,7 @@ fn execute_update_from(
       visits += 1
       guard visits <= 1000000 else { fail("UPDATE FROM join resource limit") }
       let joined = target + row
-      if truth(evaluate(from.source.predicate, { ..context, row: joined, })) !=
-        1 {
+      if !where_holds(from.source.predicate, { ..context, row: joined, }) {
         continue
       }
       guard matched is None else {
@@ -40257,6 +40520,205 @@ fn sql_real(n : Double) -> Value {
   }
 }
 
+// Source: where_terms.mbt
+
+///|
+/// How SQLite tests a WHERE (sqlite3WhereBegin). The WHERE is split into its
+/// top-level AND terms (whereSplit). A term that reads no column of this
+/// SELECT's FROM, holds no subquery and calls no volatile function is tested
+/// once before the scan, in order, and the first that fails ends the scan
+/// before any row is read; without a FROM every term is. The other terms are
+/// tested on each row.
+priv struct WherePlan {
+  constants : Array[Expr]
+  terms : Array[Expr]
+  /// SQLite's order of the row terms is known: it scans one table without an
+  /// index and tests the terms in clause order, so a row stops at the first
+  /// that fails. Otherwise (a join, an index, a term holding a subquery) every
+  /// term is tested, which reads at least the terms SQLite tests on the row
+  /// whatever its plan.
+  ordered : Bool
+}
+
+///|
+fn where_split(e : Expr, terms : Array[Expr]) -> Unit {
+  match e {
+    Binary("and", a, b) => {
+      where_split(a, terms)
+      where_split(b, terms)
+    }
+    // whereSplit looks through COLLATE and likely().
+    Collate(x, _)
+    | Call("likely", [x])
+    | Call("unlikely", [x])
+    | Call("likelihood", [x, _]) if x is Binary("and", _, _) =>
+      where_split(x, terms)
+    _ => terms.push(e)
+  }
+}
+
+///|
+/// Whether every WHERE term holds for the row. Each term is tested the way
+/// SQLite tests one, and every term is tested even after one fails: which
+/// terms SQLite tests on a row depends on its plan. An outer join's ON passes
+/// `literals=false`.
+fn where_holds(
+  e : Expr,
+  ctx : Evaluation,
+  literals~ : Bool = true,
+) -> Bool raise SqlError {
+  guard e is Binary("and", _, _) else { return holds(e, ctx, literals~) }
+  let terms = []
+  where_split(e, terms)
+  let mut ok = true
+  for term in terms {
+    if !holds(term, ctx, literals~) {
+      ok = false
+    }
+  }
+  ok
+}
+
+///|
+/// The plan of a WHERE over `ctx.row`, the template of the SELECT's FROM.
+/// `scan` is the table SQLite scans when the FROM is one table it reads in
+/// rowid or primary-key order; the plan is ordered only then.
+fn where_plan(
+  predicate : Expr,
+  ctx : Evaluation,
+  scan : Table?,
+) -> WherePlan raise SqlError {
+  let split = []
+  where_split(predicate, split)
+  let constants = []
+  let terms = []
+  for term in split {
+    if ctx.row.is_empty() || (!has_subquery(term) && constant_term(term, ctx)) {
+      constants.push(term)
+    } else {
+      terms.push(term)
+    }
+  }
+  // A term holding a subquery waits for the others when the subquery reads
+  // an outer column (TERM_VARSELECT); such a term keeps every term tested.
+  let ordered = scan is Some(table) &&
+    !secondary_indexed(ctx.store, table) &&
+    !terms.any(has_subquery)
+  { constants, terms, ordered, }
+}
+
+///|
+/// Test the hoisted terms once, before the scan.
+fn WherePlan::constants_hold(
+  plan : WherePlan,
+  ctx : Evaluation,
+) -> Bool raise SqlError {
+  for term in plan.constants {
+    if !holds(term, ctx) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn WherePlan::row_holds(
+  plan : WherePlan,
+  ctx : Evaluation,
+) -> Bool raise SqlError {
+  let mut ok = true
+  for term in plan.terms {
+    if !holds(term, ctx) {
+      if plan.ordered {
+        return false
+      }
+      ok = false
+    }
+  }
+  ok
+}
+
+///|
+/// Whether a term reads nothing of the row: every column it names resolves
+/// outside the SELECT, and it calls no function whose value changes between
+/// calls (SQLite tests such a term on each row). Anything unknown reads the row.
+fn constant_term(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
+  let operands = match e {
+    Literal(_) | Parameter(_) | CurrentTime(_) => return true
+    Column(q, n) =>
+      return find_binding(ctx.row, q, n) is None &&
+        find_context(ctx, q, n) is Some(_)
+    TruthLiteral(v) =>
+      return find_binding(ctx.row, "", if v { "true" } else { "false" }) is None
+    Unary(_, x) | Collate(x, _) | Cast(x, _) => [x]
+    Binary(_, a, b) => [a, b]
+    Between(x, a, b) => [x, a, b]
+    Case(base, arms, otherwise) => {
+      let all = base.map(x => [x]).unwrap_or([])
+      for arm in arms {
+        all.push(arm.0)
+        all.push(arm.1)
+      }
+      all.push(otherwise)
+      all
+    }
+    Call(name, args) if !name.has_prefix("$") &&
+      !["random", "randomblob", "changes", "total_changes", "last_insert_rowid"].contains(
+        name,
+      ) => args
+    _ => return false
+  }
+  for x in operands {
+    if !constant_term(x, ctx) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Whether SQLite could scan `table` through an index other than its rowid or
+/// WITHOUT ROWID primary key: a CREATE INDEX or a UNIQUE/PRIMARY KEY autoindex.
+fn secondary_indexed(store : Store, table : Table) -> Bool {
+  let name = identifier(table.name)
+  if store.objects.any(o => o.kind == "index" && identifier(o.table) == name) {
+    return true
+  }
+  // A UNIQUE or PRIMARY KEY autoindex; an INTEGER PRIMARY KEY is the rowid
+  // and a WITHOUT ROWID key the table itself.
+  let primary = primary_key(table)
+  let own = table.without_rowid || integer_primary(table) >= 0
+  table.unique_keys.any(key => !(own && key == primary))
+}
+
+///|
+/// The table a single-source SELECT scans, when SQLite reads it in rowid or
+/// primary-key order: a base table, not a view, CTE, subquery or json_each.
+fn scanned_table(select : Selection, ctx : Evaluation) -> Table? {
+  guard select.sources.length() == 1 else { return None }
+  let source = select.sources[0]
+  guard !source.left &&
+    source.right != Some(true) &&
+    !(FEATURE_JSON_TABLE && json_table_source(source)) else {
+    return None
+  }
+  let key = identifier(source.name)
+  if key == "sqlite_schema" ||
+    key == "sqlite_master" ||
+    key == "sqlite_temp_schema" ||
+    key == "sqlite_temp_master" ||
+    ctx.ctes.contains(key) ||
+    select.ctes.any(c => identifier(c.0) == key) {
+    return None
+  }
+  for table in ctx.store.tables {
+    if matches_identifier(table.name, key) {
+      return Some(table)
+    }
+  }
+  None
+}
+
 // Source: window.mbt
 
 ///|
@@ -40659,7 +41121,7 @@ fn group_concat(args : Array[Expr], ctx : Evaluation) -> Value raise SqlError {
   let out = @buffer.Buffer()
   for row in ctx.group.unwrap_or([ctx.row]) {
     let here = { ..ctx, row, group: None, }
-    if predicate is Some(p) && truth(evaluate(p, here)) != 1 {
+    if predicate is Some(p) && !holds(p, here) {
       continue
     }
     let value = evaluate(arg, here)
@@ -41322,7 +41784,7 @@ fn compute_window(
           kept
         }
         let members = if aggregate_predicate(args[0]) is Some(predicate) {
-          members.filter(entry => truth(evaluate(predicate, entry.context)) == 1)
+          members.filter(entry => holds(predicate, entry.context))
         } else {
           members
         }

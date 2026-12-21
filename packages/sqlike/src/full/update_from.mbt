@@ -394,7 +394,7 @@ fn execute_update_from(
             in_lists,
             joined: Some({ source, slots: slots.columns, }),
           }
-          if truth(evaluate_bound(slots.predicate, input)) == 1 {
+          if bound_where_holds(slots.predicate, input) {
             pending.push({
               row: previous,
               assignments: slots.setters.map(e => evaluate_bound(e, input)),
@@ -433,7 +433,7 @@ fn execute_update_from(
           in_lists,
           joined: Some({ source, slots: slots.columns, }),
         }
-        if truth(evaluate_bound(slots.predicate, input)) != 1 {
+        if !bound_where_holds(slots.predicate, input) {
           continue
         }
         guard matched is None else {
@@ -460,8 +460,7 @@ fn execute_update_from(
       visits += 1
       guard visits <= 1000000 else { fail("UPDATE FROM join resource limit") }
       let joined = target + row
-      if truth(evaluate(from.source.predicate, { ..context, row: joined, })) !=
-        1 {
+      if !where_holds(from.source.predicate, { ..context, row: joined, }) {
         continue
       }
       guard matched is None else {

@@ -105,7 +105,7 @@ fn execute_bound_point(
       joined: None,
       in_lists: [],
     }
-    if truth(evaluate_bound(plan.predicate, input)) == 1 && offset <= 0L {
+    if bound_where_holds(plan.predicate, input) && offset <= 0L {
       return Some([
         match plan.columns {
           Some(columns) =>

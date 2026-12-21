@@ -279,6 +279,9 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
           ctx,
         )
       }
+      if op == "and" || op == "or" {
+        return and_or_value(expression, op, left, right, ctx)
+      }
       let a = evaluate(left, ctx)
       let b = evaluate(right, ctx)
       if comparison_operator(op) {
@@ -365,7 +368,7 @@ fn evaluate(expression : Expr, ctx : Evaluation) -> Value raise SqlError {
             ) ==
             1
           } else {
-            truth(evaluate(condition, ctx)) == 1
+            holds(condition, ctx)
           }
           if matches {
             return evaluate(result, ctx)
@@ -527,7 +530,7 @@ fn evaluate_call(
       } else {
         { ..ctx, row, group: None, }
       }
-      if predicate is Some(p) && truth(evaluate(p, here)) != 1 {
+      if predicate is Some(p) && !holds(p, here) {
         continue
       }
       let value : Value = if arg is Star(_) {
@@ -586,7 +589,7 @@ fn evaluate_call(
   if CAP_FUNCTION_CONDITIONAL && (name == "iif" || name == "if") {
     let mut index = 0
     while index + 1 < args.length() {
-      if truth(evaluate(args[index], ctx)) == 1 {
+      if holds(args[index], ctx) {
         return evaluate(args[index + 1], ctx)
       }
       index += 2
@@ -1093,6 +1096,159 @@ fn unary_value(op : String, value : Value) -> Value {
       // Any other minus is 0 - x, whose zero is positive.
       Real(n) => Real(0.0 - n)
       _ => Integer(0L)
+    }
+  }
+}
+
+///|
+/// The truth SQLite gives an AND/OR operand without computing it
+/// (ExprAlwaysTrue/ExprAlwaysFalse): an integer literal that fits a 32-bit int,
+/// or TRUE/FALSE that names no column. -1 for every other operand.
+fn literal_truth(e : Expr, ctx : Evaluation) -> Int32 raise SqlError {
+  match e {
+    Literal(Integer(n)) if n >= 0L && n <= 2147483647L =>
+      if n == 0L {
+        0
+      } else {
+        1
+      }
+    TruthLiteral(v) if find_context(ctx, "", if v { "true" } else { "false" })
+      is None => if v { 1 } else { 0 }
+    _ => -1
+  }
+}
+
+///|
+/// sqlite3ExprSimplifiedAndOr: the operand left once a literal operand decides
+/// or drops the other one, applied to the operands first. `e` itself when no
+/// operand goes.
+fn simplified_and_or(e : Expr, ctx : Evaluation) -> Expr raise SqlError {
+  guard e is Binary(op, left, right) && (op == "and" || op == "or") else {
+    return e
+  }
+  let left = simplified_and_or(left, ctx)
+  let right = simplified_and_or(right, ctx)
+  let l = literal_truth(left, ctx)
+  let r = literal_truth(right, ctx)
+  if l == 1 || r == 0 {
+    if op == "and" {
+      right
+    } else {
+      left
+    }
+  } else if r == 1 || l == 0 {
+    if op == "and" {
+      left
+    } else {
+      right
+    }
+  } else {
+    e
+  }
+}
+
+///|
+/// AND/OR as a value, computed the way SQLite codes it (exprCodeTargetAndOr):
+/// both operands are computed, except that a literal operand can settle the
+/// result alone, and an operand that holds a subquery is skipped when the
+/// other one settles the result. The other operand goes first then.
+fn and_or_value(
+  e : Expr,
+  op : String,
+  left : Expr,
+  right : Expr,
+  ctx : Evaluation,
+) -> Value raise SqlError {
+  let simple = simplified_and_or(e, ctx)
+  if !physical_equal(simple, e) {
+    return match truth(evaluate(simple, ctx)) {
+      -1 => Null
+      t => Integer(t.to_int64())
+    }
+  }
+  let settles = if op == "and" { 0 } else { 1 }
+  if has_subquery(left) && !has_subquery(right) {
+    let b = evaluate(right, ctx)
+    if truth(b) == settles {
+      return Integer(settles.to_int64())
+    }
+    binary_value(op, evaluate(left, ctx), b)
+  } else {
+    let a = evaluate(left, ctx)
+    if has_subquery(right) && truth(a) == settles {
+      return Integer(settles.to_int64())
+    }
+    binary_value(op, a, evaluate(right, ctx))
+  }
+}
+
+///|
+/// Whether a condition holds, tested the way SQLite tests a WHERE term, a CASE
+/// WHEN, HAVING, FILTER and a join's ON (sqlite3ExprIfFalse with
+/// SQLITE_JUMPIFNULL): AND and OR stop at the first operand that settles the
+/// test, so a false or NULL operand of AND fails it at once. A LEFT JOIN's ON
+/// passes `literals=false`: SQLite does not fold its literal operands.
+fn holds(
+  e : Expr,
+  ctx : Evaluation,
+  literals~ : Bool = true,
+) -> Bool raise SqlError {
+  !jumps(e, ctx, false, true, literals)
+}
+
+///|
+/// Whether a CHECK constraint passes: it holds or is NULL
+/// (sqlite3ExprIfTrue with SQLITE_JUMPIFNULL).
+fn check_passes(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
+  jumps(e, ctx, true, true, true)
+}
+
+///|
+/// sqlite3ExprIfTrue (`want` true) and sqlite3ExprIfFalse (`want` false):
+/// whether the jump is taken, that is whether `e` is `want`, or NULL when
+/// `on_null`. The operands are computed in the order SQLite computes them and
+/// only until the result is settled.
+fn jumps(
+  e : Expr,
+  ctx : Evaluation,
+  want : Bool,
+  on_null : Bool,
+  literals : Bool,
+) -> Bool raise SqlError {
+  match e {
+    Binary(op, left, right) if op == "and" || op == "or" => {
+      if literals {
+        let simple = simplified_and_or(e, ctx)
+        if !physical_equal(simple, e) {
+          return jumps(simple, ctx, want, on_null, literals)
+        }
+      }
+      if (op == "and") == want {
+        // IfTrue(A AND B) and IfFalse(A OR B) leave as soon as A settles the
+        // other way; a NULL A goes on to B only when NULL does not jump.
+        !jumps(left, ctx, !want, !on_null, literals) &&
+        jumps(right, ctx, want, on_null, literals)
+      } else {
+        jumps(left, ctx, want, on_null, literals) ||
+        jumps(right, ctx, want, on_null, literals)
+      }
+    }
+    Unary("not", x) => jumps(x, ctx, !want, on_null, literals)
+    Binary(op, x, TruthLiteral(v)) if (op == "is" || op == "is not") &&
+      find_context(ctx, "", if v { "true" } else { "false" }) is None => {
+      // x IS TRUE and x IS NOT FALSE hold when x does; IS FALSE and
+      // IS NOT TRUE when x fails. NULL settles IS NOT either way.
+      let negated = op == "is not"
+      jumps(x, ctx, (v != negated) == want, want == negated, literals)
+    }
+    _ => {
+      let t = if literals { literal_truth(e, ctx) } else { -1 }
+      let t = if t >= 0 { t } else { truth(evaluate(e, ctx)) }
+      if t < 0 {
+        on_null
+      } else {
+        (t == 1) == want
+      }
     }
   }
 }

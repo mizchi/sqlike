@@ -132,6 +132,9 @@ fn execute_data_statement(
       }
       // As in UPDATE, every row is tested before the first delete.
       let matched : Array[StoredRow] = []
+      let scope = { ..evaluation(store, params, template), in_lists, }
+      let filter = where_plan(predicate, scope, Some(table))
+      let hoisted = filter.constants_hold(scope)
       for
         candidate in primary_candidates(store, table, predicate, params, name).unwrap_or_else(() => {
             candidate_rows(
@@ -141,7 +144,10 @@ fn execute_data_statement(
             )
           },
         ) {
-        if truth(evaluate(predicate, row_context(candidate))) == 1 {
+        if !hoisted {
+          break
+        }
+        if filter.row_holds(row_context(candidate)) {
           matched.push(candidate)
         }
       }

@@ -173,6 +173,16 @@ fn bind_expression(
     Unary("-", x) if minus_literal(x) is Some(r) => BoundLiteral(Real(-r))
     Unary(op, e) => BoundUnary(op, bind_expression(e, context))
     Binary(op, left, right) => {
+      // A literal operand that settles AND/OR, and an operand that holds a
+      // subquery, keep SQLite's evaluation order in the generic evaluator.
+      if (op == "and" || op == "or") &&
+        (
+          has_subquery(left) ||
+          has_subquery(right) ||
+          !physical_equal(simplified_and_or(e, context), e)
+        ) {
+        return bound_original(e, context)
+      }
       if !comparison_operator(op) {
         return BoundBinary(
           op,
@@ -274,14 +284,74 @@ fn evaluate_bound(
       }
     }
     BoundOriginal(e, metadata) =>
-      evaluate(
-        e,
-        if OPT_ROW_METADATA && FEATURE_ROW_VALUES && !metadata.is_empty() {
-          { ..input.environment(), row_metadata: metadata, }
-        } else {
-          input.environment()
-        },
-      )
+      evaluate(e, bound_original_environment(input, metadata))
+  }
+}
+
+///|
+fn bound_original_environment(
+  input : BoundInput,
+  metadata : Array[PreparedRowMetadata],
+) -> Evaluation {
+  if OPT_ROW_METADATA && FEATURE_ROW_VALUES && !metadata.is_empty() {
+    { ..input.environment(), row_metadata: metadata, }
+  } else {
+    input.environment()
+  }
+}
+
+///|
+/// `where_holds` for a bound WHERE: every top-level AND term is tested, each
+/// the way SQLite tests one.
+fn bound_where_holds(
+  e : BoundExpression,
+  input : BoundInput,
+) -> Bool raise SqlError {
+  match e {
+    BoundBinary("and", a, b) => {
+      let first = bound_where_holds(a, input)
+      bound_where_holds(b, input) && first
+    }
+    BoundOriginal(x, metadata) =>
+      where_holds(x, bound_original_environment(input, metadata))
+    _ => !bound_jumps(e, input, false, true)
+  }
+}
+
+///|
+/// `jumps` for a bound expression. Its AND/OR operands settle nothing by
+/// themselves: `bind_expression` leaves such an AND/OR to the generic one.
+fn bound_jumps(
+  e : BoundExpression,
+  input : BoundInput,
+  want : Bool,
+  on_null : Bool,
+) -> Bool raise SqlError {
+  match e {
+    BoundBinary(op, left, right) if op == "and" || op == "or" =>
+      if (op == "and") == want {
+        !bound_jumps(left, input, !want, !on_null) &&
+        bound_jumps(right, input, want, on_null)
+      } else {
+        bound_jumps(left, input, want, on_null) ||
+        bound_jumps(right, input, want, on_null)
+      }
+    BoundUnary("not", x) => bound_jumps(x, input, !want, on_null)
+    BoundCompare(op, x, _, metadata) if (op == "is" || op == "is not") &&
+      metadata.truth_literal is Some(v) => {
+      let negated = op == "is not"
+      bound_jumps(x, input, (v != negated) == want, want == negated)
+    }
+    BoundOriginal(x, metadata) =>
+      jumps(x, bound_original_environment(input, metadata), want, on_null, true)
+    _ => {
+      let t = truth(evaluate_bound(e, input))
+      if t < 0 {
+        on_null
+      } else {
+        (t == 1) == want
+      }
+    }
   }
 }
 

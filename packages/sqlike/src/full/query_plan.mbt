@@ -283,6 +283,14 @@ fn simple_relation(
       target is None &&
       !(select.predicate is Literal(Integer(1L)))
     )
+  let filter = where_plan(
+    select.predicate,
+    { ..context, row: layout, },
+    Some(table),
+  )
+  if test_predicate && !filter.constants_hold({ ..context, row: layout, }) {
+    return Some({ rows, template: output_template, })
+  }
   let mut skipped = 0L
   let count = candidates.end - candidates.start
   let first = if candidates.reverse {
@@ -321,7 +329,7 @@ fn simple_relation(
         []
       },
     }
-    if test_predicate && truth(evaluate(select.predicate, ctx)) != 1 {
+    if test_predicate && !filter.row_holds(ctx) {
       continue
     }
     if skipped < offset.max(0L) {

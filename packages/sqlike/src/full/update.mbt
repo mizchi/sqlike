@@ -125,12 +125,24 @@ fn execute_update(
   // SQLite evaluates the whole WHERE before the first write, so its subqueries
   // and the rows it tests are never the ones this statement or a trigger wrote.
   let matched : Array[StoredRow] = []
-  for candidate in candidates {
-    let matches = match prepared_update {
-      Some(plan) => evaluate_bound(plan.predicate, bound_input(candidate))
-      None => evaluate(predicate, bound_input(candidate).environment())
+  let scope = evaluation(store, params, template)
+  let filter = where_plan(predicate, scope, Some(table))
+  // A prepared plan binds against this layout alone; inside a trigger the
+  // terms read NEW/OLD and stay generic.
+  let ordered = if filter.ordered && prepared_update is Some(_) {
+    Some(filter.terms.map(t => bind_expression(t, scope)))
+  } else {
+    None
+  }
+  for candidate in (if filter.constants_hold(scope) { candidates } else { [] }) {
+    let matches = match (ordered, prepared_update) {
+      (Some(terms), _) =>
+        terms.all(t => bound_where_holds(t, bound_input(candidate)))
+      (None, Some(plan)) =>
+        bound_where_holds(plan.predicate, bound_input(candidate))
+      (None, None) => filter.row_holds(bound_input(candidate).environment())
     }
-    if truth(matches) == 1 {
+    if matches {
       matched.push(candidate)
     }
   }

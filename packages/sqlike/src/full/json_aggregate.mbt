@@ -16,7 +16,7 @@ fn json_aggregate(
   let object : Array[(String, SqlJson)] = []
   for row in ctx.group.unwrap_or([ctx.row]) {
     let here = { ..ctx, row, group: None, }
-    if predicate is Some(p) && truth(evaluate(p, here)) != 1 {
+    if predicate is Some(p) && !holds(p, here) {
       continue
     }
     let value = evaluate(arg, here)

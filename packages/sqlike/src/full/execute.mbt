@@ -506,7 +506,7 @@ fn check_row(
   if !table.checks.is_empty() {
     let ctx = evaluation(store, params, row_environment(table, row, table.name))
     for check in table.checks {
-      if truth(evaluate(check, ctx)) == 0 {
+      if !check_passes(check, ctx) {
         fail("CHECK constraint failed: " + table.name)
       }
     }

@@ -759,7 +759,7 @@ fn json_subtype(expr : Expr, ctx : Evaluation) -> Bool raise SqlError {
     Call("iif", args) | Call("if", args) => {
       let mut index = 0
       while index + 1 < args.length() {
-        if truth(evaluate(args[index], ctx)) == 1 {
+        if holds(args[index], ctx) {
           return json_subtype(args[index + 1], ctx)
         }
         index += 2

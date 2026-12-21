@@ -518,7 +518,11 @@ fn json_table_join(
     let mut matched = false
     for right in json_table_rows(source, { ..context, row: left, }, budget) {
       let joined = left + right
-      if truth(evaluate(condition, { ..context, row: joined, })) == 1 &&
+      if where_holds(
+          condition,
+          { ..context, row: joined, },
+          literals=!source.left,
+        ) &&
         using_matches(left, right, pairs, context) {
         output.push(using_row(source, left, right, pairs))
         matched = true

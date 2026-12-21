@@ -461,6 +461,8 @@ fn select_relation_in(
         )
         let pairs = using_pairs(source, template, empty)
         let track_right = FEATURE_OUTER_JOIN && source.right == Some(true)
+        // SQLite folds no literal operand of an outer join's ON.
+        let outer_on = source.left || track_right
         let empty_left = if track_right {
           template.map(b => { ..b, value: Null, })
         } else {
@@ -477,8 +479,11 @@ fn select_relation_in(
           let mut matched = false
           for ri, row in right {
             let joined = left + row
-            if truth(evaluate(source.on, { ..context, ctes, row: joined, })) ==
-              1 &&
+            if where_holds(
+                source.on,
+                { ..context, ctes, row: joined, },
+                literals=!outer_on,
+              ) &&
               using_matches(left, row, pairs, context) {
               next.push(using_row(source, left, row, pairs))
               matched = true
@@ -516,9 +521,12 @@ fn select_relation_in(
     stream_selection_rows(select, base, input, stream)
     return { rows: [], template: output_template, }
   }
-  input = input.filter(row => {
-    truth(evaluate(select.predicate, { ..base, row, })) == 1
-  })
+  let filter = where_plan(select.predicate, base, scanned_table(select, base))
+  input = if filter.constants_hold(base) {
+    input.filter(row => filter.row_holds({ ..base, row, }))
+  } else {
+    []
+  }
   // Legacy catalogs store a top-level row_number() as RowNumber; it is the
   // window row_number() OVER (ORDER BY …) in its place.
   let expressions = select.projections.map(p => {
@@ -645,7 +653,7 @@ fn select_relation_in(
       position: contexts.length(),
       window_values: Map([]),
     }
-    if truth(evaluate(select.having, ctx)) == 1 {
+    if holds(select.having, ctx) {
       contexts.push(ctx)
     }
   }
