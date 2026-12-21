@@ -232,6 +232,34 @@ fn bytes_compare(a : Bytes, b : Bytes) -> Int32 {
 }
 
 ///|
+/// `bytes_compare` of the UTF-8 encodings of `a` and `b`, without encoding
+/// them. Before the first code unit that differs both encode the same, and
+/// there a code unit outside a surrogate pair is its code point, which UTF-8
+/// orders the same way. A surrogate there or at the end of the shorter string
+/// takes the encoding, which decides what an unpaired one becomes.
+fn text_compare(a : String, b : String) -> Int32 {
+  let surrogate = (unit : UInt16) => {
+    let u = unit.to_int()
+    u >= 0xD800 && u <= 0xDFFF
+  }
+  let n = a.length().min(b.length())
+  let mut i = 0
+  while i < n && a[i] == b[i] {
+    i += 1
+  }
+  if i < n {
+    let x = a[i]
+    let y = b[i]
+    if !surrogate(x) && !surrogate(y) && (i == 0 || !surrogate(a[i - 1])) {
+      return if x < y { -1 } else { 1 }
+    }
+  } else if n == 0 || !surrogate(a[n - 1]) {
+    return a.length().compare(b.length())
+  }
+  bytes_compare(@utf8.encode(a), @utf8.encode(b))
+}
+
+///|
 /// Avoid rounding an Int64 to Double before comparison at the 2^53/2^63 edges.
 fn integer_real_compare(i : Int64, r : Double) -> Int32 {
   if r >= 9223372036854775808.0 {
@@ -268,17 +296,13 @@ fn compare_value(a : Value, b : Value, collation : String) -> Int32 {
       if collation == "nocase" {
         return nocase_compare(a, b)
       }
-      let a = if collation == "rtrim" {
-        a.trim_end(chars=" ").to_owned()
-      } else {
-        a
+      if collation == "rtrim" {
+        return text_compare(
+          a.trim_end(chars=" ").to_owned(),
+          b.trim_end(chars=" ").to_owned(),
+        )
       }
-      let b = if collation == "rtrim" {
-        b.trim_end(chars=" ").to_owned()
-      } else {
-        b
-      }
-      bytes_compare(@utf8.encode(a), @utf8.encode(b))
+      text_compare(a, b)
     }
     (Blob(a), Blob(b)) => bytes_compare(a, b)
     _ => rank(a).compare(rank(b))

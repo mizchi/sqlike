@@ -136,10 +136,10 @@ fn execute_update(
   }
   // A row a trigger changed is still updated from its current values; a row a
   // trigger deleted is skipped. WHERE is not tested again.
-  for candidate in matched {
+  let write = (candidate : StoredRow) => {
     let row = if rereads {
       guard reread_target_row(store, table, candidate) is Some(current) else {
-        continue
+        return
       }
       current
     } else {
@@ -178,5 +178,56 @@ fn execute_update(
       rows.push(result)
     }
   }
+  // SQLite writes the targets in scan order (rowid, or the PRIMARY KEY index
+  // of a WITHOUT ROWID table), which RETURNING, triggers, foreign key actions
+  // and each row's UNIQUE checks follow.
+  write_targets(
+    store,
+    table,
+    if update_order_seen(store, table, columns, setters, returning, rereads) {
+      scan_order(store, table, matched)
+    } else {
+      matched
+    },
+    write,
+  )
   rows
+}
+
+///|
+/// Whether the order UPDATE writes its targets in can show in more than which
+/// failure it reports. RETURNING, triggers and foreign key actions see it. A
+/// conflict clause, a SET subquery (which sees the rows written before it) or a
+/// UNIQUE key that may change (also through a generated column, an expression
+/// or a partial index) makes one row's outcome depend on the rows before it.
+fn update_order_seen(
+  store : Store,
+  table : Table,
+  columns : Array[String],
+  setters : Array[(String, Expr)],
+  returning : Array[Projection],
+  rereads : Bool,
+) -> Bool raise SqlError {
+  if rereads ||
+    !returning.is_empty() ||
+    store.triggers.conflict_override is Some(_) ||
+    setters.length() != columns.length() ||
+    setters.any(setter => has_subquery(setter.1)) {
+    return true
+  }
+  let changed = table.columns.map(column => {
+    FEATURE_GENERATED_COLUMNS && generated_column(column)
+  })
+  for name in columns {
+    let key = identifier(name)
+    // The rowid is a key of its own.
+    guard table.columns.search_by(c => identifier(c.name) == key) is Some(i) else {
+      return true
+    }
+    changed[i] = true
+  }
+  unique_indexes(store, table).any(index => {
+    index.predicate is Some(_) ||
+    index.parts.any(part => part.column < 0 || changed[part.column])
+  })
 }
