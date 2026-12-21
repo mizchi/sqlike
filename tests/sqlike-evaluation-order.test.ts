@@ -181,6 +181,23 @@ const indexed: Group = [
   [],
 ];
 
+// SQLite's constant propagation: in a SELECT, `column = constant` fixes the
+// column in the other WHERE terms, and a term that then reads no column is
+// tested once before the scan with the constant. On a table with an index,
+// whose terms are all tested on each row, it is not tested on the rows.
+const propagated: Group = [
+  [
+    `SELECT id FROM q WHERE c = '{}' AND json(c) IS NOT NULL`,
+    `SELECT id FROM q WHERE x = 1 AND abs(x) > 0`,
+    `SELECT count(*) FROM q WHERE x = 1 AND abs(x) > 0`,
+    `SELECT id FROM q WHERE c = '{}' AND x = 1 AND json(c) || abs(x) IS NOT NULL`,
+    `SELECT (SELECT id FROM q WHERE x = 1 AND abs(x) > 0)`,
+    `SELECT id FROM q WHERE c = '{}' AND x = c || '' AND abs(x) >= 0`,
+  ],
+  ["CREATE TABLE q(id INTEGER PRIMARY KEY, c TEXT, x INT)", "CREATE INDEX qc ON q(c)"],
+  ["INSERT INTO q VALUES(1, 'bad', -9223372036854775808), (2, '{}', 1)"],
+];
+
 const cases: [string, string[]][] = [
   [
     "a literal that does not fit 32 bits, -0, 0.0 or '0' settles nothing",
@@ -362,6 +379,56 @@ const cases: [string, string[]][] = [
       `SELECT * FROM q ORDER BY id`,
     ],
   ],
+  [
+    // Constant propagation needs a top-level `=` between a bare column and a
+    // constant without affinity under BINARY, and repeats while it fixes a
+    // column, so a constant may read a column it fixed. It gives the constant
+    // the column's affinity, fixes a BLOB column only as a comparison operand,
+    // computes a constant only for a term it tests, and runs in SELECT,
+    // INSERT SELECT and a key lookup, not in UPDATE or DELETE.
+    "a WHERE term that an equality fixes is tested before the rows",
+    [
+      "CREATE TABLE f(id INTEGER PRIMARY KEY, c TEXT, x INT, y, z TEXT COLLATE NOCASE)",
+      "CREATE TABLE fe(id INTEGER PRIMARY KEY, c TEXT, x INT, y, z TEXT COLLATE NOCASE)",
+      "INSERT INTO f VALUES(1, 'bad', 1, 1, 'bad')",
+      `SELECT * FROM f WHERE c = 'x' AND json(c)`,
+      `SELECT * FROM f WHERE json(c) AND 'x' = c`,
+      `SELECT * FROM f WHERE c = '1' AND json(c)`,
+      `SELECT * FROM fe WHERE c = 'x' AND json(c)`,
+      `SELECT count(*) FROM f WHERE c = 'x' AND json(c)`,
+      `SELECT * FROM f WHERE c = 'x' AND json(c) LIMIT 0`,
+      `SELECT * FROM f WHERE c = 'x' AND c = 'y' AND json(c)`,
+      `SELECT * FROM f WHERE c IS 'x' AND json(c)`,
+      `SELECT * FROM f WHERE c = 'x' COLLATE NOCASE AND json(c)`,
+      `SELECT * FROM f WHERE c COLLATE BINARY = 'x' AND json(c)`,
+      `SELECT * FROM f WHERE z = 'x' AND json(z)`,
+      `SELECT * FROM f WHERE z = 'x' COLLATE BINARY AND json(z)`,
+      `SELECT * FROM f WHERE c = CAST('x' AS TEXT) AND json(c)`,
+      `SELECT * FROM f WHERE c = upper('x') AND json(c)`,
+      `SELECT * FROM f WHERE c = 'x' AND (json(c) OR 1)`,
+      `SELECT * FROM f WHERE c = 'x' AND json(c || x)`,
+      `SELECT * FROM f WHERE c = 'x' AND x = 1 AND json(c || x)`,
+      `SELECT * FROM f WHERE x = '-9223372036854775808' AND abs(x)`,
+      `SELECT * FROM f WHERE c = -9223372036854775808 AND abs(c)`,
+      `SELECT * FROM f WHERE y = -9223372036854775808 AND abs(y)`,
+      `SELECT * FROM f WHERE y = 'x' AND y > json('bad')`,
+      `SELECT * FROM f WHERE id = -9223372036854775808 AND abs(rowid)`,
+      `SELECT * FROM f WHERE id = 9 AND json('bad')`,
+      `SELECT * FROM f WHERE 1 = 0 AND x = abs(-9223372036854775808) AND abs(x)`,
+      `SELECT * FROM fe WHERE x = abs(-9223372036854775808) AND c = '1' AND json(c)`,
+      `SELECT * FROM f WHERE c = 'x' AND x = c || '' AND json(x)`,
+      `SELECT * FROM f WHERE x = c || '' AND c = 'x' AND json(x)`,
+      `SELECT * FROM f WHERE c = 'x' AND x = likely(c) AND json(x)`,
+      `SELECT * FROM f WHERE c = 'x' AND x = c AND json(x)`,
+      `SELECT * FROM fe WHERE c = 'x' AND x = c || '' AND json(x)`,
+      `SELECT * FROM f WHERE likely(c = 'x' AND json(c))`,
+      `SELECT (SELECT 1 FROM f WHERE c = 'x' AND json(c))`,
+      `INSERT INTO fe SELECT * FROM f WHERE c = 'x' AND json(c)`,
+      `UPDATE f SET x = 2 WHERE c = 'x' AND json(c)`,
+      `DELETE FROM f WHERE c = 'x' AND json(c)`,
+      `SELECT * FROM f`,
+    ],
+  ],
 ];
 
 test("AND, OR and conditions compute only the operands SQLite computes", async () => {
@@ -401,6 +468,10 @@ test("LIMIT and OFFSET leave unread the rows SQLite does not read", async () => 
 
 test("a partial index tests its WHERE as a condition on every path", async () => {
   await compareSixQueries(...indexed);
+});
+
+test("a WHERE term that an equality fixes is tested before the rows on every path", async () => {
+  await compareSixQueries(...propagated);
 });
 
 test("a partial index exported to SQLite holds the rows its WHERE admits", async () => {
@@ -467,7 +538,7 @@ test("UNION ALL arms that share the LIMIT keep the 100,000-row result limit", ()
 test("SQLite 3.53.4 and 3.54.1 agree on every statement", async () => {
   const sqlite = await sqlite3InitModule();
   const groups = [
-    ...[operands, terms, rows, indexed].map(([queries, schema, seed]) => [...schema, ...seed, ...queries]),
+    ...[operands, terms, rows, indexed, propagated].map(([queries, schema, seed]) => [...schema, ...seed, ...queries]),
     ...cases.map(([, statements]) => statements),
   ];
   for (const statements of groups) {

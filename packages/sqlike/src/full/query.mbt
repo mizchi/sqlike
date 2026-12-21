@@ -548,7 +548,7 @@ fn select_relation_in(
     select
   }
   let scan = scanned_table(select, base)
-  let filter = where_plan(select.predicate, base, scan)
+  let filter = where_plan(select.predicate, base, scan, propagate=true)
   input = if !filter.constants_hold(base) {
     []
   } else if (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&

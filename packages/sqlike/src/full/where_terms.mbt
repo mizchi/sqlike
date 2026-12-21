@@ -7,6 +7,9 @@
 /// tested on each row.
 priv struct WherePlan {
   constants : Array[Expr]
+  /// For each constant term, the bindings of the FROM's row that SQLite's
+  /// constant propagation fixes in it, with their constants.
+  fixed : Array[Array[(Int32, Expr)]]
   terms : Array[Expr]
   /// SQLite's order of the row terms is known: it scans one table without an
   /// index and tests the terms in clause order, so a row stops at the first
@@ -58,19 +61,32 @@ fn where_holds(
 ///|
 /// The plan of a WHERE over `ctx.row`, the template of the SELECT's FROM.
 /// `scan` is the table SQLite scans when the FROM is one table it reads in
-/// rowid or primary-key order; the plan is ordered only then.
+/// rowid or primary-key order; the plan is ordered only then. A SELECT
+/// `propagate`s constants into its terms, an UPDATE or DELETE does not.
 fn where_plan(
   predicate : Expr,
   ctx : Evaluation,
   scan : Table?,
+  propagate~ : Bool = false,
 ) -> WherePlan raise SqlError {
   let split = []
   where_split(predicate, split)
+  let columns = if propagate &&
+    predicate is Binary("and", _, _) &&
+    scan is Some(table) {
+    propagated_columns(predicate, split, ctx, table)
+  } else {
+    []
+  }
   let constants = []
+  let fixed = []
   let terms = []
-  for term in split {
-    if ctx.row.is_empty() || (!has_subquery(term) && constant_term(term, ctx)) {
+  for i, term in split {
+    let reads = []
+    if ctx.row.is_empty() ||
+      (!has_subquery(term) && constant_term(term, ctx, columns~, own=i, reads~)) {
       constants.push(term)
+      fixed.push(reads)
     } else {
       terms.push(term)
     }
@@ -80,7 +96,7 @@ fn where_plan(
   let ordered = scan is Some(table) &&
     !secondary_indexed(ctx.store, table) &&
     !terms.any(has_subquery)
-  { constants, terms, ordered, }
+  { constants, fixed, terms, ordered, }
 }
 
 ///|
@@ -89,7 +105,24 @@ fn WherePlan::constants_hold(
   plan : WherePlan,
   ctx : Evaluation,
 ) -> Bool raise SqlError {
-  for term in plan.constants {
+  for i, term in plan.constants {
+    // A term constant propagation fixes reads the constants it was given,
+    // with the affinity of their columns, computed only when it is tested.
+    // A constant that reads fixed columns comes after theirs.
+    let ctx = if plan.fixed[i].is_empty() {
+      ctx
+    } else {
+      let row = ctx.row.copy()
+      let fixed = { ..ctx, row, }
+      for read in plan.fixed[i] {
+        let b = row[read.0]
+        row[read.0] = {
+          ..b,
+          value: apply_affinity(evaluate(read.1, fixed), b.affinity),
+        }
+      }
+      fixed
+    }
     if !holds(term, ctx) {
       return false
     }
@@ -116,16 +149,54 @@ fn WherePlan::row_holds(
 
 ///|
 /// Whether a term reads nothing of the row: every column it names resolves
-/// outside the SELECT, and it calls no function whose value changes between
-/// calls (SQLite tests such a term on each row). Anything unknown reads the row.
-fn constant_term(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
+/// outside the SELECT or is one of the `columns` constant propagation fixes
+/// (not in the term `own` that fixes it), and it calls no function whose
+/// value changes between calls (SQLite tests such a term on each row).
+/// Anything unknown reads the row. The fixed columns it reads go to `reads`.
+/// A column of BLOB affinity is fixed only as an operand of a comparison,
+/// the right one when the left has no TEXT affinity (bHasAffBlob).
+fn constant_term(
+  e : Expr,
+  ctx : Evaluation,
+  columns~ : Array[(Expr, Int32)?] = [],
+  own~ : Int32 = -1,
+  reads~ : Array[(Int32, Expr)] = [],
+  operand~ : Bool = false,
+) -> Bool raise SqlError {
+  fn go(x : Expr, operand : Bool) -> Bool raise SqlError {
+    constant_term(x, ctx, columns~, own~, reads~, operand~)
+  }
+
   let operands = match e {
     Literal(_) | Parameter(_) | CurrentTime(_) => return true
     Column(q, n) =>
-      return find_binding(ctx.row, q, n) is None &&
-        find_context(ctx, q, n) is Some(_)
+      return match find_binding(ctx.row, q, n) {
+        None => find_context(ctx, q, n) is Some(_)
+        Some(b) => {
+          let i = ctx.row
+            .search_by(x => x.qualifier == b.qualifier && x.name == b.name)
+            .unwrap_or(-1)
+          guard i >= 0 &&
+            i < columns.length() &&
+            columns[i] is Some((value, term)) &&
+            term != own &&
+            (operand || b.affinity != "blob") else {
+            return false
+          }
+          ignore(constant_term(value, ctx, columns~, own=term, reads~))
+          reads.push((i, value))
+          true
+        }
+      }
     TruthLiteral(v) =>
       return find_binding(ctx.row, "", if v { "true" } else { "false" }) is None
+    Binary("=" | "==" | "<" | "<=" | ">" | ">=" | "is", a, b) =>
+      return go(a, true) &&
+        go(
+          b,
+          !(b is Column(_, _)) ||
+          (expression_affinity(a, ctx) catch { _ => "" }) != "text",
+        )
     Unary(_, x) | Collate(x, _) | Cast(x, _) => [x]
     Binary(_, a, b) => [a, b]
     Between(x, a, b) => [x, a, b]
@@ -143,11 +214,80 @@ fn constant_term(e : Expr, ctx : Evaluation) -> Bool raise SqlError {
     _ => return false
   }
   for x in operands {
-    if !constant_term(x, ctx) {
+    if !go(x, false) {
       return false
     }
   }
   true
+}
+
+///|
+/// SQLite's constant propagation in a SELECT (propagateConstants): in a WHERE
+/// whose top is AND, a top-level term `column = constant` that compares a
+/// column of the FROM under BINARY with a constant of no affinity (no
+/// subquery, CAST, volatile function or column but fixed ones) fixes that
+/// column, with its affinity, in the other terms. A column takes the last such
+/// term (findConstInWhere); IS fixes nothing, and the rowid and an INTEGER
+/// PRIMARY KEY are one column. SQLite repeats this while it fixes a column, so
+/// a constant may read the columns an earlier pass fixed (`d = c || ''`).
+/// Each fixed binding of `ctx.row` has its constant and its term.
+fn propagated_columns(
+  predicate : Expr,
+  terms : Array[Expr],
+  ctx : Evaluation,
+  table : Table,
+) -> Array[(Expr, Int32)?] raise SqlError {
+  let columns = Array::make(ctx.row.length(), None)
+  let ipk = integer_primary(table)
+  fn rowid(b : Binding) -> Bool {
+    b.hidden ||
+    (ipk >= 0 && matches_identifier(b.name, table.columns[ipk].name))
+  }
+
+  // findConstInWhere does not look through likely() or COLLATE.
+  let direct = []
+  fn top(e : Expr) -> Unit {
+    if e is Binary("and", a, b) {
+      top(a)
+      top(b)
+    } else {
+      direct.push(e)
+    }
+  }
+
+  top(predicate)
+  let free = { ..ctx, outer: [], }
+  let mut changed = true
+  while changed {
+    changed = false
+    let known = columns.copy()
+    for t = terms.length() - 1; t >= 0; t = t - 1 {
+      guard terms[t] is Binary("=" | "==", a, b) &&
+        direct.any(x => physical_equal(x, terms[t])) else {
+        continue
+      }
+      for side in [(a, b), (b, a)] {
+        guard side.0 is Column(q, n) &&
+          find_binding(ctx.row, q, n) is Some(c) &&
+          !(skip_collations(side.1) is (Cast(_, _) | Column(_, _))) &&
+          constant_term(side.1, free, columns=known, own=t) &&
+          comparison_collation(a, b, ctx) == "binary" else {
+          continue
+        }
+        for i, x in ctx.row {
+          if columns[i] is None &&
+            (
+              (x.qualifier == c.qualifier && x.name == c.name) ||
+              (rowid(c) && rowid(x))
+            ) {
+            columns[i] = Some((side.1, t))
+            changed = true
+          }
+        }
+      }
+    }
+  }
+  columns
 }
 
 ///|

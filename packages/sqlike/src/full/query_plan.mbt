@@ -287,6 +287,7 @@ fn simple_relation(
     select.predicate,
     { ..context, row: layout, },
     Some(table),
+    propagate=true,
   )
   if test_predicate && !filter.constants_hold({ ..context, row: layout, }) {
     return Some({ rows, template: output_template, })

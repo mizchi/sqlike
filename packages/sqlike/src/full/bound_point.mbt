@@ -5,6 +5,8 @@ priv struct PreparedPoint {
   columns : Array[RowProjection]?
   projection : BoundProjection
   predicate : BoundExpression
+  /// The terms SQLite tests before the lookup, constant propagation's too.
+  filter : WherePlan
   access : BoundAccess
   limit : BoundValue
   offset : BoundValue
@@ -52,6 +54,7 @@ fn prepare_point(
     columns,
     projection: bind_projection(select.projections, context),
     predicate: bind_expression(select.predicate, context),
+    filter: where_plan(select.predicate, context, Some(table), propagate=true),
     access,
     limit,
     offset,
@@ -92,6 +95,10 @@ fn execute_bound_point(
     return None
   }
   if limit == 0L {
+    return Some([])
+  }
+  if !plan.filter.constants.is_empty() &&
+    !plan.filter.constants_hold(evaluation(store, params, plan.layout)) {
     return Some([])
   }
   let table = store.tables[plan.table_slot]
