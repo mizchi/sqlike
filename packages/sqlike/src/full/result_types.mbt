@@ -1424,11 +1424,12 @@ fn pragma_types(name : String) -> Array[SqlType] {
     "table_xinfo" => [i, t, t, i, maybe, i, i]
     "foreign_key_list" => [i, i, t, t, maybe, t, t, t]
     "foreign_key_check" => [t, plain_type(TYPE_INTEGER | TYPE_NULL), t, i]
-    "encoding" => [t]
+    "encoding" | "journal_mode" => [t]
     "recursive_triggers"
     | "foreign_keys"
     | "defer_foreign_keys"
-    | "schema_version" => [i]
+    | "schema_version"
+    | "user_version" => [i]
     _ => []
   }
 }

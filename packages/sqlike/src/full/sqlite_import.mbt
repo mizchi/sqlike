@@ -341,6 +341,8 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
     fail("unsupported SQLite schema cookie range")
   }
   candidate.cookie = cookie.to_int()
+  // The user version is a signed big-endian word.
+  candidate.user_version = disk_cursor(data, 60, 64).word().to_int()
   let max_root = disk_cursor(data, 52, 56).word()
   guard max_root == 0L || max_root == largest.to_int64() else {
     fail("corrupt SQLite: largest root page")

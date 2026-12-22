@@ -95,6 +95,7 @@ fn dirty_replace(
 priv struct FlushMetadata {
   encoding : Int32?
   cookie : Int32
+  user_version : Int32?
   changes : Int32
   last_rowid : Int64
   foreign_keys : Bool
@@ -117,6 +118,11 @@ pub fn database_delta(db : Database, force_snapshot : Bool) -> String {
     let meta : FlushMetadata = {
       encoding: store.encoding,
       cookie: store.cookie,
+      user_version: if store.user_version == 0 {
+        None
+      } else {
+        Some(store.user_version)
+      },
       changes: store.changes,
       last_rowid: store.last_rowid,
       foreign_keys: store.foreign_keys,
@@ -243,6 +249,7 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
     table.sequence = sequence
     table.sequence_present = present
   }
+  store.user_version = meta.user_version.unwrap_or(0)
   store.changes = meta.changes
   store.last_rowid = meta.last_rowid
   store.foreign_keys = meta.foreign_keys

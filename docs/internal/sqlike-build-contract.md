@@ -133,10 +133,10 @@ SMT-LIBは`generated/build-graph/contract.smt2`、検証結果とsource hashは`
 | 実行＋host transaction | 334.14 KiB | 66.38 KiB | 305.25 KiB | 98.61 KiB |
 | 実行＋delta | 352.47 KiB | 68.89 KiB | 320.95 KiB | 102.93 KiB |
 
-標準APIは15 exportを維持します。`snapshotChunks`と`snapshotIncremental`は独立した任意APIで、選ばない場合はbinary codecを残しません。実行専用版は`apiCapabilities: []`で4 exportへ絞り、`snapshot`なしのopenから画像復元経路も除去します。文単位のrollbackは維持し、公開APIの削減をSQLの意味上の機能制限と混同しません。host・catalogは別で、Programデータは未圧縮13,017 Bです。`just measure-crud-size`で再現できます。[測定条件・4文のcatalog・hash](../../measurements/sqlike-crud-size-current.json)。
+標準APIは15 exportを維持します（乱数の種の`aot_seed_random`を加えた現在は16 export、実行専用版は5 export）。`snapshotChunks`と`snapshotIncremental`は独立した任意APIで、選ばない場合はbinary codecを残しません。実行専用版は`apiCapabilities: []`で4 exportへ絞り、`snapshot`なしのopenから画像復元経路も除去します。文単位のrollbackは維持し、公開APIの削減をSQLの意味上の機能制限と混同しません。host・catalogは別で、Programデータは未圧縮13,017 Bです。`just measure-crud-size`で再現できます。[測定条件・4文のcatalog・hash](../../measurements/sqlike-crud-size-current.json)。
 
 同じソース・catalog・索引 / optimizer設定の標準15 exportと実行専用4 exportを比較すると、JSは358.84→333.26 KiB、Brotliは69.74→66.16 KiB。JS約7.1% / Brotli約5.1%の削減です。以前の403.42 KiBの記録とは再リンク時の定数・export配置が異なるため、API除去の効果は今回の同条件対照で判断します。
 
 JSのengine＋hostを一度にbundleしたサイズも記録しました。標準15 export＋従来のportable hostは360.60 KiB / Brotli 70.41 KiB、deltaなし12 export＋同hostは342.77 KiB / Brotli 68.18 KiB、4 export＋execute-only hostは335.00 KiB / Brotli 66.85 KiBです。catalogは除外し、全bundleのCRUD、従来hostのrestore / transaction rollbackも検査します。個々のcapabilityの増分や圧縮値を加算して総量を推定しません。
 
-公開APIの選択は[利用方法](../build-targets.md#aotの公開apiを選ぶ)を参照。portable AOTだけが選択対象で、JS native AOTの14 exportと既定のportable 15 exportは維持します。source emitterも同じグラフから公開関数・型付きStatement methodを選択し、外部consumerから省いたAPIを呼べないことを検査します。
+公開APIの選択は[利用方法](../build-targets.md#aotの公開apiを選ぶ)を参照。portable AOTだけが選択対象で、JS native AOTの15 exportと既定のportable 16 export（どちらも`aot_seed_random`を含む）は維持します。source emitterも同じグラフから公開関数・型付きStatement methodを選択し、外部consumerから省いたAPIを呼べないことを検査します。

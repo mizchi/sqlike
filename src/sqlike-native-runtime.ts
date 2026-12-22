@@ -1,4 +1,5 @@
 import type { Value } from "./contract.ts";
+import { seedRandom } from "./sqlike-random.ts";
 
 export interface NativeExecution {
   names: string[];
@@ -18,6 +19,8 @@ export interface NativeAotRuntime<Database = unknown, Query = unknown> {
   restore(db: Database, image: string): string;
   snapshot(db: Database): string;
   set_clock(db: Database, milliseconds: string): string;
+  /** Keys random(); absent in runtimes without it, where random() fails. */
+  seed_random?(seed: string): string;
   clone(db: Database): Database;
   copy_connection_state(target: Database, source: Database): string;
 }
@@ -52,6 +55,8 @@ export function openNativeCompiled<Database, Query>(
     if (result.error) throw Object.assign(Error(result.error), { code: result.code });
     return result as T;
   };
+  // Keyed before the engine reads an image, as before every statement.
+  seedRandom(runtime, runtime.seed_random);
   let db: Database | undefined = runtime.open(artifact, image), closed = false, active = false;
   const alive = () => { if (closed) throw Error("Sqlike connection is closed"); };
   const current = (): Database => { alive(); return db!; };
@@ -60,6 +65,7 @@ export function openNativeCompiled<Database, Query>(
     alive();
     const now = (options.clock ?? Date.now)();
     if (!Number.isFinite(now)) throw Error("clock must return finite milliseconds");
+    seedRandom(runtime, runtime.seed_random);
     checked(runtime.set_clock(current(), String(now)));
   };
   type OwnedStatement = NativeCompiledStatement & { invalidate(): void };
@@ -122,7 +128,7 @@ export function openNativeCompiled<Database, Query>(
       return runtime.execute_typed(current(), name, params);
     },
     dump() { return runtime.snapshot(current()); },
-    restore(image) { checked(runtime.restore(current(), image)); },
+    restore(image) { seedRandom(runtime, runtime.seed_random); checked(runtime.restore(current(), image)); },
     transaction<T>(body: () => T): T {
       alive();
       if (active) throw Error("nested Sqlike transaction");

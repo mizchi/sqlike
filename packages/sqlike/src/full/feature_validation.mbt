@@ -10,6 +10,13 @@ fn validate_table_features(table : Table) -> Unit raise SqlError {
   if !table.foreign_keys.is_empty() && !FEATURE_FOREIGN_KEYS {
     fail("feature disabled: foreignKeys")
   }
+  if CAP_FUNCTION_RANDOM && random_check(table) is Some(name) {
+    fail(
+      "unsupported " +
+      name +
+      "() in a CHECK: SQLike checks stored rows again when it restores them",
+    )
+  }
 }
 
 ///|

@@ -113,11 +113,11 @@ optimizerはSQLの意味上の機能とは別です。必要な意味上の機�
 
 ## AOTの公開APIを選ぶ
 
-portable AOTでは`apiCapabilities`で公開するAPIを選べます。省略時は従来の15 exportを維持し、`[]`では実行用の4 exportだけを残します。SQLの対応機能と公開APIは別に選びます。
+portable AOTでは`apiCapabilities`で公開するAPIを選べます。省略時は従来の15 exportに`aot_seed_random`を加えた16 export、`[]`では実行用の5 exportだけを残します。SQLの対応機能と公開APIは別に選びます。
 
 | capability | 追加するAPI |
 | --- | --- |
-| `execute`（常に有効） | `aot_open` / `aot_info` / `aot_set_clock` / `aot_execute` |
+| `execute`（常に有効） | `aot_open` / `aot_info` / `aot_set_clock` / `aot_seed_random` / `aot_execute` |
 | `prepared` | query情報、SELECT handleのprepare / execute / finalize。MoonBitの型付きConnection / Statement API |
 | `snapshot` | dump / restore、open時の保存画像の読込 |
 | `snapshotChunks`（任意） | `snapshot`に加えbinary行chunkのsnapshot / restoreとbytes accessor |
@@ -146,7 +146,7 @@ Wasm GCでは`aotExecutorWasm(instance.exports)`を渡します。必要なABI�
 
 従来の`openPortableCompiled`を使いながらdeltaだけを除く場合は、`apiCapabilities: ['prepared', 'snapshot', 'transaction']`を指定します。各APIを単独で選んだ場合はraw関数を使えます。MoonBitソース出力も同じ選択に従い、型付き`Connection::prepare`を使う場合は`prepared`を含めます。`snapshot`なしのruntimeへopen時の画像を渡すと拒否し、生成JSの型も空文字だけを許可します。
 
-この選択はportable AOTが対象です。SQL / defined / `nativeResults: true`へ`apiCapabilities`を指定すると拒否します。JS native AOTは既存の14 exportを維持します。`transaction`はhost側の機能であり、catalogに登録したBEGIN / COMMIT等のSQL対応範囲を変える指定ではありません。
+この選択はportable AOTが対象です。SQL / defined / `nativeResults: true`へ`apiCapabilities`を指定すると拒否します。JS native AOTは既存の14 exportに`aot_seed_random`を加えた15 exportを維持します。`transaction`はhost側の機能であり、catalogに登録したBEGIN / COMMIT等のSQL対応範囲を変える指定ではありません。
 
 ## 検証範囲
 

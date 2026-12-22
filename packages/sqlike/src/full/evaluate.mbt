@@ -690,6 +690,22 @@ fn evaluate_call(
       }
       Integer(ctx.store.last_rowid)
     }
+    "random" => {
+      guard CAP_FUNCTION_RANDOM else {
+        fail("catalog capability disabled: random")
+      }
+      guard values.is_empty() else { fail("wrong number of arguments: random") }
+      Integer(random_integer())
+    }
+    "randomblob" => {
+      guard CAP_FUNCTION_RANDOM else {
+        fail("catalog capability disabled: randomblob")
+      }
+      guard values.length() == 1 else {
+        fail("wrong number of arguments: randomblob")
+      }
+      random_blob(values[0])
+    }
     "coalesce" | "ifnull" => {
       guard CAP_FUNCTION_COALESCE else {
         fail("catalog capability disabled: coalesce")

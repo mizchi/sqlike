@@ -6,6 +6,8 @@ priv struct StoreImage {
   tables : Array[Table]
   objects : Array[SchemaObject]
   cookie : Int32
+  // Omitted when 0, so images without a user version keep their bytes.
+  user_version : Int32?
   changes : Int32
   last_rowid : Int64
   foreign_keys : Bool
@@ -19,6 +21,11 @@ impl @json.ToJson for Store with fn to_json(self) {
     tables: self.tables,
     objects: self.objects,
     cookie: self.cookie,
+    user_version: if self.user_version == 0 {
+      None
+    } else {
+      Some(self.user_version)
+    },
     changes: self.changes,
     last_rowid: self.last_rowid,
     foreign_keys: self.foreign_keys,
@@ -35,6 +42,7 @@ impl @json.FromJson for Store with fn from_json(json, path) {
     tables: image.tables,
     objects: image.objects,
     cookie: image.cookie,
+    user_version: image.user_version.unwrap_or(0),
     changes: image.changes,
     last_rowid: image.last_rowid,
     foreign_keys: image.foreign_keys,

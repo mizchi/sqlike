@@ -18,6 +18,7 @@ declare module "*defined/defined.js" {
   ): string;
   export function defined_query_info(db: DefinedHandle, name: string): string;
   export function defined_set_clock(db: DefinedHandle, millis: string): string;
+  export function defined_seed_random(seed: string): string;
   export function defined_clone(db: DefinedHandle): DefinedHandle;
   export function defined_copy_connection_state(
     target: DefinedHandle,

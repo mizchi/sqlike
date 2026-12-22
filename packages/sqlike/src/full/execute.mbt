@@ -1432,6 +1432,9 @@ fn insert_rows(
   store.changes = 0
   match stmt.selection {
     Some(select) if streamed => {
+      if CAP_FUNCTION_RANDOM && selection_random(store, select, 0) {
+        check_random_selection(store, select, [], 0)
+      }
       if CAP_EXPRESSION_SUBQUERY {
         let frames = store.triggers.frames
         store.triggers.frames = {
@@ -1464,36 +1467,124 @@ fn insert_rows(
 }
 
 ///|
+/// `sqlite3Atoi`: the value of `sqlite3GetInt32`, 0 where it fails. An
+/// optional sign and decimal digits, leading zeros skipped and anything after
+/// them ignored, or unsigned hex of at most 8 digits below 0x80000000.
+fn pragma_int32(text : String) -> Int32 {
+  let z = @utf8.encode(text)
+  let n = z.length()
+  fn hex(i : Int32) -> Int32 {
+    if i >= n {
+      return -1
+    }
+    let c = z[i].to_int()
+    if c >= 48 && c <= 57 {
+      c - 48
+    } else if c >= 97 && c <= 102 {
+      c - 87
+    } else if c >= 65 && c <= 70 {
+      c - 55
+    } else {
+      -1
+    }
+  }
+
+  let mut i = 0
+  let mut negative = false
+  if n > 0 && z[0] == b'-' {
+    negative = true
+    i = 1
+  } else if n > 0 && z[0] == b'+' {
+    i = 1
+  } else if n > 2 &&
+    z[0] == b'0' &&
+    (z[1] == b'x' || z[1] == b'X') &&
+    hex(2) >= 0 {
+    i = 2
+    while i < n && z[i] == b'0' {
+      i += 1
+    }
+    let mut u = 0U
+    let mut k = 0
+    while k < 8 && hex(i + k) >= 0 {
+      u = u * 16U + hex(i + k).reinterpret_as_uint()
+      k += 1
+    }
+    return if (u & 0x80000000U) == 0U && hex(i + k) < 0 {
+      u.reinterpret_as_int()
+    } else {
+      0
+    }
+  }
+  guard i < n && z[i] >= b'0' && z[i] <= b'9' else { return 0 }
+  while i < n && z[i] == b'0' {
+    i += 1
+  }
+  let mut v = 0L
+  let mut k = 0
+  while k < 11 && i + k < n && z[i + k] >= b'0' && z[i + k] <= b'9' {
+    v = v * 10L + (z[i + k].to_int() - 48).to_int64()
+    k += 1
+  }
+  if k > 10 || v - (if negative { 1L } else { 0L }) > 2147483647L {
+    return 0
+  }
+  (if negative { -v } else { v }).to_int()
+}
+
+///|
+/// `sqlite3GetBoolean(z, 0)`: a leading digit gives the low byte of
+/// `sqlite3Atoi`; otherwise on / yes / true, case-insensitively. Anything
+/// else, FULL and EXTRA included, is off.
+fn pragma_boolean(text : String) -> Bool {
+  let z = @utf8.encode(text)
+  if z.length() > 0 && z[0] >= b'0' && z[0] <= b'9' {
+    return (pragma_int32(text) & 0xff) != 0
+  }
+  ["on", "yes", "true"].contains(identifier(text))
+}
+
+///|
 fn execute_pragma(
   store : Store,
   name : String,
   table : String,
   value : Expr?,
-  params : Array[Value],
+  _params : Array[Value],
 ) -> Array[Environment] raise SqlError {
   validate_pragma_features(name)
   if FEATURE_SCHEMA_METADATA && pragma_features(name) != 0U {
     guard value is None else { fail("unsupported metadata PRAGMA assignment") }
     return index_metadata(store, name, table)
   }
+  // The parser keeps the text of the value, which pragma.c reads.
+  let value = match value {
+    Some(Literal(Text(text))) => Some(text)
+    Some(_) => fail("invalid PRAGMA value")
+    None => None
+  }
   if name == "recursive_triggers" {
-    if value is Some(e) {
-      store.triggers.recursive = if e is Column("", n) {
-        ["on", "true", "yes"].contains(identifier(n))
-      } else {
-        truth(evaluate(e, evaluation(store, params, []))) == 1
-      }
+    if value is Some(text) {
+      store.triggers.recursive = pragma_boolean(text)
       return []
     }
     return [[binding(name, boolean(store.triggers.recursive))]]
   }
+  if name == "user_version" {
+    if value is Some(text) {
+      store.user_version = pragma_int32(text)
+      return []
+    }
+    return [[binding(name, Integer(store.user_version.to_int64()))]]
+  }
+  if name == "journal_mode" {
+    // The journal of an in-memory database stays MEMORY whatever mode is
+    // asked for, and the PRAGMA reports it (pager.c).
+    return [[binding(name, Text("memory"))]]
+  }
   if name == "encoding" {
-    if value is Some(expression) {
+    if value is Some(raw) {
       if store.cookie == 0 && store.tables.is_empty() {
-        let raw = match expression {
-          Column("", name) => name
-          _ => text_value(evaluate(expression, evaluation(store, params, [])))
-        }
         let normalized = identifier(raw).replace_all(old="-", new="")
         store.encoding = Some(
           match normalized {
@@ -1659,12 +1750,8 @@ fn execute_pragma(
     )
   }
   if name == "foreign_keys" || name == "defer_foreign_keys" {
-    if value is Some(e) {
-      let on = if e is Column("", n) {
-        ["on", "true", "yes"].contains(identifier(n))
-      } else {
-        truth(evaluate(e, evaluation(store, params, []))) == 1
-      }
+    if value is Some(text) {
+      let on = pragma_boolean(text)
       if name == "foreign_keys" {
         if store.transactions.frames.is_empty() {
           store.foreign_keys = on

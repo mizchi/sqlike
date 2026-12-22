@@ -1935,6 +1935,10 @@ fn select_rows(
   prepared~ : PreparedSelection? = None,
   scope~ : OrderJudge? = None,
 ) -> Array[Environment] raise SqlError {
+  // The constant comes first, so that Wasm builds drop the check without it.
+  if CAP_FUNCTION_RANDOM && depth == 0 && selection_random(store, select, 0) {
+    return random_select_rows(store, select, params, prepared, scope)
+  }
   select_relation_in(
     select,
     { ..evaluation(store, params, []), depth, },

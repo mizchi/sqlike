@@ -187,6 +187,11 @@ pub fn set_clock(db : @sqlike.AotDatabase, millis : String) -> String {
 }
 
 ///|
+pub fn seed_random(seed : String) -> String {
+  @sqlike.aot_seed_random(seed)
+}
+
+///|
 pub fn clone(db : @sqlike.AotDatabase) -> @sqlike.AotDatabase {
   @sqlike.aot_clone(db)
 }

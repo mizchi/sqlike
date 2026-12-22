@@ -105,7 +105,7 @@ export default {plugins:[sqlikeAot({schemaFiles:'src/schema.sql',api:'connection
         objects: [{ n: 3n }],
       });
       assert.equal(app.metadata.api, "connection");
-      assert.equal(app.metadata.exports.length, 12);
+      assert.equal(app.metadata.exports.length, 13);
       run(process.execPath, [
         resolve("node_modules/typescript/bin/tsc"),
         "--noEmit",

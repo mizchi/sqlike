@@ -652,6 +652,9 @@ fn data_statement_frames(
     (body.any(has_subquery) || returning.any(has_subquery)) else {
     return no_statement_frames()
   }
+  if CAP_FUNCTION_RANDOM {
+    check_random_expressions(store, body + returning)
+  }
   let plan = statement_once_plan(
     store,
     params,

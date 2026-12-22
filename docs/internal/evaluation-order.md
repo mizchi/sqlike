@@ -56,7 +56,7 @@ SELECT id FROM d WHERE body LIKE '{%' AND json(body) IS NOT NULL; -- 本家・�
 - 定数の伝播: SQLikeは1つの表を読むSELECTでだけ行い、結合・UPDATE FROM・平坦化されるFROMのsubquery / view / CTEでは行わない。本家はそれらでも決まった項を走査の前に試すので、空の表を読む`SELECT * FROM e JOIN g WHERE e.c = 'x' AND json(e.c)`や`SELECT * FROM (SELECT * FROM e) WHERE c = 'x' AND json(c)`は本家だけが失敗する。行の列も読む項では、置き換えた列を本家は定数で、SQLikeは行の値で読むので、`c = '{}'`の行に`WHERE (json(c) IS NOT NULL OR n) AND c = 'x'`は本家が失敗し、SQLikeは空を返す（`c = 'x'`が前の項なら、その項を通る行の値は定数と同じ）。どれも以前からの差で、本家がエラーにする文をSQLikeが成功させる向き。
 - INとBETWEEN: 左の項が行の列を読むIN（`x IN (1, abs(y))`）、定数でない値を持つ3つ以上の値のIN（`1 IN (1, 2, abs(y))`）、左の項が行の列を読む条件としてのBETWEEN（`x BETWEEN 9 AND abs(y)`）は全てを計算するので、索引を引かない本家が答える文がSQLikeでは失敗する。以前からの差。
 - JSONのpath: 本家は`json_extract(x, '$[')`のような壊れたpathにNULLを返し、SQLikeは`bad JSON path`で失敗する。関数の差で以前からあるが、定数の伝播で走査の前に試す項になると、どの行も通らない文でも表れる。
-- 外側の集約を持ち上げたsubquery、行値のsubquery operand（明示拒否）、`random()`（未対応）。
+- 外側の集約を持ち上げたsubquery、行値のsubquery operand（明示拒否）。`random()`の評価の回数は[乱数とPRAGMA](random-and-pragma.md)。
 - 集約の構文解析での畳み込み: `0 AND (SELECT sum(t.v))`を本家は構文解析で0に畳み、集約のないSELECTとして行ごとに0を返す。SQLikeは集約のSELECTとして移る集約を計算する（失敗するか1行を返す）。以前からの差。
 - EXISTSに移る外側の集約（`SELECT EXISTS (SELECT sum(abs(t.v))) FROM t`）は、EXISTSが結果列を読まないので計算しない。本家は計算して失敗しうる。以前からの差で、本家がエラーにする文をSQLikeが成功させる向き。
 - HAVINGで落ちるgroupの集約はHAVINGの後に計算する。2つの集約が違うエラーになる文は、本家と違う文言で失敗しうる（どちらも失敗し、変更は戻る）。

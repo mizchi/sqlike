@@ -531,6 +531,12 @@ fn sqlite_export(
     serial.to_uint64()
   sqlite_word(first, 24, change & 0xffffffffUL, 4)
   sqlite_word(first, 28, writer.pages.length().to_uint64(), 4)
+  sqlite_word(
+    first,
+    60,
+    store.user_version.reinterpret_as_uint().to_uint64(),
+    4,
+  )
   sqlite_word(first, 92, change & 0xffffffffUL, 4)
   // A non-native writer does not claim a SQLite library version identity.
   sqlite_word(first, 96, 0UL, 4)

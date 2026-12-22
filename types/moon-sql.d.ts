@@ -9,6 +9,7 @@ declare module "*sqlike/sqlike.js" {
   export function database_is_readonly(sql: string): boolean;
   export function database_autocommit(db: MoonConnection): boolean;
   export function database_set_clock(db: MoonConnection, milliseconds: string): string;
+  export function database_seed_random(seed: string): string;
   export function database_changeset(
     db: MoonConnection,
     before: MoonConnection,

@@ -48,6 +48,7 @@ const sql = [
   "database_open",
   "database_autocommit",
   "database_set_clock",
+  "database_seed_random",
   "database_exec",
   "database_prepare",
   "database_prepared_exec",

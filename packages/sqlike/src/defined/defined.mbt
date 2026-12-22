@@ -38,6 +38,11 @@ pub fn defined_set_clock(
 }
 
 ///|
+pub fn defined_seed_random(seed : String) -> String {
+  @sqlike.defined_seed_random(seed)
+}
+
+///|
 pub fn defined_clone(db : @sqlike.DefinedDatabase) -> @sqlike.DefinedDatabase {
   @sqlike.defined_clone(db)
 }

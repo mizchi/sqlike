@@ -109,10 +109,11 @@ test("ambiguous extrema and unsupported representative rules reject without publ
     // Result columns resolve before the aggregate output is checked, as in
     // SQLite, so an unsupported function fails as such first.
     assert.throws(
-      () => db.values("SELECT id,max(random()) FROM t"),
-      /unsupported SQL function or arity: random/,
+      () => db.values("SELECT id,max(unknown_function()) FROM t"),
+      /unsupported SQL function or arity: unknown_function/,
     );
     for (const query of [
+      "SELECT id,max(random()) FROM t",
       "SELECT id,max(changes()) FROM t",
       "SELECT id,max(last_insert_rowid()) FROM t",
     ]) {

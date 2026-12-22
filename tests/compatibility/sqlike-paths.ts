@@ -4,6 +4,7 @@ import * as sql from "../../_build/js/release/build/mizchi/sqlike/full/full.js";
 import * as aot from "../../_build/js/release/build/mizchi/litestream-example/runtime/runtime.js";
 import { buildCatalog } from "../../scripts/aot-compiler.ts";
 import { aotBindings, aotValue } from "../../src/aot-values.ts";
+import { seedRandom } from "../../src/sqlike-random.ts";
 import { NodeDatabase } from "../../adapters/node-database.ts";
 import { nativeValues } from "./native-values.ts";
 import type { Cell, Value } from "../../src/contract.ts";
@@ -32,6 +33,8 @@ export async function sqlikePaths(
       "_build/wasm-gc/release/build/mizchi/sqlike/full/full.wasm",
     )) as unknown as typeof sql,
   ]) {
+    // Keyed like a host keys it, so random() runs on every path.
+    seedRandom(r, r.database_seed_random);
     const db = r.database_open();
     for (const s of schema) result(r.database_exec(db, s, "[]", false));
     paths.push({
@@ -55,6 +58,7 @@ export async function sqlikePaths(
       "_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm",
     )) as unknown as typeof aot,
   ]) {
+    seedRandom(r, r.aot_seed_random);
     const db = r.aot_open(built.artifact, "");
     result(r.aot_info(db));
     paths.push({

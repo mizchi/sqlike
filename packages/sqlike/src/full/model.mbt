@@ -153,6 +153,9 @@ priv struct Store {
   tables : Array[Table]
   objects : Array[SchemaObject]
   mut cookie : Int32
+  // The header's user version (PRAGMA user_version): journaled like the
+  // schema, persisted, and outside the schema identity.
+  mut user_version : Int32
   mut changes : Int32
   mut last_rowid : Int64
   mut foreign_keys : Bool
@@ -413,6 +416,7 @@ pub fn database_open() -> Database {
       tables: [],
       objects: [],
       cookie: 0,
+      user_version: 0,
       changes: 0,
       last_rowid: 0L,
       foreign_keys: true,

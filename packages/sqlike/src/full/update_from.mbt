@@ -343,6 +343,44 @@ fn execute_update_from(
       Some(ordered_rowid_rows(store, store.tables[lookup.table_slot]))
     None => None
   }
+  // SQLite joins the FROM items into one SELECT with the SET and RETURNING
+  // expressions, whose subqueries that name no outer column run once.
+  if CAP_FUNCTION_RANDOM {
+    let setters = from.setters.map(s => s.expression)
+    if selection_random(store, from.source, 0) {
+      check_random_selection(
+        store,
+        from.source,
+        [],
+        0,
+        extra=setters + returning.map(p => p.expression),
+      )
+      if CAP_EXPRESSION_SUBQUERY {
+        let frames = store.triggers.frames
+        store.triggers.frames = {
+          ..frames,
+          onces: frames.onces + random_select_frames(store, params, from.source),
+        }
+      }
+    }
+    // Every assignment is computed before the first write. Its subqueries
+    // resolve names against the joined target and FROM row.
+    if setters.any(e => expression_random(store, e, 0)) {
+      let frames = store.triggers.frames
+      let once = data_statement_frames(
+        store,
+        params,
+        from.target_layout + from.source_layout,
+        setters,
+        [],
+        table.name,
+        budget,
+        before_writes=setters.length(),
+        statement_with=with_clause,
+      )
+      store.triggers.frames = { ..frames, onces: frames.onces + once.onces, }
+    }
+  }
   let sources = if lookup_rows is None {
     select_relation_in(from.source, context, false, source_only=true).rows
   } else {

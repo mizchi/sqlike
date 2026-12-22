@@ -295,7 +295,8 @@ fn prepare_expression(
           }
         } else {
           let valid = match name {
-            "changes" | "last_insert_rowid" => args.length() == 0
+            "changes" | "last_insert_rowid" | "random" => args.length() == 0
+            "randomblob" => args.length() == 1
             "coalesce" => args.length() >= 2
             "ifnull" => args.length() == 2
             "typeof" | "hex" | "length" | "lower" | "upper" | "abs" =>

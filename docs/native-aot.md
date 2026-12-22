@@ -57,9 +57,9 @@ For Wasm GC, instantiate with `builtins: ['js-string']` and `importedStringConst
 
 ## Execute-only builds
 
-A portable AOT profile with `apiCapabilities: []` exports just `aot_open`, `aot_info`, `aot_set_clock` and `aot_execute`. Inject it with `openAotExecutor(runtime, program)` from `/aot/core`, or use `aotExecutorWasm(instance.exports)` for Wasm GC. The connection exposes `execute(name, params)` and `close()`. Statement writes remain atomic, and query metadata stays prepared; snapshot, host transaction and reusable SELECT-handle methods are omitted. Result arrays are eager.
+A portable AOT profile with `apiCapabilities: []` exports just `aot_open`, `aot_info`, `aot_set_clock`, `aot_seed_random` and `aot_execute`. The executor keys `aot_seed_random` with 44 bytes from Web Crypto before the first statement; without the `random` function group it ignores the key. Inject it with `openAotExecutor(runtime, program)` from `/aot/core`, or use `aotExecutorWasm(instance.exports)` for Wasm GC. The connection exposes `execute(name, params)` and `close()`. Statement writes remain atomic, and query metadata stays prepared; snapshot, host transaction and reusable SELECT-handle methods are omitted. Result arrays are eager.
 
-Omitting `apiCapabilities` keeps the existing 15-export ABI. To retain `openPortableCompiled` with snapshot, rollback and SELECT handles while omitting delta exports, select `['prepared', 'snapshot', 'transaction']`. Missing full-host functions are detected before opening a connection. [Configuration and the CRUD example](build-targets.md#aotの公開apiを選ぶ) describe each capability and the equivalent MoonBit source output. Capability selection currently applies to portable AOT; native AOT keeps its existing ABI.
+Omitting `apiCapabilities` keeps the full 16-export ABI, `aot_seed_random` included. To retain `openPortableCompiled` with snapshot, rollback and SELECT handles while omitting delta exports, select `['prepared', 'snapshot', 'transaction']`. Missing full-host functions are detected before opening a connection. [Configuration and the CRUD example](build-targets.md#aotの公開apiを選ぶ) describe each capability and the equivalent MoonBit source output. Capability selection currently applies to portable AOT; native AOT keeps its existing ABI.
 
 ## Native JavaScript ABI
 

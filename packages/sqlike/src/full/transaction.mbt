@@ -34,6 +34,7 @@ fn restore_transaction(store : Store, state : Store) -> Unit {
     store.objects.push(object)
   }
   store.cookie = copy.cookie
+  store.user_version = copy.user_version
   store.encoding = copy.encoding
   store.dirty = copy.dirty
   store.indexes.clear()

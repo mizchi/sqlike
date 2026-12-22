@@ -1,4 +1,5 @@
 import { aotBindings } from "../src/aot-values.ts";
+import { seedRandom } from "../src/sqlike-random.ts";
 import type { BrowserDatabase } from "../src/backend-contract.ts";
 import type { SyncPersistenceFactory } from "../src/persistence-contract.ts";
 import * as jsRuntime from "../_build/js/release/build/mizchi/sqlike/full/full.js";
@@ -27,6 +28,8 @@ export class MoonDatabase implements BrowserDatabase {
     private checkpointNeeded?: () => boolean,
   ) {
     this.connection = runtime.database_open();
+    // Keyed before the engine reads an image, as before every statement.
+    seedRandom(runtime, runtime.database_seed_random);
     if (image !== undefined) this.restore(image);
     this.parentsChecked = runtime.database_version(this.connection);
   }
@@ -47,6 +50,7 @@ export class MoonDatabase implements BrowserDatabase {
         () => persistence.checkpointNeeded(),
       );
       for (const delta of persistence.initial.deltas ?? []) {
+        seedRandom(db.runtime, db.runtime.database_seed_random);
         const response = JSON.parse(
           db.runtime.database_apply_delta(db.connection, delta.text),
         ) as { error?: string };
@@ -73,6 +77,7 @@ export class MoonDatabase implements BrowserDatabase {
     runtime: MoonSqlRuntime = jsRuntime,
   ): MoonDatabase {
     const db = new MoonDatabase(undefined, undefined, runtime);
+    seedRandom(runtime, runtime.database_seed_random);
     const response = JSON.parse(
       runtime.database_import_sqlite(db.connection, image),
     ) as { error?: string };
@@ -100,6 +105,7 @@ export class MoonDatabase implements BrowserDatabase {
     }
   }
   private restore(image: string): void {
+    seedRandom(this.runtime, this.runtime.database_seed_random);
     const format = (JSON.parse(image) as { format?: string }).format;
     const response = JSON.parse(
       format === "sqlike-flush@1"
@@ -129,6 +135,7 @@ export class MoonDatabase implements BrowserDatabase {
     readOnly: boolean,
   ): Record<string, Value>[] {
     this.healthy();
+    seedRandom(this.runtime, this.runtime.database_seed_random);
     this.runtime.database_set_clock(this.connection, String(Date.now()));
     const result = JSON.parse(
       this.runtime.database_exec(
@@ -160,6 +167,7 @@ export class MoonDatabase implements BrowserDatabase {
   }
   queryValues(sql: string, params: Value[] = []): Value[][] {
     this.healthy();
+    seedRandom(this.runtime, this.runtime.database_seed_random);
     this.runtime.database_set_clock(this.connection, String(Date.now()));
     const result = JSON.parse(
       this.runtime.database_query_values(
@@ -174,6 +182,7 @@ export class MoonDatabase implements BrowserDatabase {
   values(sql: string, params: Value[] = []): Value[][] {
     const execute = () => {
       this.healthy();
+      seedRandom(this.runtime, this.runtime.database_seed_random);
       this.runtime.database_set_clock(this.connection, String(Date.now()));
       const result = JSON.parse(
         this.runtime.database_exec_values(
