@@ -267,18 +267,39 @@ fn yes() -> Expr {
 }
 
 ///|
+/// Lowercases ASCII letters, the way SQLite compares names. A NUL marks a
+/// traced name (see `trace_split`), which compares without its mark.
 fn identifier(value : String) -> String {
-  let mut plain = true
-  for c in value.iter() {
-    if (c >= 'A' && c <= 'Z') || c == '\u{0}' {
-      plain = false
-      break
+  let mut uppercase = false
+  let mut marked = false
+  let mut ascii = true
+  for i in 0..<value.length() {
+    let c = value.unsafe_get(i)
+    if c >= 'A' && c <= 'Z' {
+      uppercase = true
+    } else if c == 0 {
+      marked = true
+    } else if c >= 128 {
+      ascii = false
     }
   }
-  if plain {
+  if marked {
+    return identifier_bytes(trace_unmarked(value))
+  }
+  if !uppercase {
     return value
   }
-  let value = trace_unmarked(value)
+  // ASCII text is the same string as its UTF-8 bytes, so it skips the
+  // round trip; other text keeps it.
+  if ascii {
+    value.to_lower()
+  } else {
+    identifier_bytes(value)
+  }
+}
+
+///|
+fn identifier_bytes(value : String) -> String {
   let mut uppercase = false
   for c in value.iter() {
     if c >= 'A' && c <= 'Z' {

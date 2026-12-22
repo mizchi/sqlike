@@ -15,6 +15,22 @@ test "identifier matching folds only ASCII and accepts a normalized lookup key" 
 }
 
 ///|
+test "identifier folds ASCII text without the UTF-8 round trip it gives other text" {
+  for
+    value in [
+      "", "select", "SELECT", "MiXeD_09$", "@Z[a`", "日本語A", "ÄB", "\u{7f}X",
+      "\u{80}X", "😀X",
+    ] {
+    // The byte path is the one every name took before the ASCII fast path.
+    assert_eq(identifier(value), identifier_bytes(value))
+  }
+  inspect(identifier("SELECT"), content="select")
+  // A traced name compares without its mark.
+  inspect(identifier("Name\u{0}12"), content="name")
+  inspect(identifier("\u{0}Internal"), content="\u{0}internal")
+}
+
+///|
 test "column lookup preserves projected priority, ambiguity and excluded scope" {
   let table_a = { ..binding("ID", Integer(1L)), qualifier: "A", }
   let table_b = { ..binding("id", Integer(2L)), qualifier: "b", }

@@ -1,8 +1,15 @@
 ///|
 /// Constraints and mutation operate on the row store, independently of parsing.
 fn primary_key(table : Table) -> Array[Int32] {
-  let keys = table.columns.mapi((i, c) => (i, c.primary)).filter(p => p.1 > 0)
-  keys.sort_by((a, b) => a.1.compare(b.1))
+  let keys : Array[(Int32, Int32)] = []
+  for i, c in table.columns {
+    if c.primary > 0 {
+      keys.push((i, c.primary))
+    }
+  }
+  if keys.length() > 1 {
+    keys.sort_by((a, b) => a.1.compare(b.1))
+  }
   keys.map(p => p.0)
 }
 
@@ -83,11 +90,18 @@ fn unique_keys(
 
 ///|
 fn table_unique_index(table : Table, key : Array[Int32]) -> UniqueIndex {
+  let name = StringBuilder()
+  name.write_string("\u{0}unique:")
+  name.write_string(table.name)
+  name.write_char(':')
+  for i, column in key {
+    if i > 0 {
+      name.write_char(',')
+    }
+    name.write_string(column.to_string())
+  }
   {
-    name: "\u{0}unique:" +
-    table.name +
-    ":" +
-    key.map(column => column.to_string()).join(","),
+    name: name.to_string(),
     parts: key.map(column => {
       column,
       expression: Column("", table.columns[column].name),
@@ -800,7 +814,8 @@ fn check_updated_row(
   }
   // SQLite checks the changed indexes in its order; REPLACE deletes in it too.
   let mut indexes = unique_indexes(store, table)
-  let mut exact = unique_order_known(table)
+  // Whether `indexes` is in SQLite's order, read on the first conflict.
+  let mut exact : Bool? = None
   let mut replaced = false
   let mut i = 0
   while i < indexes.length() {
@@ -813,12 +828,13 @@ fn check_updated_row(
       ) &&
       find_index_conflict(store, table, index, values, Some(previous.id))
       is Some(duplicate) {
-      if !exact {
+      if !exact.unwrap_or_else(() => unique_order_known(table)) {
         indexes = unique_indexes(store, table, exact=true)
-        exact = true
+        exact = Some(true)
         i = 0
         continue
       }
+      exact = Some(true)
       if policy == Some("ignore") {
         return false
       }

@@ -6,6 +6,8 @@ import { nativeValues } from "./compatibility/native-values.ts";
 import { NodeDatabase } from "../adapters/node-database.ts";
 import { MoonDatabase } from "../adapters/moon-database.ts";
 import { WasmDatabase } from "../adapters/wasm-database.ts";
+import * as full from "../_build/js/release/build/mizchi/sqlike/full/full.js";
+import { openSql } from "../src/sqlike-runtime.ts";
 
 // Result names as SQLite 3.53.4 and 3.54.1 resolve them (resolveSelectStep):
 // a GROUP BY term that is an integer names a result column, under COLLATE,
@@ -574,6 +576,32 @@ test("AS names read by subqueries match SQLite on six paths", async () => {
   await compareSixQueries(subqueryNames, schema, seed);
 });
 
+test("a cached statement resolves its result names once and reads them again", () => {
+  // A prepared plan keeps the resolved SELECT for its next runs; resolving a
+  // resolved one would read a copied integer as a column number.
+  const native = new NodeDatabase(":memory:");
+  const db = openSql(full, undefined, { statementCache: { capacity: 64 } });
+  try {
+    for (const q of [...schema, ...seed]) {
+      native.raw.exec(q);
+      db.run(q);
+    }
+    const queries = [...numbers, ...aliases, ...keys, ...subqueries, ...outerAggregates, ...subqueryNames];
+    for (let round = 0; round < 3; round++) {
+      for (const sql of queries) assert.deepEqual(db.values(sql), nativeValues(native, sql), `${sql} (run ${round + 1})`);
+      // A schema change makes every cached statement prepare again. An index
+      // on t would change the order of some rows (an index order SQLike does
+      // not follow), so the change is a new table.
+      if (round === 1) {
+        native.raw.exec("CREATE TABLE z(a)");
+        db.run("CREATE TABLE z(a)");
+      }
+    }
+  } finally {
+    db.close();
+    native.close();
+  }
+});
 test("GROUP BY and AS name errors fail as in SQLite", () => {
   const { native, moon } = open();
   try {
