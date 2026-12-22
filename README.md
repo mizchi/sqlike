@@ -54,19 +54,19 @@ When its pending LTX outbox reaches the limit (128 files by default), the durabl
 
 | Engine | Minified JS | Brotli |
 | --- | ---: | ---: |
-| SELECT-only AOT, no tables | 329.55 KiB | 66.30 KiB |
-| Vite SELECT-only AOT, default plugin options | 343.89 KiB | 68.60 KiB |
-| Execute-only CRUD AOT | 425.65 KiB | 83.61 KiB |
-| Minimal CRUD AOT, standard APIs | 451.50 KiB | 87.11 KiB |
-| Vite CRUD AOT, default plugin options | 454.54 KiB | 88.25 KiB |
-| CRUD AOT, primary-key index and optimizers enabled | 480.27 KiB | 91.79 KiB |
-| Baseline | 772.28 KiB | 144.67 KiB |
-| AOT, all SQL execution features | 915.11 KiB | 166.30 KiB |
-| Full, including the SQL parser | 1053.69 KiB | 191.52 KiB |
+| SELECT-only AOT, no tables | 309.47 KiB | 62.67 KiB |
+| Vite SELECT-only AOT, default plugin options | 323.81 KiB | 65.08 KiB |
+| Execute-only CRUD AOT | 413.93 KiB | 81.86 KiB |
+| Minimal CRUD AOT, standard APIs | 440.65 KiB | 85.82 KiB |
+| Vite CRUD AOT, default plugin options | 443.00 KiB | 86.67 KiB |
+| CRUD AOT, primary-key index and optimizers enabled | 469.59 KiB | 90.29 KiB |
+| Baseline | 773.84 KiB | 145.05 KiB |
+| AOT, all SQL execution features | 917.52 KiB | 166.68 KiB |
+| Full, including the SQL parser | 1056.08 KiB | 192.18 KiB |
 
 Measured December 22, 2026 (JST), with OXC minification and Brotli quality 11. 1 KiB = 1,024 bytes. The SELECT-only catalog runs one bound SELECT without tables. The CRUD catalog contains INSERT, primary-key SELECT, UPDATE and DELETE on one table. The minimal SELECT-only and minimal CRUD profiles disable the optional primary-key index and optimizers; primary-key constraints still apply. Execute-only exports four functions and retains statement atomicity. The Vite rows keep the plugin's default index and optimizers with the execute-only API. Standard CRUD builds also retain snapshot, restore, clone, delta and prepared-handle APIs. The all-features AOT row omits SQLite/LTX output.
 
-Select `apiCapabilities: []` and inject the generated runtime with `openAotExecutor` from `@mizchi/sqlike/aot/core` for execute-only use. [Public API selection](docs/build-targets.md#aotの公開apiを選ぶ) covers optional capabilities. The execute-only CRUD JS engine plus its host is **427.81 KiB / Brotli 84.39 KiB**, excluding catalog data.
+Select `apiCapabilities: []` and inject the generated runtime with `openAotExecutor` from `@mizchi/sqlike/aot/core` for execute-only use. [Public API selection](docs/build-targets.md#aotの公開apiを選ぶ) covers optional capabilities. The execute-only CRUD JS engine plus its host is **416.09 KiB / Brotli 82.68 KiB**, excluding catalog data.
 
 [Minimum JS comparison](measurements/aot-minimum-current.json) · [CRUD measurements](measurements/sqlike-crud-size-current.json) · [Entry measurements](measurements/sqlike-entrypoints-current.json) · [Wasm sizes and build options](docs/internal/sqlike-build-contract.md#エンジン単体のサイズ). Reproduce with `just explore-aot-size`, `just measure-crud-size` and `just measure-entrypoints`.
 
