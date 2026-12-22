@@ -345,21 +345,39 @@ fn execute_update_from(
   }
   // SQLite joins the FROM items into one SELECT with the SET and RETURNING
   // expressions, whose subqueries that name no outer column run once.
-  if CAP_FUNCTION_RANDOM && selection_random(store, from.source, 0) {
-    check_random_selection(
-      store,
-      from.source,
-      [],
-      0,
-      extra=from.setters.map(s => s.expression) +
-        returning.map(p => p.expression),
-    )
-    if CAP_EXPRESSION_SUBQUERY {
-      let frames = store.triggers.frames
-      store.triggers.frames = {
-        ..frames,
-        onces: frames.onces + random_select_frames(store, params, from.source),
+  if CAP_FUNCTION_RANDOM {
+    let setters = from.setters.map(s => s.expression)
+    if selection_random(store, from.source, 0) {
+      check_random_selection(
+        store,
+        from.source,
+        [],
+        0,
+        extra=setters + returning.map(p => p.expression),
+      )
+      if CAP_EXPRESSION_SUBQUERY {
+        let frames = store.triggers.frames
+        store.triggers.frames = {
+          ..frames,
+          onces: frames.onces + random_select_frames(store, params, from.source),
+        }
       }
+    }
+    // Every assignment is computed before the first write.
+    if setters.any(e => expression_random(store, e, 0)) {
+      let frames = store.triggers.frames
+      let once = data_statement_frames(
+        store,
+        params,
+        plan.layout,
+        setters,
+        [],
+        table.name,
+        budget,
+        before_writes=setters.length(),
+        statement_with=with_clause,
+      )
+      store.triggers.frames = { ..frames, onces: frames.onces + once.onces, }
     }
   }
   let sources = if lookup_rows is None {

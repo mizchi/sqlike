@@ -55,6 +55,8 @@ export function openNativeCompiled<Database, Query>(
     if (result.error) throw Object.assign(Error(result.error), { code: result.code });
     return result as T;
   };
+  // An image's CHECK constraints may call random() while it is opened.
+  seedRandom(runtime, runtime.seed_random);
   let db: Database | undefined = runtime.open(artifact, image), closed = false, active = false;
   const alive = () => { if (closed) throw Error("Sqlike connection is closed"); };
   const current = (): Database => { alive(); return db!; };
@@ -126,7 +128,7 @@ export function openNativeCompiled<Database, Query>(
       return runtime.execute_typed(current(), name, params);
     },
     dump() { return runtime.snapshot(current()); },
-    restore(image) { checked(runtime.restore(current(), image)); },
+    restore(image) { seedRandom(runtime, runtime.seed_random); checked(runtime.restore(current(), image)); },
     transaction<T>(body: () => T): T {
       alive();
       if (active) throw Error("nested Sqlike transaction");

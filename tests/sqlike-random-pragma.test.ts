@@ -160,6 +160,15 @@ test("a non-correlated subquery computes random() once per statement, as SQLite 
       "SELECT count(*),count(DISTINCT v) FROM u",
       "INSERT INTO d(id) SELECT id FROM t",
       "SELECT count(DISTINCT r),count(DISTINCT b),min(length(b)),max(length(b)),min(typeof(r)),max(typeof(r)) FROM d",
+      // UPDATE FROM computes every assignment before its first write.
+      "DELETE FROM u",
+      "INSERT INTO u SELECT id FROM t",
+      "UPDATE t SET r=(SELECT random()) FROM u WHERE t.id=u.v",
+      "SELECT count(DISTINCT r),count(*) FROM t",
+      "UPDATE t SET r=(SELECT randomblob(4)) FROM u WHERE t.id=u.v+0",
+      "SELECT count(DISTINCT r),min(length(r)) FROM t",
+      "UPDATE t SET r=(SELECT random()+u.v) FROM u WHERE t.id=u.v",
+      "SELECT count(DISTINCT r) FROM t",
     ],
     schema,
     seed,
@@ -186,6 +195,10 @@ test("a random() column read once, or read from a subquery SQLite keeps, agrees 
       "SELECT typeof(x) FROM (SELECT r AS x FROM (SELECT random() AS r))",
       "SELECT typeof(r) FROM v",
       "SELECT count(DISTINCT r) FROM (SELECT random() AS r FROM t)",
+      // A GROUP BY term that names a result column is computed once.
+      "SELECT count(*)=count(DISTINCT x),sum(c) FROM (SELECT r AS x,count(*) AS c FROM (SELECT abs(random()%3) AS r FROM t) GROUP BY x)",
+      "SELECT count(*)=count(DISTINCT r),sum(c) FROM (SELECT count(*) AS c,r FROM (SELECT abs(random()%3) AS r FROM t) GROUP BY 2)",
+      "SELECT count(*)=count(DISTINCT r) FROM (SELECT r FROM (SELECT abs(random()%3) AS r FROM t) GROUP BY r)",
     ],
     schema,
     seed,
@@ -243,7 +256,18 @@ test("statements where SQLite may compute a random() column again are rejected a
     "SELECT r=r FROM v",
     "INSERT INTO u(v) SELECT r FROM (SELECT random() AS r) WHERE r<>0",
     "UPDATE t SET r=s.x FROM (SELECT random() AS x) AS s WHERE s.x IS NOT NULL",
+    "UPDATE t SET r=(SELECT s.x=s.x FROM (SELECT random() AS x) AS s) FROM u WHERE t.id=u.v",
     "CREATE TABLE w AS SELECT r,r AS r2 FROM (SELECT random() AS r)",
+    // ON, WHERE and ORDER BY expressions copy the expression an AS name names.
+    "SELECT r AS x FROM (SELECT random() AS r FROM t) WHERE x>0",
+    "SELECT r AS x FROM (SELECT random() AS r FROM t) JOIN u ON x<>0",
+    "SELECT r AS x FROM (SELECT random() AS r FROM t) WHERE EXISTS (SELECT 1 WHERE x>0)",
+    "SELECT r AS x FROM (SELECT random() AS r FROM t) ORDER BY x+0",
+    // A bare GROUP BY name is a FROM column before it is an AS name.
+    "SELECT 1 AS r,r+1 AS z FROM (SELECT random() AS r FROM t) GROUP BY r",
+    "SELECT r AS x,r+1 AS y FROM (SELECT random() AS r FROM t) GROUP BY x",
+    // A `q.*` does not bring the columns of another FROM item.
+    "SELECT a.*,b.r+0 AS z FROM (SELECT 1 AS k) AS a,(SELECT random() AS r FROM t) AS b ORDER BY b.r",
   ];
   for (const [name, r] of runtimes) {
     const db = r.database_open();
@@ -376,6 +400,65 @@ test("a keyed runtime follows SQLite's generator, and an unkeyed one rejects ran
   }
 });
 
+test("hosts key a runtime before they restore an image, once for every connection to it", async () => {
+  // Restoring checks the rows against CHECK constraints, which may call random().
+  const checked = ["CREATE TABLE c(a CHECK(random() IS NOT NULL))", "INSERT INTO c VALUES(1)"];
+  const source = js.database_open();
+  for (const sql of checked) run(js, source, sql);
+  const image = js.database_dump(source);
+  const unkeyed = await fullWasm();
+  assert.match(JSON.parse(unkeyed.database_restore(unkeyed.database_open(), image)).error, /needs a random seed/);
+  assert.deepEqual(new MoonDatabase(image, undefined, unkeyed).values("SELECT a FROM c"), [[1n]]);
+  const freshAot = (await import(
+    new URL("../_build/js/release/build/mizchi/sqlike/experimental-aot-typed/experimental-aot-typed.js?unseeded", import.meta.url).href
+  )) as typeof nativeAot;
+  const catalog = buildCatalog({
+    schema: [checked[0]!],
+    queries: [
+      { name: "q", sql: "SELECT a FROM c" },
+      { name: "insert", sql: checked[1]! },
+    ],
+  });
+  const writer = openNativeCompiled(nativeAot, catalog.artifact, "", { clock: () => 0 });
+  writer.execute("insert");
+  const aotImage = writer.dump();
+  writer.close();
+  const compiled = openNativeCompiled(freshAot, catalog.artifact, aotImage, { clock: () => 0 });
+  try {
+    assert.deepEqual(compiled.values("q", []), [[1n]]);
+    compiled.restore(aotImage);
+  } finally {
+    compiled.close();
+  }
+
+  // The seed export names the source: wrappers that copy it share one key,
+  // and the export is called on its runtime.
+  const receivers: unknown[] = [];
+  const runtime = {
+    seed(this: unknown, _hex: string) {
+      receivers.push(this);
+      return "{}";
+    },
+  };
+  seedRandom(runtime, runtime.seed);
+  seedRandom({ seed: runtime.seed }, runtime.seed);
+  assert.deepEqual(receivers, [runtime]);
+  // Web Crypto that refuses (Workers at module scope) leaves it for the next try.
+  const other = { seed: (_hex: string) => (receivers.push(other), "{}") };
+  const getRandomValues = globalThis.crypto.getRandomValues;
+  globalThis.crypto.getRandomValues = () => {
+    throw Error("Disallowed operation called within global scope");
+  };
+  try {
+    seedRandom(other, other.seed);
+  } finally {
+    globalThis.crypto.getRandomValues = getRandomValues;
+  }
+  assert.deepEqual(receivers, [runtime]);
+  seedRandom(other, other.seed);
+  assert.deepEqual(receivers, [runtime, other]);
+});
+
 test("PRAGMA user_version reads and writes the 32-bit header field as SQLite does", () => {
   const values = [
     "5", "-7", "'13'", "+14", "1e3", "0x10", "'-0x10'", "'0x7fffffff'", "0x80000000",
@@ -478,17 +561,33 @@ test("user_version survives SQLite import, dump and restore, and delta replay", 
       restored.run("PRAGMA user_version=0");
       assert.equal(restored.dump().includes("user_version"), false, name);
       assert.equal(image.includes("user_version"), true, name);
-      const deltas: string[] = [];
-      const persisted = new MoonDatabase(undefined, (image) => deltas.push(image), r);
+      // With a checkpoint callback, commits after the first are flush deltas.
+      const deltas: { text: string; delta: boolean | undefined }[] = [];
+      const persisted = new MoonDatabase(
+        undefined,
+        (text, delta) => deltas.push({ text, delta }),
+        r,
+        () => false,
+      );
       persisted.run("CREATE TABLE z(a)");
       persisted.run("PRAGMA user_version=9");
       persisted.run("BEGIN");
       persisted.run("PRAGMA user_version=10");
       persisted.run("ROLLBACK");
-      const replayed = new MoonDatabase(deltas[0], undefined, r);
-      for (const delta of deltas.slice(1))
-        (replayed as unknown as { restore(image: string): void }).restore(delta);
+      // The first is a full image; the user_version write is a delta.
+      const written = JSON.parse(deltas[1]!.text) as { full?: boolean; meta?: { user_version?: number } };
+      assert.deepEqual(
+        [deltas[0]!.delta, deltas[1]!.delta, written.full, written.meta?.user_version],
+        [false, true, false, 9],
+        name,
+      );
+      // Replayed as MoonDatabase.open replays a journal.
+      const replayed = new MoonDatabase(deltas[0]!.text, undefined, r);
+      const connection = (replayed as unknown as { connection: ReturnType<Full["database_open"]> }).connection;
+      for (const { text } of deltas.slice(1))
+        assert.equal(JSON.parse(r.database_apply_delta(connection, text)).error, undefined, name);
       assert.deepEqual(replayed.values("PRAGMA user_version"), [[9n]], name);
+      assert.deepEqual(replayed.values("SELECT count(*) FROM z"), [[0n]], name);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

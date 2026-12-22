@@ -92,6 +92,8 @@ export function createDefinedDatabase(
       )
         throw Error("defined artifact hash mismatch");
       const runtime = options.runtime ?? defaultRuntime;
+      // An image's CHECK constraints may call random() while it is opened.
+      seedRandom(runtime, runtime.defined_seed_random);
       const handle = runtime.defined_open(
         input.schema,
         input.statements,

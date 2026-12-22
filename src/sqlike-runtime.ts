@@ -29,6 +29,8 @@ export function openCompiled<Handle>(
   artifact: string,
   image = "",
 ) {
+  // An image's CHECK constraints may call random() while it is opened.
+  seedRandom(runtime, runtime.aot_seed_random);
   let db = runtime.aot_open(artifact, image);
   checked(runtime.aot_info(db));
   return {
@@ -53,6 +55,7 @@ export function openCompiled<Handle>(
     },
     dump: () => runtime.aot_dump(db),
     restore: (image: string) => {
+      seedRandom(runtime, runtime.aot_seed_random);
       checked(runtime.aot_restore(db, image));
     },
     transaction<T>(body: () => T): T {
@@ -120,7 +123,10 @@ export function openSql<Handle, PreparedHandle = unknown>(
     // The schema version whose foreign key parents need no check: the opened
     // one, or the last one whose foreign keys named only existing tables.
     parentsChecked: number;
-  if (image !== undefined) checked(runtime.database_restore(db, image));
+  if (image !== undefined) {
+    seedRandom(runtime, runtime.database_seed_random);
+    checked(runtime.database_restore(db, image));
+  }
   parentsChecked = runtime.database_version(db);
   const clearStatements = () => { statements?.clear(); };
   const restoreConnection = (before: Handle) => {

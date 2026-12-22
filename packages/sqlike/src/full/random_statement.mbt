@@ -405,16 +405,25 @@ fn random_qualifies(q : String, source : Source) -> Bool {
 /// How many times one SELECT reads each column of its FROM items that SQLite
 /// may compute again at each read. A name is counted against every FROM item
 /// it may belong to; `stars` counts the `*` reads of an item whose columns are
-/// not known.
+/// not known. While `aliases` holds the arm's AS names, a bare name is also
+/// counted as the result column it may name: ON, WHERE, GROUP BY, HAVING and
+/// ORDER BY expressions resolve an AS name to a copy of its expression
+/// (resolveAlias), their subqueries included.
 priv struct RandomReads {
   sources : Array[(Source, RandomColumns)]
   counts : Array[Map[String, Int32]]
   stars : Array[Int32]
+  mut aliases : Array[Projection]
 }
 
 ///|
 fn RandomReads::new(sources : Array[(Source, RandomColumns)]) -> RandomReads {
-  { sources, counts: sources.map(_ => Map([])), stars: sources.map(_ => 0), }
+  {
+    sources,
+    counts: sources.map(_ => Map([])),
+    stars: sources.map(_ => 0),
+    aliases: [],
+  }
 }
 
 ///|
@@ -424,6 +433,18 @@ fn RandomReads::column(self : RandomReads, q : String, name : String) -> Unit {
     if weight > 0 && random_qualifies(q, entry.0) {
       let key = identifier(name)
       self.counts[i].set(key, self.counts[i].get(key).unwrap_or(0) + weight)
+    }
+  }
+  guard q == "" && !self.aliases.is_empty() else { return }
+  let key = identifier(name)
+  for p in self.aliases {
+    if identifier(p.label) == key {
+      // An AS name's expression names no other AS name.
+      let aliases = self.aliases
+      self.aliases = []
+      self.expression(p.expression)
+      self.aliases = aliases
+      return
     }
   }
 }
@@ -526,10 +547,15 @@ fn random_order_projection(arm : Selection, term : Expr) -> Projection? {
       return Some(p)
     }
   }
-  if stars && term is (Column(_, _) | Literal(Integer(_))) {
+  if stars {
     for p in arm.projections {
-      if p.expression is Star(_) {
-        return Some(p)
+      guard p.expression is Star(star) else { continue }
+      match term {
+        Literal(Integer(_)) => return Some(p)
+        // A `q.*` brings the columns of `q` alone.
+        Column(q, _) if star == "" ||
+          (q != "" && identifier(q) == identifier(star)) => return Some(p)
+        _ => ()
       }
     }
   }
@@ -633,7 +659,6 @@ fn check_random_arm(
     }
   }
   for source in arm.sources {
-    reads.expression(source.on)
     for name in source.using_columns.unwrap_or([]) {
       reads.column("", name)
     }
@@ -641,9 +666,30 @@ fn check_random_arm(
       reads.star("")
     }
   }
+  reads.aliases = arm.projections.filter(p => p.explicit_label)
+  for source in arm.sources {
+    reads.expression(source.on)
+  }
   reads.expression(arm.predicate)
+  // A GROUP BY or ORDER BY term that names a result column is computed once:
+  // the result column then reads the group's or the sorter's value. A bare
+  // GROUP BY name is a FROM column before it is an AS name.
   for e in arm.groups {
-    reads.expression(e)
+    let named = match random_order_projection(arm, e) {
+      Some(p) =>
+        match e {
+          Column("", name) if p.explicit_label &&
+            identifier(p.label) == identifier(name) &&
+            sources.any(entry => entry.1.weight(name) > 0) =>
+            p.expression is Column(_, other) &&
+            identifier(other) == identifier(name)
+          _ => true
+        }
+      None => false
+    }
+    if windows || !named {
+      reads.expression(e)
+    }
   }
   reads.expression(arm.having)
   for o in arm.orders {
@@ -651,6 +697,7 @@ fn check_random_arm(
       reads.expression(o.expression)
     }
   }
+  reads.aliases = []
   for e in extra {
     reads.expression(e)
   }

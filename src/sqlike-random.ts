@@ -1,20 +1,30 @@
 /** The engine has no entropy of its own: random() and randomblob() fail until
- * the host keys the runtime instance's source with 44 bytes, once. Hosts key
- * it lazily, before a statement runs, since Workers refuse randomness at
- * module scope. A runtime without the export (an older build) or a host
- * without Web Crypto keeps random() failing explicitly. */
+ * the host keys the runtime instance's source with 44 bytes, once. The source
+ * belongs to the runtime instance that owns the seed export, so the export
+ * function is the key: wrappers that copy it (as each opened connection does)
+ * share it, and a second key would restart the stream. Hosts seed before they
+ * open or restore an image, whose CHECK constraints and defaults may call
+ * random(), and again before each statement, since Workers refuse randomness
+ * at module scope: a refusal leaves the runtime unkeyed for the next try. A
+ * runtime without the export (an older build) or a host without Web Crypto
+ * keeps random() failing explicitly. */
 const seeded = new WeakSet<object>();
 export function seedRandom(
   runtime: object,
   seed: ((hex: string) => string) | undefined,
 ): void {
-  if (seeded.has(runtime) || typeof seed !== "function") return;
+  if (typeof seed !== "function" || seeded.has(seed)) return;
   const crypto = globalThis.crypto;
   if (typeof crypto?.getRandomValues !== "function") return;
+  let bytes: Uint8Array;
+  try {
+    bytes = crypto.getRandomValues(new Uint8Array(44));
+  } catch {
+    return;
+  }
   let hex = "";
-  for (const byte of crypto.getRandomValues(new Uint8Array(44)))
-    hex += byte.toString(16).padStart(2, "0");
-  const result = JSON.parse(seed(hex)) as { error?: string };
+  for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
+  const result = JSON.parse(seed.call(runtime, hex)) as { error?: string };
   if (result.error) throw new Error(result.error);
-  seeded.add(runtime);
+  seeded.add(seed);
 }

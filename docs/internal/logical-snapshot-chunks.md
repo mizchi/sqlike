@@ -10,7 +10,7 @@
 - `aot_snapshot_restore` / `supply`はprivateな候補へ読み込む。identity・chunk順序・欠落・checksum・row数を検査し、`finish`でschema / UNIQUE / FK / generated列等の既存の行検証を行う。全検証が通るまで元DBを変更しない。途中エラーはreaderを失効させる。restore開始後に接続が更新された場合やactive transactionへは適用しない。
 - autoincrement sequence、last insert rowid、changes、encoding、schema cookie、FK設定を保つ。実行cache・transaction frame・dirty editsは保存しない。JS / Wasmは同じcodecを使い、Wasmのbytes転送用にbase64 ABIも用意する。
 
-生成runtimeでは`apiCapabilities: ["snapshotChunks"]`を明示する。通常の`snapshot`と既定15 exportへは追加せず、依存グラフ上で`snapshotChunks → snapshot`を要求する。execute-only・旧JSON snapshotのビルドにはcodecを残さない。永続repository adapterが使うexample runtimeにはcodecを含める。
+生成runtimeでは`apiCapabilities: ["snapshotChunks"]`を明示する。通常の`snapshot`と既定の16 exportへは追加せず、依存グラフ上で`snapshotChunks → snapshot`を要求する。execute-only・旧JSON snapshotのビルドにはcodecを残さない。永続repository adapterが使うexample runtimeにはcodecを含める。
 
 ## providerと原子性
 

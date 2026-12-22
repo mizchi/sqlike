@@ -4,7 +4,7 @@
 
 ## APIと差分判定
 
-生成runtimeは`apiCapabilities: ["snapshotIncremental"]`を選ぶ。依存は`snapshotIncremental → snapshotChunks → snapshot`。既定15 exportとexecute-onlyには追加しない。JS / Wasm / MoonBitは同じcodecと依存グラフを使う。
+生成runtimeは`apiCapabilities: ["snapshotIncremental"]`を選ぶ。依存は`snapshotIncremental → snapshotChunks → snapshot`。既定の16 exportとexecute-onlyには追加しない。JS / Wasm / MoonBitは同じcodecと依存グラフを使う。
 
 `aot_snapshot_incremental`がcopy-on-writeの行rootを固定する。`aot_snapshot_reuse(current, before, index)`は、固定schemaの一致を出力前に検査し、同じprogramで物理行blockの参照が同じときだけ旧ordinalを返す。異なれば`-1`を返して再符号化する。比較は全blockを走査するが、行や大きいTEXT / BLOBを比較・hash化しない。実行cache・dirty edit履歴はbaselineへ保持しない。
 

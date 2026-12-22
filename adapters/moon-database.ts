@@ -28,6 +28,8 @@ export class MoonDatabase implements BrowserDatabase {
     private checkpointNeeded?: () => boolean,
   ) {
     this.connection = runtime.database_open();
+    // An image's CHECK constraints may call random() while it is restored.
+    seedRandom(runtime, runtime.database_seed_random);
     if (image !== undefined) this.restore(image);
     this.parentsChecked = runtime.database_version(this.connection);
   }
@@ -48,6 +50,7 @@ export class MoonDatabase implements BrowserDatabase {
         () => persistence.checkpointNeeded(),
       );
       for (const delta of persistence.initial.deltas ?? []) {
+        seedRandom(db.runtime, db.runtime.database_seed_random);
         const response = JSON.parse(
           db.runtime.database_apply_delta(db.connection, delta.text),
         ) as { error?: string };
@@ -74,6 +77,7 @@ export class MoonDatabase implements BrowserDatabase {
     runtime: MoonSqlRuntime = jsRuntime,
   ): MoonDatabase {
     const db = new MoonDatabase(undefined, undefined, runtime);
+    seedRandom(runtime, runtime.database_seed_random);
     const response = JSON.parse(
       runtime.database_import_sqlite(db.connection, image),
     ) as { error?: string };
@@ -101,6 +105,7 @@ export class MoonDatabase implements BrowserDatabase {
     }
   }
   private restore(image: string): void {
+    seedRandom(this.runtime, this.runtime.database_seed_random);
     const format = (JSON.parse(image) as { format?: string }).format;
     const response = JSON.parse(
       format === "sqlike-flush@1"
