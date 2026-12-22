@@ -117,7 +117,7 @@ portable AOTでは`apiCapabilities`で公開するAPIを選べます。省略時
 
 | capability | 追加するAPI |
 | --- | --- |
-| `execute`（常に有効） | `aot_open` / `aot_info` / `aot_set_clock` / `aot_execute` |
+| `execute`（常に有効） | `aot_open` / `aot_info` / `aot_set_clock` / `aot_seed_random` / `aot_execute` |
 | `prepared` | query情報、SELECT handleのprepare / execute / finalize。MoonBitの型付きConnection / Statement API |
 | `snapshot` | dump / restore、open時の保存画像の読込 |
 | `snapshotChunks`（任意） | `snapshot`に加えbinary行chunkのsnapshot / restoreとbytes accessor |

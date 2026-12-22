@@ -327,7 +327,9 @@ export const sqlikeBuildGraph = {
         "update_row.mbt",
         "update_with.mbt",
         "api_config.mbt",
-        "aot_snapshot.mbt"
+        "aot_snapshot.mbt",
+        "random_source.mbt",
+        "random_statement.mbt"
       ]
     },
     {
@@ -631,6 +633,14 @@ export const sqlikeBuildGraph = {
       "id": "function/connectionCounters",
       "kind": "function",
       "constant": "CAP_FUNCTION_CONNECTION_COUNTERS",
+      "requires": [
+        "unit/scalar"
+      ]
+    },
+    {
+      "id": "function/random",
+      "kind": "function",
+      "constant": "CAP_FUNCTION_RANDOM",
       "requires": [
         "unit/scalar"
       ]
@@ -974,12 +984,14 @@ export const sqlikeBuildGraph = {
         "aot_open",
         "aot_info",
         "aot_set_clock",
+        "aot_seed_random",
         "aot_execute"
       ],
       "nativeExports": [
         "open",
         "info",
         "set_clock",
+        "seed_random",
         "execute",
         "execute_typed"
       ]
@@ -1290,6 +1302,7 @@ export const sqlikeBuildGraph = {
       "conditional",
       "likelihood",
       "connectionCounters",
+      "random",
       "typeof",
       "hex",
       "unhex",

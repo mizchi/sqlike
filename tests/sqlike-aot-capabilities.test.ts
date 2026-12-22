@@ -18,7 +18,13 @@ import {
 } from "../src/sqlike-aot-executor.ts";
 import { openPortableCompiled } from "../src/sqlike-portable-aot.ts";
 
-const core = ["aot_execute", "aot_info", "aot_open", "aot_set_clock"];
+const core = [
+  "aot_execute",
+  "aot_info",
+  "aot_open",
+  "aot_seed_random",
+  "aot_set_clock",
+];
 test("AOT API dependencies select exports separately from SQL semantics", () => {
   const profile = defineSqlike({ mode: "aot" });
   const minimal = createBuildPlan(profile, { apiCapabilities: [] });
@@ -27,12 +33,12 @@ test("AOT API dependencies select exports separately from SQL semantics", () => 
   assert.equal(minimal.constants.CAP_API_SNAPSHOT, false);
   assert.equal(
     selectedAotExports(createBuildPlan(profile).selected).length,
-    15,
+    16,
   );
   const native = createBuildPlan(profile, { apiBackend: "native" });
   assert.equal(native.constants.CAP_API_SNAPSHOT, true);
   assert.equal(native.selected.includes("api/delta"), false);
-  assert.equal(selectedAotExports(native.selected, "native").length, 14);
+  assert.equal(selectedAotExports(native.selected, "native").length, 15);
   for (const capability of [
     "prepared",
     "snapshot",
@@ -257,7 +263,7 @@ test("binary logical snapshots are opt-in and share the portable JS/Wasm/MoonBit
       )
     ).instance.exports as any;
     const program = buildCatalog(catalog).artifact;
-    assert.equal(built.exports.length, 16);
+    assert.equal(built.exports.length, 17);
     for (const r of [js, wasm]) {
       const db = r.aot_open(program, "");
       assert.equal(
@@ -312,7 +318,7 @@ test("incremental snapshot capability stays optional and compiles reusable frame
       catalog,
       apiCapabilities: ["snapshotIncremental"],
     });
-    assert.equal(result.exports.length, 18);
+    assert.equal(result.exports.length, 19);
     const js = await import(pathToFileURL(join(dir, "flat/runtime.js")).href);
     const wasm = (
       await WebAssembly.instantiate(

@@ -1,6 +1,6 @@
 // Generated from src/binary-wire.json by generate-binary-codecs.ts.
 // Contract SHA256: f3e811d415bf6e48620b30d666547b023504647406200f3b8e0f9abbe367dd96
-// Capability SHA256: 1c3a05d2a3a36cbb27331bd3415c8772539945248f0b5900b2496e003be2dbaf
+// Capability SHA256: 876505251390342a99e4fca5e0c81ef446d7e0a0a249a919f793d1b3169344eb
 // Numeric variant tags and ordered fields are the versioned wire contract.
 
 ///|
@@ -344,6 +344,7 @@ impl Binary for Store with fn read(r) {
     objects,
     cookie,
     foreign_keys,
+    user_version: 0,
     changes: 0,
     last_rowid: 0L,
     deferred: false,

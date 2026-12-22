@@ -337,6 +337,90 @@ fn Parser::name(p : Parser) -> String raise SqlError {
 }
 
 ///|
+/// `PRAGMA [main.]name [= value | (value)]` as parse.y has it. pragma.c reads
+/// the text of the value (`nmnum` or `minus_num`), so a number keeps its token
+/// text (`1e3`, `0x10`) and minus sign. The value of a table PRAGMA, and of
+/// the read-only integrity_check and quick_check, is its table name, in either
+/// form. SQLike has only the main schema.
+fn Parser::pragma(p : Parser) -> ParsedStatement raise SqlError {
+  let first = p.name()
+  let name = if p.take(".") {
+    guard identifier(first) == "main" else {
+      fail("unsupported PRAGMA schema: " + first)
+    }
+    identifier(p.name())
+  } else {
+    identifier(first)
+  }
+  let value = if p.take("=") {
+    p.pragma_value()
+  } else if p.take("(") {
+    let value = p.pragma_value()
+    p.expect(")")
+    value
+  } else {
+    return Pragma(name, "", None)
+  }
+  if [
+      "table_info", "table_xinfo", "table_list", "index_list", "index_info", "index_xinfo",
+      "foreign_key_list", "foreign_key_check", "integrity_check", "quick_check",
+    ].contains(name) {
+    Pragma(name, value, None)
+  } else {
+    Pragma(name, "", Some(Literal(Text(value))))
+  }
+}
+
+///|
+/// The text of a PRAGMA value: a number with an optional sign, a name that is
+/// not a reserved word, or a string. Parameters and expressions are syntax
+/// errors, as in SQLite.
+fn Parser::pragma_value(p : Parser) -> String raise SqlError {
+  let token = p.tokens[p.position]
+  let sign = if token.kind == 4 && (token.word == "-" || token.word == "+") {
+    p.position += 1
+    token.word
+  } else {
+    ""
+  }
+  let token = p.tokens[p.position]
+  let text = @utf8.decode_lossy(p.source[token.start:token.end])
+  let valid = if token.kind == 3 {
+    // A digit separator makes the token a QNUMBER, which parse.y rejects here.
+    !text.contains("_")
+  } else if sign != "" {
+    false
+  } else if token.kind == 1 || token.kind == 2 {
+    true
+  } else {
+    token.kind == 0 &&
+    ![
+      "add", "all", "alter", "and", "as", "autoincrement", "between", "case", "check",
+      "collate", "commit", "constraint", "create", "deferrable", "distinct", "drop",
+      "else", "escape", "except", "exists", "foreign", "from", "group", "having",
+      "in", "index", "insert", "intersect", "into", "is", "isnull", "join", "limit",
+      "not", "nothing", "notnull", "null", "or", "order", "primary", "references",
+      "returning", "select", "set", "table", "then", "to", "transaction", "union",
+      "unique", "update", "using", "values", "when", "where",
+    ].contains(identifier(token.word))
+  }
+  guard valid else {
+    guard token.kind != 4 || token.word != "" else { fail("incomplete input") }
+    fail("near \"" + text + "\": syntax error")
+  }
+  p.position += 1
+  if token.kind == 3 {
+    if sign == "-" {
+      "-" + text
+    } else {
+      text
+    }
+  } else {
+    token.word
+  }
+}
+
+///|
 /// SQLite's `nm`: an identifier or a string.
 fn Parser::alter_name(p : Parser) -> String raise SqlError {
   if p.tokens[p.position].kind == 1 {
@@ -1897,16 +1981,7 @@ fn parse_statement(
     let returning = if p.take("returning") { p.projections() } else { [] }
     Delete(name, predicate, returning)
   } else if p.take("pragma") {
-    let name = identifier(p.name())
-    if p.take("(") {
-      let table = p.name()
-      p.expect(")")
-      Pragma(name, table, None)
-    } else if p.take("=") {
-      Pragma(name, "", Some(p.expression(1)))
-    } else {
-      Pragma(name, "", None)
-    }
+    p.pragma()
   } else if p.take("alter") {
     p.expect("table")
     let first = p.alter_name()

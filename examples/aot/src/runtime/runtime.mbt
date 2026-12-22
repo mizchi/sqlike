@@ -156,6 +156,11 @@ pub fn aot_set_clock(db : @sqlike.AotDatabase, milliseconds : String) -> String 
 }
 
 ///|
+pub fn aot_seed_random(seed : String) -> String {
+  @sqlike.aot_seed_random(seed)
+}
+
+///|
 pub fn aot_copy_connection_state(
   target : @sqlike.AotDatabase,
   source : @sqlike.AotDatabase,

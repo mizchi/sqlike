@@ -1,4 +1,5 @@
 import { aotBindings } from "../src/aot-values.ts";
+import { seedRandom } from "../src/sqlike-random.ts";
 import type { BrowserDatabase } from "../src/backend-contract.ts";
 import type { SyncPersistenceFactory } from "../src/persistence-contract.ts";
 import * as jsRuntime from "../_build/js/release/build/mizchi/sqlike/full/full.js";
@@ -129,6 +130,7 @@ export class MoonDatabase implements BrowserDatabase {
     readOnly: boolean,
   ): Record<string, Value>[] {
     this.healthy();
+    seedRandom(this.runtime, this.runtime.database_seed_random);
     this.runtime.database_set_clock(this.connection, String(Date.now()));
     const result = JSON.parse(
       this.runtime.database_exec(
@@ -160,6 +162,7 @@ export class MoonDatabase implements BrowserDatabase {
   }
   queryValues(sql: string, params: Value[] = []): Value[][] {
     this.healthy();
+    seedRandom(this.runtime, this.runtime.database_seed_random);
     this.runtime.database_set_clock(this.connection, String(Date.now()));
     const result = JSON.parse(
       this.runtime.database_query_values(
@@ -174,6 +177,7 @@ export class MoonDatabase implements BrowserDatabase {
   values(sql: string, params: Value[] = []): Value[][] {
     const execute = () => {
       this.healthy();
+      seedRandom(this.runtime, this.runtime.database_seed_random);
       this.runtime.database_set_clock(this.connection, String(Date.now()));
       const result = JSON.parse(
         this.runtime.database_exec_values(

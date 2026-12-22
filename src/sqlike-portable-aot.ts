@@ -19,6 +19,7 @@ export interface PortableAotRuntime<Database = unknown, Query = unknown> {
   aot_clone(db: Database): Database;
   aot_copy_connection_state(target: Database, source: Database): string;
   aot_set_clock(db: Database, milliseconds: string): string;
+  aot_seed_random?(seed: string): string;
 }
 /** Portable string/opaque-handle ABI shared by JS and Wasm GC. Host API has the
  * same ownership/lifetime contract as native JS; per-call Cell JSON remains. */
@@ -52,6 +53,7 @@ export function openPortableCompiled<D, Q>(
     clone: runtime.aot_clone,
     copy_connection_state: runtime.aot_copy_connection_state,
     set_clock: runtime.aot_set_clock,
+    seed_random: runtime.aot_seed_random,
   };
   return openNativeCompiled(native, program, image, options);
 }
@@ -78,5 +80,8 @@ export function aotWasm(exports: WebAssembly.Exports): PortableAotRuntime {
       return [name, fn];
     }),
   );
+  // Optional: a runtime built without it keeps random() failing explicitly.
+  if (typeof exports.aot_seed_random === "function")
+    result.aot_seed_random = exports.aot_seed_random;
   return result as unknown as PortableAotRuntime;
 }

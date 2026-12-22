@@ -7,6 +7,7 @@ const signatures: Record<string, string> = {
     "(db: DefinedHandle, name: string, bindings: string): string",
   defined_query_info: "(db: DefinedHandle, name: string): string",
   defined_set_clock: "(db: DefinedHandle, millis: string): string",
+  defined_seed_random: "(seed: string): string",
   defined_clone: "(db: DefinedHandle): DefinedHandle",
   defined_copy_connection_state:
     "(target: DefinedHandle, source: DefinedHandle): string",
@@ -28,6 +29,7 @@ const signatures: Record<string, string> = {
     "(query: SqlPrepared, bindings: string, readonly: boolean, positional: boolean): string",
   database_autocommit: "(db: Connection): boolean",
   database_set_clock: "(db: Connection, milliseconds: string): string",
+  database_seed_random: "(seed: string): string",
   database_exec:
     "(db: Connection, sql: string, bindings: string, readonly: boolean): string",
   database_query_values:
@@ -51,6 +53,7 @@ const signatures: Record<string, string> = {
   aot_open: "(artifact: string, image: string): AotDatabase",
   aot_info: "(db: AotDatabase): string",
   aot_set_clock: "(db: AotDatabase, milliseconds: string): string",
+  aot_seed_random: "(seed: string): string",
   aot_execute: "(db: AotDatabase, name: string, bindings: string): string",
   aot_prepare_values: "(db: AotDatabase, name: string): AotPreparedQuery",
   aot_prepared_execute: "(query: AotPreparedQuery, bindings: string): string",
@@ -147,6 +150,7 @@ const nativeAotSignatures: Record<string, string> = {
   restore: "(db: NativeAotDatabase, image: string): string",
   snapshot: "(db: NativeAotDatabase): string",
   set_clock: "(db: NativeAotDatabase, millis: string): string",
+  seed_random: "(seed: string): string",
   clone: "(db: NativeAotDatabase): NativeAotDatabase",
 };
 export const nativeAotExports = Object.keys(nativeAotSignatures);

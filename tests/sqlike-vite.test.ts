@@ -167,7 +167,7 @@ test("Vite AOT compiles scanned CRUD to a standalone parser-free bundle and expa
     const first = JSON.parse(
       await readFile(join(outDir, "sqlike-aot-report.json"), "utf8"),
     );
-    assert.equal(first.exports.length, 4);
+    assert.equal(first.exports.length, 5);
     assert.deepEqual(first.queries, ["add", "get"]);
     assert.ok(!first.requirements.features.includes("sqlJson"));
     const app = await import(

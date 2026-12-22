@@ -63,72 +63,73 @@ flowchart LR
   n60["function/conditional"]
   n61["function/likelihood"]
   n62["function/connectionCounters"]
-  n63["function/typeof"]
-  n64["function/hex"]
-  n65["function/unhex"]
-  n66["function/length"]
-  n67["function/caseConversion"]
-  n68["function/abs"]
-  n69["function/inList"]
-  n70["function/extrema"]
-  n71["function/aggregates"]
-  n72["function/groupConcat"]
-  n73["function/raise"]
-  n74["function/jsonNormalize"]
-  n75["function/jsonConstruct"]
-  n76["function/jsonRead"]
-  n77["function/jsonArrow"]
-  n78["function/jsonEdit"]
-  n79["function/jsonPatch"]
-  n80["function/jsonAggregate"]
-  n81["statement/select"]
-  n82["statement/insert"]
-  n83["statement/update"]
-  n84["statement/delete"]
-  n85["statement/transaction"]
-  n86["statement/pragma"]
-  n87["query/jsonSubtype"]
-  n88["query/cte"]
-  n89["query/recursiveCte"]
-  n90["query/join"]
-  n91["unit/compoundMetadata"]
-  n92["query/compound"]
-  n93["optimizer/pointProjection"]
-  n94["optimizer/simpleScan"]
-  n95["optimizer/secondaryRange"]
-  n96["optimizer/aggregateScan"]
-  n97["optimizer/jsonTableAggregate"]
-  n98["optimizer/updateFromLookup"]
-  n99["optimizer/rowMetadata"]
-  n100["unit/inListLookup"]
-  n101["optimizer/inListLookup"]
-  n102["api/execute"]
-  n103["api/prepared"]
-  n104["api/snapshot"]
-  n105["api/snapshotChunks"]
-  n106["api/snapshotIncremental"]
-  n107["api/transaction"]
-  n108["api/delta"]
-  n109["query/inSelect"]
-  n110["unit/inSelectLookup"]
-  n111["optimizer/inSelectLookup"]
-  n112["unit/keyValue"]
-  n113["unit/aggregateRepresentative"]
-  n114["query/aggregateRepresentative"]
-  n115["query/groupBy"]
-  n116["query/source"]
-  n117["query/orderBy"]
-  n118["query/distinct"]
-  n119["query/limitOffset"]
-  n120["unit/textEscape"]
-  n121["unit/format"]
-  n122["function/format"]
-  n123["unit/sqlitePager"]
-  n124["expression/call"]
-  n125["expression/subquery"]
-  n126["expression/cast"]
-  n127["expression/case"]
-  n128["expression/between"]
+  n63["function/random"]
+  n64["function/typeof"]
+  n65["function/hex"]
+  n66["function/unhex"]
+  n67["function/length"]
+  n68["function/caseConversion"]
+  n69["function/abs"]
+  n70["function/inList"]
+  n71["function/extrema"]
+  n72["function/aggregates"]
+  n73["function/groupConcat"]
+  n74["function/raise"]
+  n75["function/jsonNormalize"]
+  n76["function/jsonConstruct"]
+  n77["function/jsonRead"]
+  n78["function/jsonArrow"]
+  n79["function/jsonEdit"]
+  n80["function/jsonPatch"]
+  n81["function/jsonAggregate"]
+  n82["statement/select"]
+  n83["statement/insert"]
+  n84["statement/update"]
+  n85["statement/delete"]
+  n86["statement/transaction"]
+  n87["statement/pragma"]
+  n88["query/jsonSubtype"]
+  n89["query/cte"]
+  n90["query/recursiveCte"]
+  n91["query/join"]
+  n92["unit/compoundMetadata"]
+  n93["query/compound"]
+  n94["optimizer/pointProjection"]
+  n95["optimizer/simpleScan"]
+  n96["optimizer/secondaryRange"]
+  n97["optimizer/aggregateScan"]
+  n98["optimizer/jsonTableAggregate"]
+  n99["optimizer/updateFromLookup"]
+  n100["optimizer/rowMetadata"]
+  n101["unit/inListLookup"]
+  n102["optimizer/inListLookup"]
+  n103["api/execute"]
+  n104["api/prepared"]
+  n105["api/snapshot"]
+  n106["api/snapshotChunks"]
+  n107["api/snapshotIncremental"]
+  n108["api/transaction"]
+  n109["api/delta"]
+  n110["query/inSelect"]
+  n111["unit/inSelectLookup"]
+  n112["optimizer/inSelectLookup"]
+  n113["unit/keyValue"]
+  n114["unit/aggregateRepresentative"]
+  n115["query/aggregateRepresentative"]
+  n116["query/groupBy"]
+  n117["query/source"]
+  n118["query/orderBy"]
+  n119["query/distinct"]
+  n120["query/limitOffset"]
+  n121["unit/textEscape"]
+  n122["unit/format"]
+  n123["function/format"]
+  n124["unit/sqlitePager"]
+  n125["expression/call"]
+  n126["expression/subquery"]
+  n127["expression/cast"]
+  n128["expression/case"]
+  n129["expression/between"]
   n1 --> n0
   n2 --> n1
   n3 --> n24
@@ -146,10 +147,10 @@ flowchart LR
   n14 --> n1
   n15 --> n1
   n15 --> n0
-  n15 --> n112
-  n15 --> n100
-  n15 --> n110
   n15 --> n113
+  n15 --> n101
+  n15 --> n111
+  n15 --> n114
   n16 --> n1
   n17 --> n0
   n17 --> n16
@@ -172,7 +173,7 @@ flowchart LR
   n30 --> n4
   n31 --> n6
   n32 --> n7
-  n32 --> n124
+  n32 --> n125
   n33 --> n24
   n34 --> n20
   n35 --> n19
@@ -182,7 +183,7 @@ flowchart LR
   n39 --> n5
   n40 --> n22
   n41 --> n21
-  n41 --> n123
+  n41 --> n124
   n42 --> n21
   n43 --> n23
   n44 --> n23
@@ -195,7 +196,7 @@ flowchart LR
   n51 --> n23
   n52 --> n23
   n53 --> n23
-  n53 --> n120
+  n53 --> n121
   n54 --> n23
   n55 --> n23
   n56 --> n23
@@ -208,17 +209,16 @@ flowchart LR
   n63 --> n23
   n64 --> n23
   n65 --> n23
-  n65 --> n120
   n66 --> n23
+  n66 --> n121
   n67 --> n23
   n68 --> n23
   n69 --> n23
   n70 --> n23
-  n71 --> n17
+  n71 --> n23
   n72 --> n17
-  n73 --> n23
-  n74 --> n4
-  n74 --> n30
+  n73 --> n17
+  n74 --> n23
   n75 --> n4
   n75 --> n30
   n76 --> n4
@@ -231,74 +231,76 @@ flowchart LR
   n79 --> n30
   n80 --> n4
   n80 --> n30
-  n81 --> n24
+  n81 --> n4
+  n81 --> n30
   n82 --> n24
   n83 --> n24
   n84 --> n24
   n85 --> n24
   n86 --> n24
-  n87 --> n4
-  n88 --> n24
+  n87 --> n24
+  n88 --> n4
   n89 --> n24
-  n89 --> n88
   n90 --> n24
-  n90 --> n116
+  n90 --> n89
   n91 --> n24
+  n91 --> n117
   n92 --> n24
-  n92 --> n91
-  n93 --> n15
-  n94 --> n16
-  n95 --> n13
-  n96 --> n17
-  n97 --> n18
-  n98 --> n10
-  n99 --> n8
-  n100 --> n112
-  n100 --> n16
+  n93 --> n24
+  n93 --> n92
+  n94 --> n15
+  n95 --> n16
+  n96 --> n13
+  n97 --> n17
+  n98 --> n18
+  n99 --> n10
   n100 --> n8
-  n101 --> n100
-  n102 --> n24
-  n103 --> n102
-  n103 --> n15
-  n104 --> n102
-  n104 --> n2
-  n105 --> n104
+  n101 --> n113
+  n101 --> n16
+  n101 --> n8
+  n102 --> n101
+  n103 --> n24
+  n104 --> n103
+  n104 --> n15
+  n105 --> n103
+  n105 --> n2
   n106 --> n105
-  n107 --> n102
-  n107 --> n1
-  n108 --> n102
-  n108 --> n2
-  n109 --> n24
-  n109 --> n125
-  n110 --> n100
+  n107 --> n106
+  n108 --> n103
+  n108 --> n1
+  n109 --> n103
+  n109 --> n2
   n110 --> n24
-  n111 --> n110
-  n112 --> n1
+  n110 --> n126
+  n111 --> n101
+  n111 --> n24
+  n112 --> n111
   n113 --> n1
-  n113 --> n0
-  n114 --> n24
-  n114 --> n113
+  n114 --> n1
+  n114 --> n0
   n115 --> n24
+  n115 --> n114
   n116 --> n24
   n117 --> n24
   n118 --> n24
   n119 --> n24
-  n120 --> n0
+  n120 --> n24
   n121 --> n0
-  n121 --> n120
-  n122 --> n23
+  n122 --> n0
   n122 --> n121
-  n123 --> n21
-  n123 --> n2
-  n124 --> n24
+  n123 --> n23
+  n123 --> n122
+  n124 --> n21
+  n124 --> n2
   n125 --> n24
-  n125 --> n81
   n126 --> n24
+  n126 --> n82
   n127 --> n24
   n128 --> n24
+  n129 --> n24
   n42 -. constraint .-> n41
-  n97 -. constraint .-> n39
-  n98 -. constraint .-> n37
-  n99 -. constraint .-> n36
-  n101 -. constraint .-> n69
-  n111 -. constraint .-> n109
+  n98 -. constraint .-> n39
+  n99 -. constraint .-> n37
+  n100 -. constraint .-> n36
+  n102 -. constraint .-> n70
+  n112 -. constraint .-> n110

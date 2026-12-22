@@ -20,6 +20,7 @@ export const catalogFunctionConstants = {
   "conditional": "CAP_FUNCTION_CONDITIONAL",
   "likelihood": "CAP_FUNCTION_LIKELIHOOD",
   "connectionCounters": "CAP_FUNCTION_CONNECTION_COUNTERS",
+  "random": "CAP_FUNCTION_RANDOM",
   "typeof": "CAP_FUNCTION_TYPEOF",
   "hex": "CAP_FUNCTION_HEX",
   "unhex": "CAP_FUNCTION_UNHEX",

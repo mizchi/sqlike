@@ -1,4 +1,5 @@
 import type { Value } from "./contract.ts";
+import { seedRandom } from "./sqlike-random.ts";
 
 export interface NativeExecution {
   names: string[];
@@ -18,6 +19,8 @@ export interface NativeAotRuntime<Database = unknown, Query = unknown> {
   restore(db: Database, image: string): string;
   snapshot(db: Database): string;
   set_clock(db: Database, milliseconds: string): string;
+  /** Keys random(); absent in runtimes without it, where random() fails. */
+  seed_random?(seed: string): string;
   clone(db: Database): Database;
   copy_connection_state(target: Database, source: Database): string;
 }
@@ -60,6 +63,7 @@ export function openNativeCompiled<Database, Query>(
     alive();
     const now = (options.clock ?? Date.now)();
     if (!Number.isFinite(now)) throw Error("clock must return finite milliseconds");
+    seedRandom(runtime, runtime.seed_random);
     checked(runtime.set_clock(current(), String(now)));
   };
   type OwnedStatement = NativeCompiledStatement & { invalidate(): void };

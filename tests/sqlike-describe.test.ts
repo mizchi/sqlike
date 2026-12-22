@@ -570,6 +570,8 @@ const pragmas: [string, string][] = [
   ["PRAGMA foreign_keys", "[bigint]"],
   ["PRAGMA defer_foreign_keys", "[bigint]"],
   ["PRAGMA recursive_triggers", "[bigint]"],
+  ["PRAGMA user_version", "[bigint]"],
+  ["PRAGMA journal_mode", "[string]"],
 ];
 
 test("PRAGMA result types hold on native SQLite and the six paths", async () => {

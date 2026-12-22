@@ -1,4 +1,5 @@
 import { SQLITE_PAGE_FILE_LIMIT } from "../src/sqlite-pager-contract.ts";
+import { seedRandom } from "../src/sqlike-random.ts";
 import * as runtime from "../_build/js/release/build/mizchi/litestream-example/runtime/runtime.js";
 import type { ResultCell, Value } from "../src/contract.ts";
 import {
@@ -334,6 +335,7 @@ export class AotDatabase implements AotLtxSyncSource {
     name: string,
     params: Value[],
   ): AotExecution {
+    seedRandom(runtime, runtime.aot_seed_random);
     result(runtime.aot_set_clock(handle, String(Date.now())));
     const info = this.plan(name);
     if (params.length !== info.parameters)

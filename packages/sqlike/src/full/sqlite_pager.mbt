@@ -370,6 +370,12 @@ fn pager_accept(task : PagerTask, page : Int32, data : Bytes) -> Unit raise {
       let change = (initial + task.serial.to_int64()).reinterpret_as_uint64() &
         0xffffffffUL
       sqlite_word(first, 24, change, 4)
+      sqlite_word(
+        first,
+        60,
+        task.store.user_version.reinterpret_as_uint().to_uint64(),
+        4,
+      )
       sqlite_word(first, 92, change, 4)
       sqlite_word(first, 96, 0UL, 4)
       pager_put(task, 1, data, Bytes::from_array(first[:]))

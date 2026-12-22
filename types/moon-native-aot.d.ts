@@ -16,5 +16,6 @@ declare module "*experimental-aot-typed/experimental-aot-typed.js" {
   export function restore(db: NativeAotDatabase, image: string): string;
   export function snapshot(db: NativeAotDatabase): string;
   export function set_clock(db: NativeAotDatabase, millis: string): string;
+  export function seed_random(seed: string): string;
   export function clone(db: NativeAotDatabase): NativeAotDatabase;
 }

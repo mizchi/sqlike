@@ -52,6 +52,6 @@ triggerの本体とWHENは、triggerの表の行を`new.x` / `old.x`としてだ
 ## 残る差
 
 - **構文エラーの文言**: `ALTER TABLE t RENAME TO u.v`は本家が`near ".": syntax error`、SQLikeは`unsupported or trailing SQL: .`。括弧のない`DEFAULT CAST(…)`は本家が`near "(": syntax error`、SQLikeは`SQL DEFAULT expression requires parentheses`。どちらも失敗する。
-- **未対応として拒否するもの**: 空の表への`ADD COLUMN … DEFAULT (random())`（`random`が未対応）と`ADD COLUMN … STORED`（STORED生成列が未対応）は、本家は成功する。行がある表では本家と同じ文言で失敗する。`PRAGMA legacy_alter_table`は未対応で拒否する。
+- **未対応として拒否するもの**: 空の表への`ADD COLUMN … STORED`（STORED生成列が未対応）は、本家は成功する。行がある表では本家と同じ文言で失敗する。`ADD COLUMN … DEFAULT (random())`は[random](random-and-pragma.md)の追加で本家と同じになった（空の表は成功、行がある表は`Cannot add a column with non-constant default`）。`PRAGMA legacy_alter_table`は未対応で拒否する。
 - **ダブルクォートの名前**: どこにも解決しない`"x"`は両方とも失敗するが、本家（文字列literalとして読む扱いを切ったNodeのbuild）は`no such column: "x" - should this be a string literal in single-quotes?`、SQLikeは`no such column: x`。ALTERに限らずSELECTやCREATE INDEXでも同じ。SQLikeの式は名前の引用の有無を持たない。
 - **ALTERの外の差**: SQLikeは`sqlite_sequence`の表を持たず、viewの`PRAGMA table_info`は行を返さない。

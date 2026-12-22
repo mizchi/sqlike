@@ -1,6 +1,7 @@
 import type { ResultCell, Value } from "./contract.ts";
 import type { BrowserDatabase } from "./backend-contract.ts";
 import { aotBindings, aotValue } from "./aot-values.ts";
+import { seedRandom } from "./sqlike-random.ts";
 import { createSqlStatementCache } from "./sql-statement-cache.ts";
 import { missingForeignKeyParent } from "./foreign-key-parents.ts";
 /** Opaque handles belong to the injected generated runtime, including Wasm GC. */
@@ -13,6 +14,7 @@ export interface CompiledRuntime<Handle = unknown> {
   aot_clone(db: Handle): Handle;
   aot_copy_connection_state(target: Handle, source: Handle): string;
   aot_set_clock(db: Handle, milliseconds: string): string;
+  aot_seed_random?(seed: string): string;
 }
 function checked<T>(json: string): T {
   const value = JSON.parse(json);
@@ -39,6 +41,7 @@ export function openCompiled<Handle>(
       readonly: boolean;
       changes: number;
     } {
+      seedRandom(runtime, runtime.aot_seed_random);
       checked(runtime.aot_set_clock(db, String(Date.now())));
       const r = checked<{
         names: string[];
@@ -85,6 +88,7 @@ export interface SqlRuntime<Handle = unknown, PreparedHandle = unknown> {
   database_changeset?(db: Handle, before: Handle): string;
   database_exec_values?(db: Handle, sql: string, bindings: string): string;
   database_set_clock(db: Handle, milliseconds: string): string;
+  database_seed_random?(seed: string): string;
   database_prepare?(db: Handle, sql: string): PreparedHandle;
   database_prepared_exec?(query: PreparedHandle, bindings: string, readonly: boolean, positional: boolean): string;
 }
@@ -141,6 +145,7 @@ export function openSql<Handle, PreparedHandle = unknown>(
     readonly = false,
   ): Record<string, Value>[] => {
     if (closed) throw Error("Sqlike connection is closed");
+    seedRandom(runtime, runtime.database_seed_random);
     checked(runtime.database_set_clock(db, String(Date.now())));
     const result = checked<{ rows: Record<string, ResultCell>[] }>(
       executeText(sql, aotBindings(params), readonly, false),
@@ -160,6 +165,7 @@ export function openSql<Handle, PreparedHandle = unknown>(
       if (closed) throw Error("Sqlike connection is closed");
       if (!runtime.database_exec_values)
         throw Error("runtime does not support positional results");
+      seedRandom(runtime, runtime.database_seed_random);
       checked(runtime.database_set_clock(db, String(Date.now())));
       const result = checked<{ rows: ResultCell[][] }>(
         executeText(sql, aotBindings(params), false, true),

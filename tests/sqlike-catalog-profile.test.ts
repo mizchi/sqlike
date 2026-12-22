@@ -288,6 +288,10 @@ test("all core function families, trigger writes and transactions retain native 
         name: "aggregate",
         sql: "SELECT count(*),sum(id),total(id),avg(id),min(id),max(id),group_concat(v),string_agg(v,':') FROM t",
       },
+      {
+        name: "random",
+        sql: "SELECT typeof(random()),length(randomblob(0)),length(randomblob(4))",
+      },
     ],
   };
   try {
@@ -475,6 +479,7 @@ test("each core function family is independently selectable from catalog IR", as
     extrema: "SELECT min(1,2)",
     aggregates: "SELECT sum(2) OVER()",
     groupConcat: "SELECT group_concat('a')",
+    random: "SELECT random() IS NOT NULL,randomblob(4) IS NOT NULL",
     raise: "INSERT INTO t VALUES(1)",
   };
   const dir = await mkdtemp(join(tmpdir(), "sqlike-catalog-independent-"));

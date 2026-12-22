@@ -5,6 +5,7 @@ declare module "*runtime/runtime.js" {
   export function aot_open(program: string, image: string): AotDatabase;
   export function aot_info(db: AotDatabase): string;
   export function aot_set_clock(db: AotDatabase, milliseconds: string): string;
+  export function aot_seed_random(seed: string): string;
   export function aot_execute(
     db: AotDatabase,
     name: string,

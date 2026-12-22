@@ -3,6 +3,7 @@ import type {
   DefinedExecution,
   DefinedDatabaseFactory,
 } from "../src/defined-database-contract.ts";
+import { seedRandom } from "../src/sqlike-random.ts";
 import type { DefinedCatalog } from "../src/defined-contract.ts";
 import type { Value, ResultCell } from "../src/contract.ts";
 import type {
@@ -261,6 +262,7 @@ export function createDefinedDatabase(
         const candidate = plan.readonly
           ? this.handle
           : this.runtime.defined_clone(this.handle);
+        seedRandom(this.runtime, this.runtime.defined_seed_random);
         decode(this.runtime.defined_set_clock(candidate, String(Date.now())));
         let result: {
           names: string[];

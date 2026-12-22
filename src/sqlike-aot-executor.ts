@@ -1,4 +1,5 @@
 import { aotBindings, aotValue } from "./aot-values.ts";
+import { seedRandom } from "./sqlike-random.ts";
 import type { Value, ResultCell } from "./contract.ts";
 import type { NativeExecution } from "./sqlike-native-runtime.ts";
 
@@ -6,6 +7,7 @@ export interface AotExecutionRuntime<Database = unknown> {
   aot_open(program: string, image: ""): Database;
   aot_info(db: Database): string;
   aot_set_clock(db: Database, milliseconds: string): string;
+  aot_seed_random?(seed: string): string;
   aot_execute(db: Database, name: string, bindings: string): string;
 }
 export interface AotExecutorOptions {
@@ -51,6 +53,7 @@ export function openAotExecutor<D>(
       const milliseconds = (options.clock ?? Date.now)();
       if (!Number.isFinite(milliseconds))
         throw Error("clock must return finite milliseconds");
+      seedRandom(runtime, runtime.aot_seed_random);
       checked(runtime.aot_set_clock(db!, String(milliseconds)));
       const result = checked<
         Omit<NativeExecution, "rows"> & { rows: ResultCell[][] }
@@ -68,6 +71,9 @@ export function aotExecutorWasm(
 ): AotExecutionRuntime {
   validateRuntime(exports);
   return Object.fromEntries(
-    executionExports.map((name) => [name, exports[name]]),
+    [...executionExports, "aot_seed_random"].map((name) => [
+      name,
+      exports[name],
+    ]),
   ) as unknown as AotExecutionRuntime;
 }
