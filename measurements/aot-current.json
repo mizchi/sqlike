@@ -1,18 +1,18 @@
 {
   "sourceHashes": {
-    "package.json": "54493a4909a447bd3a8bd8244f21b184133115a986f30a865f50311cad2b7290",
+    "package.json": "fbb5d073903bef2e2ee5eef3b2df615601fd908def0c989095bfcdc33ee1439f",
     "pnpm-lock.yaml": "d11cb034875237c8f86272a1568c139353c93bacf1744ed3762ef70f586fb532",
     "scripts/measure-aot.ts": "8c12249ae8613f92a380d5be2e30b27ebace562fe21adf6193aaad5b17725106",
     "scripts/measurement-manifest.ts": "615c0ab32c0b2e01c57ea1be690a2a08d2e9401b9b0c5d93574520253c16acdb"
   },
   "format": 1,
-  "measuredAt": "2026-11-19T16:21:43.282Z",
+  "measuredAt": "2026-12-22T13:29:00.020Z",
   "environment": {
     "node": "v24.22.2",
-    "chromium": "158.0.8127.18",
-    "cpu": "Apple M5",
-    "platform": "darwin",
-    "arch": "arm64"
+    "chromium": "158.0.8127.88",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "platform": "linux",
+    "arch": "x64"
   },
   "method": {
     "runs": 3,
@@ -26,31 +26,31 @@
       "name": "aot-runtime-js",
       "path": "_build/js/release/build/mizchi/litestream-example/runtime/runtime.js",
       "bytes": {
-        "raw": 3421604,
-        "gzip": 401293,
-        "brotli": 257530
+        "raw": 4487282,
+        "gzip": 545585,
+        "brotli": 337286
       },
-      "sha256": "3fb3afe35a15c822c2d2a6fcd8a89d65fde5d35e069f5cbf6b2bb66faefe9f71"
+      "sha256": "b08903afa3cf66543127eb8e3541aaa9e50f3642c8bf46bcef8a54e9bd42bdfa"
     },
     {
       "name": "dynamic-sql-js",
       "path": "_build/js/release/build/mizchi/sqlike/full/full.js",
       "bytes": {
-        "raw": 3397182,
-        "gzip": 403201,
-        "brotli": 257443
+        "raw": 4642151,
+        "gzip": 573500,
+        "brotli": 351083
       },
-      "sha256": "2a024698cddcda81695d13e6332644607bea7696d93c118a0b27c7d9e4297539"
+      "sha256": "520d6beccfe3641a172add9971eaebb754baeb16374e33e0c51e60ca4085138d"
     },
     {
       "name": "aot-runtime-wasm-gc",
       "path": "_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm",
       "bytes": {
-        "raw": 704207,
-        "gzip": 278104,
-        "brotli": 214108
+        "raw": 928232,
+        "gzip": 373260,
+        "brotli": 282049
       },
-      "sha256": "03da5393ed59edae438d26d9b3dc368cb6a6de58dab4c0d1534d50a9f94217f7"
+      "sha256": "c84f272c4ebda665bffc5e0e4a78686fab7821a3f4c0cd6bf5410a3dd5a096ce"
     },
     {
       "name": "compiled-program",
@@ -67,9 +67,9 @@
     {
       "engine": "aot",
       "run": 0,
-      "coldReadyMs": 128.3600001335144,
-      "wireBytes": 163675,
-      "decodedBytes": 874732,
+      "coldReadyMs": 357.31500000017695,
+      "wireBytes": 208509,
+      "decodedBytes": 1129745,
       "requests": [
         {
           "path": "/lite/",
@@ -78,9 +78,9 @@
           "status": 200
         },
         {
-          "path": "/assets/lite-DGYqDtZ3.js",
+          "path": "/assets/lite-njJ1dG72.js",
           "raw": 4147,
-          "wire": 1426,
+          "wire": 1427,
           "status": 200
         },
         {
@@ -92,7 +92,7 @@
         {
           "path": "/lite/sw.js",
           "raw": 1070,
-          "wire": 490,
+          "wire": 488,
           "status": 200
         },
         {
@@ -108,15 +108,15 @@
           "status": 200
         },
         {
-          "path": "/assets/lite-DGYqDtZ3.js",
+          "path": "/assets/lite-njJ1dG72.js",
           "raw": 4147,
-          "wire": 1426,
+          "wire": 1427,
           "status": 200
         },
         {
-          "path": "/lite/assets/aot-worker-B8iP2o_0.js",
-          "raw": 846046,
-          "wire": 153379,
+          "path": "/lite/assets/aot-worker-uS5AwwZ6.js",
+          "raw": 1101059,
+          "wire": 198212,
           "status": 200
         },
         {
@@ -126,9 +126,9 @@
           "status": 200
         },
         {
-          "path": "/assets/moon-image-store-DD-PZMYv.js",
+          "path": "/assets/moon-image-store-CfIO153v.js",
           "raw": 10134,
-          "wire": 3016,
+          "wire": 3017,
           "status": 200
         }
       ],
@@ -142,33 +142,33 @@
           "bytes": 2616
         },
         {
-          "path": "/assets/lite-DGYqDtZ3.js",
+          "path": "/assets/lite-njJ1dG72.js",
           "bytes": 4147
         },
         {
-          "path": "/lite/assets/aot-worker-B8iP2o_0.js",
-          "bytes": 846046
+          "path": "/lite/assets/aot-worker-uS5AwwZ6.js",
+          "bytes": 1101059
         },
         {
           "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
           "bytes": 670
         },
         {
-          "path": "/assets/moon-image-store-DD-PZMYv.js",
+          "path": "/assets/moon-image-store-CfIO153v.js",
           "bytes": 10134
         }
       ],
-      "offlineReadyMs": 68.6650002002716,
-      "durable100Ms": 27.649999856948853,
-      "read100Ms": 3.2700002193450928,
-      "checkpointMs": 11.644999980926514
+      "offlineReadyMs": 181.1350000000093,
+      "durable100Ms": 205.16500000003725,
+      "read100Ms": 11.609999999869615,
+      "checkpointMs": 24.75
     },
     {
       "engine": "aot",
       "run": 1,
-      "coldReadyMs": 91.77499985694885,
-      "wireBytes": 163675,
-      "decodedBytes": 874732,
+      "coldReadyMs": 305.9099999999162,
+      "wireBytes": 208509,
+      "decodedBytes": 1129745,
       "requests": [
         {
           "path": "/lite/",
@@ -177,9 +177,9 @@
           "status": 200
         },
         {
-          "path": "/assets/lite-DGYqDtZ3.js",
+          "path": "/assets/lite-njJ1dG72.js",
           "raw": 4147,
-          "wire": 1426,
+          "wire": 1427,
           "status": 200
         },
         {
@@ -191,7 +191,7 @@
         {
           "path": "/lite/sw.js",
           "raw": 1070,
-          "wire": 490,
+          "wire": 488,
           "status": 200
         },
         {
@@ -207,9 +207,15 @@
           "status": 200
         },
         {
-          "path": "/lite/assets/aot-worker-B8iP2o_0.js",
-          "raw": 846046,
-          "wire": 153379,
+          "path": "/assets/lite-njJ1dG72.js",
+          "raw": 4147,
+          "wire": 1427,
+          "status": 200
+        },
+        {
+          "path": "/lite/assets/aot-worker-uS5AwwZ6.js",
+          "raw": 1101059,
+          "wire": 198212,
           "status": 200
         },
         {
@@ -219,15 +225,9 @@
           "status": 200
         },
         {
-          "path": "/assets/lite-DGYqDtZ3.js",
-          "raw": 4147,
-          "wire": 1426,
-          "status": 200
-        },
-        {
-          "path": "/assets/moon-image-store-DD-PZMYv.js",
+          "path": "/assets/moon-image-store-CfIO153v.js",
           "raw": 10134,
-          "wire": 3016,
+          "wire": 3017,
           "status": 200
         }
       ],
@@ -241,33 +241,33 @@
           "bytes": 2616
         },
         {
-          "path": "/assets/lite-DGYqDtZ3.js",
+          "path": "/assets/lite-njJ1dG72.js",
           "bytes": 4147
         },
         {
-          "path": "/lite/assets/aot-worker-B8iP2o_0.js",
-          "bytes": 846046
+          "path": "/lite/assets/aot-worker-uS5AwwZ6.js",
+          "bytes": 1101059
         },
         {
           "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
           "bytes": 670
         },
         {
-          "path": "/assets/moon-image-store-DD-PZMYv.js",
+          "path": "/assets/moon-image-store-CfIO153v.js",
           "bytes": 10134
         }
       ],
-      "offlineReadyMs": 55.68499994277954,
-      "durable100Ms": 26.335000038146973,
-      "read100Ms": 2.629999876022339,
-      "checkpointMs": 8.265000104904175
+      "offlineReadyMs": 185.76500000013039,
+      "durable100Ms": 241.06499999994412,
+      "read100Ms": 21.415000000037253,
+      "checkpointMs": 26.695000000065193
     },
     {
       "engine": "aot",
       "run": 2,
-      "coldReadyMs": 90.53999996185303,
-      "wireBytes": 163675,
-      "decodedBytes": 874732,
+      "coldReadyMs": 315.4749999998603,
+      "wireBytes": 208509,
+      "decodedBytes": 1129745,
       "requests": [
         {
           "path": "/lite/",
@@ -276,9 +276,9 @@
           "status": 200
         },
         {
-          "path": "/assets/lite-DGYqDtZ3.js",
+          "path": "/assets/lite-njJ1dG72.js",
           "raw": 4147,
-          "wire": 1426,
+          "wire": 1427,
           "status": 200
         },
         {
@@ -290,109 +290,109 @@
         {
           "path": "/lite/sw.js",
           "raw": 1070,
+          "wire": 488,
+          "status": 200
+        },
+        {
+          "path": "/lite/",
+          "raw": 2616,
+          "wire": 1096,
+          "status": 200
+        },
+        {
+          "path": "/lite/index.html",
+          "raw": 2616,
+          "wire": 1096,
+          "status": 200
+        },
+        {
+          "path": "/assets/lite-njJ1dG72.js",
+          "raw": 4147,
+          "wire": 1427,
+          "status": 200
+        },
+        {
+          "path": "/lite/assets/aot-worker-uS5AwwZ6.js",
+          "raw": 1101059,
+          "wire": 198212,
+          "status": 200
+        },
+        {
+          "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
+          "raw": 670,
+          "wire": 325,
+          "status": 200
+        },
+        {
+          "path": "/assets/moon-image-store-CfIO153v.js",
+          "raw": 10134,
+          "wire": 3017,
+          "status": 200
+        }
+      ],
+      "cache": [
+        {
+          "path": "/lite/",
+          "bytes": 2616
+        },
+        {
+          "path": "/lite/index.html",
+          "bytes": 2616
+        },
+        {
+          "path": "/assets/lite-njJ1dG72.js",
+          "bytes": 4147
+        },
+        {
+          "path": "/lite/assets/aot-worker-uS5AwwZ6.js",
+          "bytes": 1101059
+        },
+        {
+          "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
+          "bytes": 670
+        },
+        {
+          "path": "/assets/moon-image-store-CfIO153v.js",
+          "bytes": 10134
+        }
+      ],
+      "offlineReadyMs": 200.79000000003725,
+      "durable100Ms": 251.58499999996275,
+      "read100Ms": 12.959999999962747,
+      "checkpointMs": 27.56500000017695
+    },
+    {
+      "engine": "sqlike",
+      "run": 0,
+      "coldReadyMs": 314.10000000009313,
+      "wireBytes": 259919,
+      "decodedBytes": 1320846,
+      "requests": [
+        {
+          "path": "/",
+          "raw": 1768,
+          "wire": 775,
+          "status": 200
+        },
+        {
+          "path": "/assets/main-pghs855i.js",
+          "raw": 13438,
+          "wire": 3210,
+          "status": 200
+        },
+        {
+          "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
+          "raw": 670,
+          "wire": 325,
+          "status": 200
+        },
+        {
+          "path": "/sw.js",
+          "raw": 1051,
           "wire": 490,
           "status": 200
         },
         {
-          "path": "/lite/",
-          "raw": 2616,
-          "wire": 1096,
-          "status": 200
-        },
-        {
-          "path": "/lite/index.html",
-          "raw": 2616,
-          "wire": 1096,
-          "status": 200
-        },
-        {
-          "path": "/assets/lite-DGYqDtZ3.js",
-          "raw": 4147,
-          "wire": 1426,
-          "status": 200
-        },
-        {
-          "path": "/lite/assets/aot-worker-B8iP2o_0.js",
-          "raw": 846046,
-          "wire": 153379,
-          "status": 200
-        },
-        {
-          "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
-          "raw": 670,
-          "wire": 325,
-          "status": 200
-        },
-        {
-          "path": "/assets/moon-image-store-DD-PZMYv.js",
-          "raw": 10134,
-          "wire": 3016,
-          "status": 200
-        }
-      ],
-      "cache": [
-        {
-          "path": "/lite/",
-          "bytes": 2616
-        },
-        {
-          "path": "/lite/index.html",
-          "bytes": 2616
-        },
-        {
-          "path": "/assets/lite-DGYqDtZ3.js",
-          "bytes": 4147
-        },
-        {
-          "path": "/lite/assets/aot-worker-B8iP2o_0.js",
-          "bytes": 846046
-        },
-        {
-          "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
-          "bytes": 670
-        },
-        {
-          "path": "/assets/moon-image-store-DD-PZMYv.js",
-          "bytes": 10134
-        }
-      ],
-      "offlineReadyMs": 55.52499985694885,
-      "durable100Ms": 23.945000171661377,
-      "read100Ms": 2.5349998474121094,
-      "checkpointMs": 8.025000095367432
-    },
-    {
-      "engine": "sqlike",
-      "run": 0,
-      "coldReadyMs": 90.68499994277954,
-      "wireBytes": 208532,
-      "decodedBytes": 1028149,
-      "requests": [
-        {
-          "path": "/",
-          "raw": 1768,
-          "wire": 775,
-          "status": 200
-        },
-        {
-          "path": "/assets/main-Bf4-IuDJ.js",
-          "raw": 13438,
-          "wire": 3210,
-          "status": 200
-        },
-        {
-          "path": "/assets/modulepreload-polyfill-P2Xu9kJm.js",
-          "raw": 670,
-          "wire": 325,
-          "status": 200
-        },
-        {
-          "path": "/sw.js",
-          "raw": 1051,
-          "wire": 483,
-          "status": 200
-        },
-        {
           "path": "/",
           "raw": 1768,
           "wire": 775,
@@ -405,15 +405,15 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "raw": 187762,
-          "wire": 48707,
+          "wire": 48659,
           "status": 200
         },
         {
@@ -423,9 +423,9 @@
           "status": 200
         },
         {
-          "path": "/assets/moon-database-DJvbsxeF.js",
-          "raw": 793055,
-          "wire": 145947,
+          "path": "/assets/moon-database-BWOzP7Jg.js",
+          "raw": 1085752,
+          "wire": 197375,
           "status": 200
         },
         {
@@ -451,11 +451,11 @@
           "bytes": 1768
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "bytes": 13438
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "bytes": 187762
         },
         {
@@ -463,8 +463,8 @@
           "bytes": 670
         },
         {
-          "path": "/assets/moon-database-DJvbsxeF.js",
-          "bytes": 793055
+          "path": "/assets/moon-database-BWOzP7Jg.js",
+          "bytes": 1085752
         },
         {
           "path": "/assets/moon-persistence-EH43fWVE.js",
@@ -475,14 +475,14 @@
           "bytes": 10915
         }
       ],
-      "offlineReadyMs": 53.375
+      "offlineReadyMs": 195.0449999999255
     },
     {
       "engine": "sqlike",
       "run": 1,
-      "coldReadyMs": 89.28999996185303,
-      "wireBytes": 208532,
-      "decodedBytes": 1028149,
+      "coldReadyMs": 304.8200000000652,
+      "wireBytes": 259919,
+      "decodedBytes": 1320846,
       "requests": [
         {
           "path": "/",
@@ -491,7 +491,7 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
@@ -505,7 +505,7 @@
         {
           "path": "/sw.js",
           "raw": 1051,
-          "wire": 483,
+          "wire": 490,
           "status": 200
         },
         {
@@ -521,15 +521,15 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "raw": 187762,
-          "wire": 48707,
+          "wire": 48659,
           "status": 200
         },
         {
@@ -539,9 +539,9 @@
           "status": 200
         },
         {
-          "path": "/assets/moon-database-DJvbsxeF.js",
-          "raw": 793055,
-          "wire": 145947,
+          "path": "/assets/moon-database-BWOzP7Jg.js",
+          "raw": 1085752,
+          "wire": 197375,
           "status": 200
         },
         {
@@ -567,11 +567,11 @@
           "bytes": 1768
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "bytes": 13438
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "bytes": 187762
         },
         {
@@ -579,8 +579,8 @@
           "bytes": 670
         },
         {
-          "path": "/assets/moon-database-DJvbsxeF.js",
-          "bytes": 793055
+          "path": "/assets/moon-database-BWOzP7Jg.js",
+          "bytes": 1085752
         },
         {
           "path": "/assets/moon-persistence-EH43fWVE.js",
@@ -591,14 +591,14 @@
           "bytes": 10915
         }
       ],
-      "offlineReadyMs": 54.05999994277954
+      "offlineReadyMs": 209.7399999999907
     },
     {
       "engine": "sqlike",
       "run": 2,
-      "coldReadyMs": 90.32000017166138,
-      "wireBytes": 208532,
-      "decodedBytes": 1028149,
+      "coldReadyMs": 322.21999999997206,
+      "wireBytes": 259919,
+      "decodedBytes": 1320846,
       "requests": [
         {
           "path": "/",
@@ -607,7 +607,7 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
@@ -621,7 +621,7 @@
         {
           "path": "/sw.js",
           "raw": 1051,
-          "wire": 483,
+          "wire": 490,
           "status": 200
         },
         {
@@ -637,15 +637,15 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "raw": 187762,
-          "wire": 48707,
+          "wire": 48659,
           "status": 200
         },
         {
@@ -655,9 +655,9 @@
           "status": 200
         },
         {
-          "path": "/assets/moon-database-DJvbsxeF.js",
-          "raw": 793055,
-          "wire": 145947,
+          "path": "/assets/moon-database-BWOzP7Jg.js",
+          "raw": 1085752,
+          "wire": 197375,
           "status": 200
         },
         {
@@ -683,11 +683,11 @@
           "bytes": 1768
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "bytes": 13438
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "bytes": 187762
         },
         {
@@ -695,8 +695,8 @@
           "bytes": 670
         },
         {
-          "path": "/assets/moon-database-DJvbsxeF.js",
-          "bytes": 793055
+          "path": "/assets/moon-database-BWOzP7Jg.js",
+          "bytes": 1085752
         },
         {
           "path": "/assets/moon-persistence-EH43fWVE.js",
@@ -707,13 +707,13 @@
           "bytes": 10915
         }
       ],
-      "offlineReadyMs": 54.234999895095825
+      "offlineReadyMs": 221.285000000149
     },
     {
       "engine": "sqlite",
       "run": 0,
-      "coldReadyMs": 124.24499988555908,
-      "wireBytes": 486790,
+      "coldReadyMs": 404.81500000017695,
+      "wireBytes": 486824,
       "decodedBytes": 1388495,
       "requests": [
         {
@@ -723,7 +723,7 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
@@ -737,7 +737,7 @@
         {
           "path": "/sw.js",
           "raw": 1051,
-          "wire": 483,
+          "wire": 490,
           "status": 200
         },
         {
@@ -753,15 +753,15 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "raw": 187762,
-          "wire": 48707,
+          "wire": 48659,
           "status": 200
         },
         {
@@ -771,9 +771,9 @@
           "status": 200
         },
         {
-          "path": "/assets/wasm-database-B75ukwaj.js",
+          "path": "/assets/wasm-database-BpAzuESG.js",
           "raw": 222154,
-          "wire": 57368,
+          "wire": 57443,
           "status": 200
         },
         {
@@ -805,11 +805,11 @@
           "bytes": 1768
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "bytes": 13438
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "bytes": 187762
         },
         {
@@ -817,7 +817,7 @@
           "bytes": 670
         },
         {
-          "path": "/assets/wasm-database-B75ukwaj.js",
+          "path": "/assets/wasm-database-BpAzuESG.js",
           "bytes": 222154
         },
         {
@@ -833,13 +833,13 @@
           "bytes": 32462
         }
       ],
-      "offlineReadyMs": 54.670000076293945
+      "offlineReadyMs": 219.33499999996275
     },
     {
       "engine": "sqlite",
       "run": 1,
-      "coldReadyMs": 106.31500005722046,
-      "wireBytes": 486790,
+      "coldReadyMs": 452.1649999998044,
+      "wireBytes": 486824,
       "decodedBytes": 1388495,
       "requests": [
         {
@@ -849,7 +849,7 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
@@ -863,7 +863,7 @@
         {
           "path": "/sw.js",
           "raw": 1051,
-          "wire": 483,
+          "wire": 490,
           "status": 200
         },
         {
@@ -879,15 +879,15 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "raw": 187762,
-          "wire": 48707,
+          "wire": 48659,
           "status": 200
         },
         {
@@ -897,9 +897,9 @@
           "status": 200
         },
         {
-          "path": "/assets/wasm-database-B75ukwaj.js",
+          "path": "/assets/wasm-database-BpAzuESG.js",
           "raw": 222154,
-          "wire": 57368,
+          "wire": 57443,
           "status": 200
         },
         {
@@ -931,11 +931,11 @@
           "bytes": 1768
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "bytes": 13438
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "bytes": 187762
         },
         {
@@ -943,7 +943,7 @@
           "bytes": 670
         },
         {
-          "path": "/assets/wasm-database-B75ukwaj.js",
+          "path": "/assets/wasm-database-BpAzuESG.js",
           "bytes": 222154
         },
         {
@@ -959,13 +959,13 @@
           "bytes": 32462
         }
       ],
-      "offlineReadyMs": 54.42999982833862
+      "offlineReadyMs": 186.78499999991618
     },
     {
       "engine": "sqlite",
       "run": 2,
-      "coldReadyMs": 106.61999988555908,
-      "wireBytes": 486790,
+      "coldReadyMs": 403.6400000001304,
+      "wireBytes": 486824,
       "decodedBytes": 1388495,
       "requests": [
         {
@@ -975,7 +975,7 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
           "status": 200
@@ -989,7 +989,7 @@
         {
           "path": "/sw.js",
           "raw": 1051,
-          "wire": 483,
+          "wire": 490,
           "status": 200
         },
         {
@@ -1005,9 +1005,15 @@
           "status": 200
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "raw": 13438,
           "wire": 3210,
+          "status": 200
+        },
+        {
+          "path": "/assets/worker-DbltRM3S.js",
+          "raw": 187762,
+          "wire": 48659,
           "status": 200
         },
         {
@@ -1017,15 +1023,9 @@
           "status": 200
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
-          "raw": 187762,
-          "wire": 48707,
-          "status": 200
-        },
-        {
-          "path": "/assets/wasm-database-B75ukwaj.js",
+          "path": "/assets/wasm-database-BpAzuESG.js",
           "raw": 222154,
-          "wire": 57368,
+          "wire": 57443,
           "status": 200
         },
         {
@@ -1057,11 +1057,11 @@
           "bytes": 1768
         },
         {
-          "path": "/assets/main-Bf4-IuDJ.js",
+          "path": "/assets/main-pghs855i.js",
           "bytes": 13438
         },
         {
-          "path": "/assets/worker-CJXQwSgz.js",
+          "path": "/assets/worker-DbltRM3S.js",
           "bytes": 187762
         },
         {
@@ -1069,7 +1069,7 @@
           "bytes": 670
         },
         {
-          "path": "/assets/wasm-database-B75ukwaj.js",
+          "path": "/assets/wasm-database-BpAzuESG.js",
           "bytes": 222154
         },
         {
@@ -1085,27 +1085,27 @@
           "bytes": 32462
         }
       ],
-      "offlineReadyMs": 53.625
+      "offlineReadyMs": 205.28000000002794
     }
   ],
   "summary": [
     {
       "engine": "aot",
-      "wireBytes": 163675,
-      "coldReadyMs": 91.77499985694885,
-      "offlineReadyMs": 55.68499994277954
+      "wireBytes": 208509,
+      "coldReadyMs": 315.4749999998603,
+      "offlineReadyMs": 185.76500000013039
     },
     {
       "engine": "sqlike",
-      "wireBytes": 208532,
-      "coldReadyMs": 90.32000017166138,
-      "offlineReadyMs": 54.05999994277954
+      "wireBytes": 259919,
+      "coldReadyMs": 314.10000000009313,
+      "offlineReadyMs": 209.7399999999907
     },
     {
       "engine": "sqlite",
-      "wireBytes": 486790,
-      "coldReadyMs": 106.61999988555908,
-      "offlineReadyMs": 54.42999982833862
+      "wireBytes": 486824,
+      "coldReadyMs": 404.81500000017695,
+      "offlineReadyMs": 205.28000000002794
     }
   ],
   "cpu": [
@@ -1114,140 +1114,140 @@
       "engine": "aot",
       "run": 0,
       "iterations": 10000,
-      "milliseconds": 34.91587499999878
+      "milliseconds": 190.90529299999616
     },
     {
       "name": "constant",
       "engine": "dynamic",
       "run": 0,
       "iterations": 10000,
-      "milliseconds": 126.17233300000044
+      "milliseconds": 671.3743650000033
     },
     {
       "name": "constant",
       "engine": "dynamic",
       "run": 1,
       "iterations": 10000,
-      "milliseconds": 117.35191699999996
+      "milliseconds": 644.5472410000002
     },
     {
       "name": "constant",
       "engine": "aot",
       "run": 1,
       "iterations": 10000,
-      "milliseconds": 26.271708000000217
+      "milliseconds": 132.47345099999802
     },
     {
       "name": "constant",
       "engine": "aot",
       "run": 2,
       "iterations": 10000,
-      "milliseconds": 24.79412499999853
+      "milliseconds": 119.40018899999995
     },
     {
       "name": "constant",
       "engine": "dynamic",
       "run": 2,
       "iterations": 10000,
-      "milliseconds": 112.6078749999997
+      "milliseconds": 581.7816500000044
     },
     {
       "name": "constant",
       "engine": "dynamic",
       "run": 3,
       "iterations": 10000,
-      "milliseconds": 110.10320899999897
+      "milliseconds": 629.6464479999995
     },
     {
       "name": "constant",
       "engine": "aot",
       "run": 3,
       "iterations": 10000,
-      "milliseconds": 24.510874999999942
+      "milliseconds": 120.7163819999987
     },
     {
       "name": "constant",
       "engine": "aot",
       "run": 4,
       "iterations": 10000,
-      "milliseconds": 24.309375000000728
+      "milliseconds": 100.3353830000051
     },
     {
       "name": "constant",
       "engine": "dynamic",
       "run": 4,
       "iterations": 10000,
-      "milliseconds": 109.09329200000138
+      "milliseconds": 610.4174420000054
     },
     {
       "name": "point",
       "engine": "aot",
       "run": 0,
       "iterations": 2000,
-      "milliseconds": 3.93737499999952
+      "milliseconds": 13.577509999995527
     },
     {
       "name": "point",
       "engine": "dynamic",
       "run": 0,
       "iterations": 2000,
-      "milliseconds": 45.245750000000044
+      "milliseconds": 202.6517509999976
     },
     {
       "name": "point",
       "engine": "dynamic",
       "run": 1,
       "iterations": 2000,
-      "milliseconds": 41.963958000000275
+      "milliseconds": 220.0281959999993
     },
     {
       "name": "point",
       "engine": "aot",
       "run": 1,
       "iterations": 2000,
-      "milliseconds": 3.5782080000008136
+      "milliseconds": 15.446380000001227
     },
     {
       "name": "point",
       "engine": "aot",
       "run": 2,
       "iterations": 2000,
-      "milliseconds": 3.2566249999999854
+      "milliseconds": 10.342688000004273
     },
     {
       "name": "point",
       "engine": "dynamic",
       "run": 2,
       "iterations": 2000,
-      "milliseconds": 41.96979199999987
+      "milliseconds": 209.57121099999495
     },
     {
       "name": "point",
       "engine": "dynamic",
       "run": 3,
       "iterations": 2000,
-      "milliseconds": 41.560332999999446
+      "milliseconds": 213.33330099999876
     },
     {
       "name": "point",
       "engine": "aot",
       "run": 3,
       "iterations": 2000,
-      "milliseconds": 3.2392500000005384
+      "milliseconds": 10.886462000002211
     },
     {
       "name": "point",
       "engine": "aot",
       "run": 4,
       "iterations": 2000,
-      "milliseconds": 3.4574589999992895
+      "milliseconds": 10.428076999996847
     },
     {
       "name": "point",
       "engine": "dynamic",
       "run": 4,
       "iterations": 2000,
-      "milliseconds": 42.28570800000125
+      "milliseconds": 212.69127799999842
     }
   ]
 }

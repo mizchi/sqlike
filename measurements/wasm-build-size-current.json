@@ -1,13 +1,13 @@
 {
   "format": 1,
   "sourceHashes": {
-    "package.json": "54493a4909a447bd3a8bd8244f21b184133115a986f30a865f50311cad2b7290",
+    "package.json": "fbb5d073903bef2e2ee5eef3b2df615601fd908def0c989095bfcdc33ee1439f",
     "pnpm-lock.yaml": "d11cb034875237c8f86272a1568c139353c93bacf1744ed3762ef70f586fb532",
     "scripts/measure-build-size.ts": "b3427c7cf92e594f520112290edf9b3cc426e0d738069d3e2779808569aa7592",
     "scripts/measurement-manifest.ts": "615c0ab32c0b2e01c57ea1be690a2a08d2e9401b9b0c5d93574520253c16acdb",
     "scripts/oxc-runtime.ts": "24406b458799bdb150e1a986353c7d965d57964e60067f1a421e1cc010e57fce"
   },
-  "measuredAt": "2026-11-19T16:21:27.614Z",
+  "measuredAt": "2026-12-22T13:28:20.733Z",
   "node": "v24.22.2",
   "method": "Moon release JS / Wasm GC with exactly matching full export names. JS minified via Oxc client build, configFile=false, target=esnext, annotations and all entry exports retained, whitespace compacted. Wasm release output without additional wasm-opt. gzip level 9 / Brotli quality 11; round-trip verified. Standalone engine artifacts only; excludes HTML, loader/adapters, workers, application catalog and storage. Not an application transfer measurement.",
   "results": [
@@ -27,6 +27,7 @@
         "aot_pager_prepare",
         "aot_query_info",
         "aot_restore",
+        "aot_seed_random",
         "aot_set_clock",
         "aot_snapshot_chunk",
         "aot_snapshot_finish",
@@ -61,26 +62,26 @@
       ],
       "js": {
         "path": "_build/js/release/build/mizchi/litestream-example/runtime/runtime.js",
-        "sha256": "3fb3afe35a15c822c2d2a6fcd8a89d65fde5d35e069f5cbf6b2bb66faefe9f71",
+        "sha256": "b08903afa3cf66543127eb8e3541aaa9e50f3642c8bf46bcef8a54e9bd42bdfa",
         "generated": {
-          "raw": 3421604,
-          "gzip": 401293,
-          "brotli": 257530
+          "raw": 4487282,
+          "gzip": 545585,
+          "brotli": 337286
         },
         "minified": {
-          "raw": 804017,
-          "gzip": 191494,
-          "brotli": 146390
+          "raw": 1058818,
+          "gzip": 255956,
+          "brotli": 191242
         },
-        "minifiedSHA256": "07a3d48979e5d7feeab33fd25828b37ec20a50fc1fc981df96e387b383dcb3ac"
+        "minifiedSHA256": "a283f93fec821b3a704d7056c85a9c6a2ab17069fb81a2227e143656f9216531"
       },
       "wasm": {
         "path": "_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm",
-        "sha256": "03da5393ed59edae438d26d9b3dc368cb6a6de58dab4c0d1534d50a9f94217f7",
+        "sha256": "c84f272c4ebda665bffc5e0e4a78686fab7821a3f4c0cd6bf5410a3dd5a096ce",
         "bytes": {
-          "raw": 704207,
-          "gzip": 278104,
-          "brotli": 214108
+          "raw": 928232,
+          "gzip": 373260,
+          "brotli": 282049
         },
         "nameSections": 1
       }
@@ -106,32 +107,33 @@
         "database_prepared_exec",
         "database_query_values",
         "database_restore",
+        "database_seed_random",
         "database_serial",
         "database_set_clock",
         "database_version"
       ],
       "js": {
         "path": "_build/js/release/build/mizchi/sqlike/full/full.js",
-        "sha256": "2a024698cddcda81695d13e6332644607bea7696d93c118a0b27c7d9e4297539",
+        "sha256": "520d6beccfe3641a172add9971eaebb754baeb16374e33e0c51e60ca4085138d",
         "generated": {
-          "raw": 3397182,
-          "gzip": 403201,
-          "brotli": 257443
+          "raw": 4642151,
+          "gzip": 573500,
+          "brotli": 351083
         },
         "minified": {
-          "raw": 787541,
-          "gzip": 189670,
-          "brotli": 144674
+          "raw": 1078982,
+          "gzip": 264698,
+          "brotli": 196116
         },
-        "minifiedSHA256": "e89728271040697bc71ab692d3b51a9ffd7da46fabe8834f976ebebdb09d3d91"
+        "minifiedSHA256": "8411f903a820de663e6de9617ea0c96da1afe322b2771cf78553229d838b9ecb"
       },
       "wasm": {
         "path": "_build/wasm-gc/release/build/mizchi/sqlike/full/full.wasm",
-        "sha256": "028a956af3669c7da60f15d1221d902fff3929d7e7384b5d349d1ed446c4d9f5",
+        "sha256": "214365a4730f7822cc1f551597a895a72e66af499b30f63bb30dc636ed1120e4",
         "bytes": {
-          "raw": 699939,
-          "gzip": 279768,
-          "brotli": 215106
+          "raw": 959000,
+          "gzip": 388813,
+          "brotli": 293307
         },
         "nameSections": 1
       }
@@ -177,11 +179,11 @@
       },
       "wasm": {
         "path": "_build/wasm-gc/release/build/mizchi/litestream/litestream.wasm",
-        "sha256": "53916a226e484e88835760aa80edf1235bb3ef5c869a5b36e1d8abdff583025b",
+        "sha256": "7b8f1fefbffea39358cc8c0d560a30339c1067fa7f4fee3efcac4af93cb92fd6",
         "bytes": {
           "raw": 152380,
           "gzip": 67698,
-          "brotli": 55361
+          "brotli": 55293
         },
         "nameSections": 1
       }

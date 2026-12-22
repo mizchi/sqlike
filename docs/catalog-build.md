@@ -113,18 +113,18 @@ const requirements = analyzeCatalogRequirements(source);
 <!-- catalog-size:start -->
 | Catalog / mode | JS minified 前→後 | JS Brotli 前→後 | Wasm Brotli 前→後 |
 | --- | ---: | ---: | ---: |
-| readonly / aot | 518.68→361.14 KiB | 97.16→69.88 KiB | 146.04→104.12 KiB |
-| readonly / defined | 508.07→355.31 KiB | 96.26→69.42 KiB | 143.63→102.40 KiB |
-| scalar-read / aot | 518.68→338.92 KiB | 97.16→66.73 KiB | 146.04→98.62 KiB |
-| scalar-read / defined | 508.07→332.74 KiB | 96.26→66.38 KiB | 143.63→96.88 KiB |
-| json-construct / aot | 543.00→343.13 KiB | 100.97→67.51 KiB | 152.11→99.35 KiB |
-| json-construct / defined | 532.36→336.95 KiB | 100.20→66.87 KiB | 149.79→97.80 KiB |
-| json-nested / aot | 543.00→347.87 KiB | 100.97→68.18 KiB | 152.11→100.55 KiB |
-| json-nested / defined | 532.36→341.71 KiB | 100.20→67.67 KiB | 149.79→98.70 KiB |
-| json-cte / aot | 543.00→397.89 KiB | 100.97→76.11 KiB | 152.11→113.39 KiB |
-| json-cte / defined | 532.36→391.92 KiB | 100.20→75.83 KiB | 149.79→111.75 KiB |
-| notes / aot | 518.68→422.78 KiB | 97.16→80.75 KiB | 146.04→120.25 KiB |
-| notes / defined | 508.07→413.75 KiB | 96.26→80.46 KiB | 143.63→118.21 KiB |
+| readonly / aot | 739.86→425.55 KiB | 136.37→81.88 KiB | 206.54→123.66 KiB |
+| readonly / defined | 727.57→418.76 KiB | 135.46→81.42 KiB | 203.87→121.78 KiB |
+| scalar-read / aot | 739.86→397.84 KiB | 136.37→77.64 KiB | 206.54→117.04 KiB |
+| scalar-read / defined | 727.57→390.82 KiB | 135.46→77.13 KiB | 203.87→115.27 KiB |
+| json-construct / aot | 764.93→402.38 KiB | 140.51→78.26 KiB | 212.70→117.81 KiB |
+| json-construct / defined | 752.69→395.36 KiB | 139.63→77.71 KiB | 209.92→116.03 KiB |
+| json-nested / aot | 764.93→407.44 KiB | 140.51→79.00 KiB | 212.70→119.08 KiB |
+| json-nested / defined | 752.69→400.43 KiB | 139.63→78.42 KiB | 209.92→117.45 KiB |
+| json-cte / aot | 764.93→479.55 KiB | 140.51→91.01 KiB | 212.70→137.81 KiB |
+| json-cte / defined | 752.69→472.66 KiB | 139.63→90.57 KiB | 209.92→136.23 KiB |
+| notes / aot | 739.86→519.18 KiB | 136.37→98.37 KiB | 206.54→148.71 KiB |
+| notes / defined | 727.57→508.96 KiB | 135.46→97.73 KiB | 203.87→146.23 KiB |
 <!-- catalog-size:end -->
 
 比較はランタイム単体です。同じ意味上のfeature・主キー索引・公開exportsを使い、通常プロファイルとcatalog指定を比べます。Oxc minify後のJS、release Wasm、ファイルごとのBrotli quality 11を集計します。host・IndexedDB wrapper・定義データ・compilerを含まないため、READMEのアプリ配信量とは範囲が異なります。
