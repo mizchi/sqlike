@@ -3,7 +3,7 @@
 A SQLite subset written in MoonBit for browsers and Node.js 24+. ESM; no MoonBit compiler or SQLite WASM is required at runtime. Unsupported SQL is rejected explicitly. SQLike does not implement every SQLite feature.
 
 ```sh
-pnpm add @mizchi/sqlike@0.2.0
+pnpm add @mizchi/sqlike@0.3.0
 ```
 
 ```js

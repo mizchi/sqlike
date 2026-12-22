@@ -2,7 +2,7 @@
 
 [English](README.md) | **日本語**
 
-このREADMEは0.2.0の内容です。[移行・リリースノート（英語）](docs/releases/v0.2.0.md)。
+このREADMEは0.3.0の内容です。[移行・リリースノート（英語）](docs/releases/v0.3.0.md)。
 
 ブラウザやNode.jsでSQLを実行できる、MoonBit製のSQLiteサブセットです。インメモリDBとして使うほか、あらかじめ定義したSQLをIndexedDBへ保存しながら実行できます。同期には独立した `@mizchi/litestream` を組み合わせます。
 
@@ -29,7 +29,7 @@ pnpm add @mizchi/litestream
 
 [GitHub Releases](https://github.com/mizchi/sqlike/releases)にも配布用アーカイブを用意しています。
 
-0.2.0では既定entryをCRUD・JOIN・index・FK・STRICTのbaselineに分け、JSON・CTE・trigger・window等を含む実装済みSQL機能は`@mizchi/sqlike/full`へ移します。[`@mizchi/sqlike/aot`](docs/native-aot.md)はパーサなしのprepared named statementをJS / Wasm GCで実行し、`/aot/native`はJS専用の高速な値受け渡しを提供します。[MoonBitソース出力・選択ビルド・依存検証](docs/build-targets.md)も利用できます。複数の既成engineを併用するとruntimeが重複するため、アプリでは一つ選びます。
+0.2.0から既定entryはCRUD・JOIN・index・FK・STRICTのbaselineで、JSON・CTE・trigger・window等を含む実装済みSQL機能は`@mizchi/sqlike/full`にあります。[`@mizchi/sqlike/aot`](docs/native-aot.md)はパーサなしのprepared named statementをJS / Wasm GCで実行し、`/aot/native`はJS専用の高速な値受け渡しを提供します。[MoonBitソース出力・選択ビルド・依存検証](docs/build-targets.md)も利用できます。複数の既成engineを併用するとruntimeが重複するため、アプリでは一つ選びます。
 
 baselineでは、整数・文字列・浮動小数点の`format / printf`、`unistr / unistr_quote`、`unhex`、`likely / unlikely / likelihood`と単一MIN / MAXの一意な代表行も使えます。曖昧な集約出力、SQLiteの版で結果が異なる空format、未対応の変換は明示的に拒否します。
 

@@ -3,7 +3,7 @@
 Database-independent offline synchronization and LTX support, combining a MoonBit JS core with TypeScript hosts. SQLike, SQLite WASM and Turso engines are not dependencies. ESM for Node.js 24+ and current browsers.
 
 ```sh
-pnpm add @mizchi/litestream@0.2.0
+pnpm add @mizchi/litestream@0.3.0
 ```
 
 ```js

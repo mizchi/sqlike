@@ -2,7 +2,7 @@
 
 **English** | [日本語](README.ja.md)
 
-Documentation for **0.2.0**. See the [migration and release notes](docs/releases/v0.2.0.md).
+Documentation for **0.3.0**. See the [migration and release notes](docs/releases/v0.3.0.md).
 
 A SQLite subset written in MoonBit for browsers and Node.js. Run SQL in memory, or execute predefined statements with IndexedDB persistence for offline use. Add the separate `@mizchi/litestream` package for synchronization.
 
@@ -29,7 +29,7 @@ pnpm add @mizchi/litestream
 
 Archives are also available from [GitHub Releases](https://github.com/mizchi/sqlike/releases).
 
-In 0.2.0, the default entry is a baseline with CRUD, JOINs, indexes, FK and STRICT. Use `@mizchi/sqlike/full` for all implemented SQL features, including JSON, CTEs, triggers and window functions. [`@mizchi/sqlike/aot`](docs/native-aot.md) runs prepared named statements without the SQL parser on JS / Wasm GC; `/aot/native` offers a JS-only values fast path. [Build targets](docs/build-targets.md) cover MoonBit source output, custom builds and dependency checks. Choose one prebuilt engine per app to avoid duplicated runtimes.
+Since 0.2.0, the default entry is a baseline with CRUD, JOINs, indexes, FK and STRICT. Use `@mizchi/sqlike/full` for all implemented SQL features, including JSON, CTEs, triggers and window functions. [`@mizchi/sqlike/aot`](docs/native-aot.md) runs prepared named statements without the SQL parser on JS / Wasm GC; `/aot/native` offers a JS-only values fast path. [Build targets](docs/build-targets.md) cover MoonBit source output, custom builds and dependency checks. Choose one prebuilt engine per app to avoid duplicated runtimes.
 
 The baseline also supports integer, string and floating-point `format` and `printf` conversions, `unistr`, `unistr_quote`, `unhex`, the `likely`/`unlikely`/`likelihood` hints and unambiguous single-MIN/MAX representatives. Ambiguous aggregate outputs, empty format strings with different SQLite-version behavior, and unsupported conversions are rejected.
 
