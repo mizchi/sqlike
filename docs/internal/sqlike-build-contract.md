@@ -102,6 +102,8 @@ SMT-LIBは`generated/build-graph/contract.smt2`、検証結果とsource hashは`
 
 2026-11-20（JST）。MoonBit release、JSはOXC minify、Brotli quality 11。host・catalogを含みません。以前のREADMEのbrowser bundle合計とは測定範囲が異なります。
 
+この節の表と比較は0.2.0時点の記録です。0.3.0の値は[entry別](../../measurements/sqlike-entrypoints-current.json)・[CRUD](../../measurements/sqlike-crud-size-current.json)・[最小AOT](../../measurements/aot-minimum-current.json)の測定値とREADMEの表を参照してください。
+
 | 構成 | JS minified | JS Brotli | Wasm GC | Wasm Brotli |
 | --- | ---: | ---: | ---: | ---: |
 | baseline | 565.36 KiB | 106.16 KiB | 505.86 KiB | 158.35 KiB |

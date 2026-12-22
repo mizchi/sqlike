@@ -239,7 +239,11 @@ fn select_relation_in(
   guard depth <= 16 else { fail("SQL query recursion limit") }
   let parts = Ref(None)
   let original = select
-  let select = resolve_result_names(select, context, keep=parts)
+  let reused = prepared_resolution(prepared, select, context)
+  let select = match reused {
+    Some(resolution) => resolution.resolved
+    None => resolve_result_names(select, context, keep=parts)
+  }
   // An aggregate SQLite gives this SELECT from a subquery makes its rows wait
   // for the whole input.
   if CAP_STATEMENT_INSERT &&
@@ -389,9 +393,13 @@ fn select_relation_in(
   }
   // An EXISTS ignores its ORDER BY (IgnorableOrderby), as does an arm of
   // an EXISTS compound (`noop`).
-  let judge = match scope {
-    Some(judge) => judge
-    None =>
+  let judge = match (scope, reused) {
+    (Some(judge), _) => judge
+    (None, Some(resolution)) if !existence &&
+      group_order is None &&
+      !(FEATURE_UPDATE_FROM && source_only) &&
+      !noop => resolution.judge
+    (None, _) =>
       select_judge(
         select,
         !existence && (!select.orders.is_empty() || group_order is Some(_)),
@@ -713,13 +721,24 @@ fn select_relation_in(
   // It accumulates every aggregate of a group, also of one that HAVING drops
   // or the OFFSET skips, and one that HAVING or a result column skips. An
   // EXISTS computes no result column, but its groups still compute theirs.
-  let calls = if grouped &&
+  // A build without aggregates has no aggregate call.
+  let calls = if (
+      CAP_FUNCTION_AGGREGATES ||
+      CAP_FUNCTION_GROUP_CONCAT ||
+      CAP_FUNCTION_JSON_AGGREGATE
+    ) &&
+    grouped &&
     (existence || stops || !(select.having is Literal(Integer(1L)))) {
     aggregate_calls(select, orders=!existence)
   } else {
     []
   }
-  let skippable = if grouped {
+  let skippable = if (
+      CAP_FUNCTION_AGGREGATES ||
+      CAP_FUNCTION_GROUP_CONCAT ||
+      CAP_FUNCTION_JSON_AGGREGATE
+    ) &&
+    grouped {
     aggregate_calls(select, lazy=true, orders=!existence)
   } else {
     []
@@ -781,9 +800,12 @@ fn select_relation_in(
   }
   let first_row = if contexts.is_empty() { base.row } else { contexts[0].row }
   let offsets = projection_offsets(select.projections, first_row)
-  let references = order_references(
-    select, expressions, offsets, first_row, base,
-  )
+  // Without ORDER BY there is no term to resolve.
+  let references = if CAP_QUERY_ORDER_BY {
+    order_references(select, expressions, offsets, first_row, base)
+  } else {
+    []
+  }
   let slots = order_name_slots(select, offsets, base)
   // Result columns with windows whose copy an ORDER BY term uses.
   let (instances, copied) = if FEATURE_WINDOWS {
@@ -1936,7 +1958,13 @@ fn select_rows(
   scope~ : OrderJudge? = None,
 ) -> Array[Environment] raise SqlError {
   // The constant comes first, so that Wasm builds drop the check without it.
-  if CAP_FUNCTION_RANDOM && depth == 0 && selection_random(store, select, 0) {
+  if CAP_FUNCTION_RANDOM &&
+    depth == 0 &&
+    (match prepared {
+      Some({ resolution: Some(r), .. }) if physical_equal(r.source, select) =>
+        r.random
+      _ => selection_random(store, select, 0)
+    }) {
     return random_select_rows(store, select, params, prepared, scope)
   }
   select_relation_in(
@@ -2276,7 +2304,16 @@ fn select_judge(
   {
     ordered,
     sources: select.sources.length(),
-    keep: windows || terms.any(order_aggregate) || source_only,
+    keep: windows ||
+    (
+      (
+        CAP_FUNCTION_AGGREGATES ||
+        CAP_FUNCTION_GROUP_CONCAT ||
+        CAP_FUNCTION_JSON_AGGREGATE
+      ) &&
+      terms.any(order_aggregate)
+    ) ||
+    source_only,
     aggregate: selection_aggregate(select),
     windows,
     distinct: select.distinct,

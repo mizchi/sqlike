@@ -1,6 +1,6 @@
 # TODO
 
-更新: 2026-12-21。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0。公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
+更新: 2026-12-22。現在の作業ツリーを基準にした残タスクと着手順。実装済みでも未コミット・未公開の変更を含む。npm / Mooncakesの公開版は0.2.0で、0.3.0の候補を準備中（[準備記録](docs/internal/release-0.3.0-preparation.md)）。0.2.0の公開artifact・registry consumer・provenanceの[検証記録](measurements/release-0.2.0.json)を保存した。
 
 優先順と完了条件はここで管理し、仕様・過去の測定は[状態台帳](docs/internal/status-and-improvement-plan.md)と各詳細ページへ残す。チェックは実装・必要な検証が完了したときだけ付ける。未対応の明示拒否は許容するが、成功した値・型・列名・順序と失敗後の状態を変えない。
 
@@ -113,6 +113,9 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **V03 — 0.2.0の性能・配信基準を再採取**。11月20日にP0必須レポート、最小AOT・entry別・CRUD容量、browser bundle・catalog比較と図表、Z3記録を再採取した。`just p0-check`でsource / artifact hashと独立consumerを照合。既存のIN list / IN SELECT・row metadata・UPDATE FROM・DEFAULT・JSON reader・10万行の専用計測は、それぞれの日付のsnapshotとして保持し、現行値としてhashだけ更新しない。[準備記録](docs/internal/release-0.2.0-preparation.md)
 - [x] **R03 — entry分割を含む現行差分のLinux CIを確認**。公開commit `e4dcad8`で[4 jobが成功](https://github.com/mizchi/sqlike/actions/runs/44574482800)。MoonBit JS / Wasm各96件、Node584件、Chromium73件、601差分caseとZ3依存検証を確認した。ログとartifactのdigestを[公開記録](measurements/release-0.2.0.json)へ保存。CIの失敗を`tee`が隠す問題と、LinuxでのVite SQL即時修正の復旧を回帰テスト付きで修正した。
 - [x] **R03 — 配布・移行手順を確定**。0.2.0としてmanifestを揃え、Mooncakes dry-run ZIPと独立したnpm tarballのJS / Wasm / browser consumerを確認した。既定機能の縮小に伴う`/full`への移行、各entryの型の独立性、JS engine併用時の重複を[英語の移行ガイド](docs/releases/v0.2.0.md)に記載。0.2.0をnpm / Mooncakesへ公開し、registry consumerとGitHub Releaseの全10 assetを確認済み。
+- [x] **V04 — 0.3.0の計測を再採取**。12月22日にP0必須レポート、最小AOT・entry別・CRUD容量、browser bundle・catalog比較と図表、Z3記録を再採取した。性能はLinux x64のcloud container（Intel Xeon @ 2.10GHz・4 vCPU）での値で、0.2.0のApple M5の値とは比べられない。native Litestream付きの`just p0-check`（MoonBit JS / Wasm各99件、Node1069件、Chromium73件、601差分case）、npm tarball・Mooncakes archiveの独立consumer、公開済み0.2.0とのimage / catalog互換を[準備記録](docs/internal/release-0.3.0-preparation.md)に残した。Mooncakesは`moon publish --dry-run`がloginを要するため`moon package`で作ったarchiveを検査した。
+- [x] **R04 — 0.3.0のサイズ増を判断**。2026-12-22、このサイズで公開すると決定。速度は改善済み: 同じ機械での比較で、少数行の通常SQLは0.2.0の0.28〜0.40倍（JS）・0.72〜0.93倍（Wasm）の時間になった。ASCIIの識別子をUTF-8経由で小文字にせず、キャッシュした文の名前解決を再利用する。サイズは、FROM・ORDER BY・集約を使わないcatalogからその解決処理を除き、0.2.0比で最小SELECT AOTがJS +18%、CRUD AOTが+21〜24%、baseline / fullが+37%（Brotliも同程度）。残りは結果列名・別名の置換・IN SELECT・衝突検査など全catalogが使うSQLiteの意味で、INSERT…SELECTの解析（CRUDの未minify JSで約42 KB）を外すには新しいcapabilityが要るため後続とする。[サイズ](docs/releases/v0.3.0.md#sizes) · [速度](docs/releases/v0.3.0.md#performance)
+- [ ] **R05 — 0.3.0を公開**。準備PRのLinux CI、annotated tag `v0.3.0`、npm OIDC公開、Mooncakes公開、registry consumer、GitHub Release。
 - [ ] **Issue #1の整理**。[既存の最適化Issue](https://github.com/mizchi/sqlike/issues/1)のUPDATE metadata・parse / prepare再利用・JSON writer・索引移動等は実装済み。完了証拠と残るcold build / ABI / plannerを照合して更新または分割する。既存Issue #1の本文は未更新。AOT容量改善の後続は[schemaの除去 #7](https://github.com/mizchi/sqlike/issues/7)・[binary初期化とtyped ABI #8](https://github.com/mizchi/sqlike/issues/8)・[optimizer選択 #9](https://github.com/mizchi/sqlike/issues/9)へ分割した。
 
 ## 機能の残り

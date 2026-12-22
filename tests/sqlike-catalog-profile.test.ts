@@ -39,6 +39,46 @@ async function runtimes(directory: string) {
   ];
 }
 
+test("a catalog without FROM, ORDER BY or aggregates omits the code that resolves them", async () => {
+  // Each condition tests the capability constant first: the compiler drops
+  // code behind a false constant only when it comes before a runtime test.
+  const dir = await mkdtemp(join(tmpdir(), "sqlike-catalog-test-"));
+  const catalog: CatalogSource = {
+    schema: [],
+    queries: [{ name: "get", sql: "SELECT ? AS v WHERE ? > 0 AND ? < 9" }],
+  };
+  try {
+    const built = await buildSqlikeRuntime(defineSqlike({ mode: "aot", features: [] }), {
+      outDir: join(dir, "aot"),
+      catalog,
+      minify: false,
+    });
+    const code = await readFile(join(built.directory, "runtime.js"), "utf8");
+    const lines = code.split("\n").filter((line) => line.startsWith("function "));
+    for (const symbol of [
+      "reject__outer__aggregates",
+      "aggregate__references",
+      "aggregate__calls_2einner",
+      "order__aggregate",
+      "order__references",
+      "constant__term",
+      "constant__term_2einner",
+      "propagated__columns",
+      "fix__reads",
+    ])
+      assert.ok(!lines.some((line) => line.includes(symbol + "(")), symbol);
+    const artifact = buildCatalog(catalog).artifact;
+    for (const raw of await runtimes(built.directory)) {
+      const db = openCompiled(raw, artifact);
+      assert.deepEqual(db.execute("get", [7n, 1n, 2n]).rows, [[7n]]);
+      assert.deepEqual(db.execute("get", [7n, 0n, 2n]).rows, []);
+      assert.deepEqual(db.execute("get", [7n, 1n, 9n]).rows, []);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("catalog-selected AOT and binary runtimes remove unused scalar and write implementations", async () => {
   const dir = await mkdtemp(join(tmpdir(), "sqlike-catalog-test-"));
   const writer = await DefinedDatabase.memory(

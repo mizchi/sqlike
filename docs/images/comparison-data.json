@@ -1,71 +1,71 @@
 {
   "renderer": "Matplotlib 3.10.7",
   "inputs": {
-    "measurements/bundle-size-current.json": "75fb91b47f841348ebcd8a04683b3a1eea1d7e068c88b7439563721f76a48d0f",
-    "measurements/sqlite-speed-current.json": "28a89c595151fdc25574275e946cdbd5f63c22222ba9483def64788d970e5445",
-    "measurements/catalog-profiles-current.json": "b54cf472543a3092c869f07330808b0c84ffb14829cdc0a052771e1c7f6b4e03",
+    "measurements/bundle-size-current.json": "3aa38cdfd860c90383073cb2c1269bac6f8b2838360a8bcb242a220892fa0898",
+    "measurements/sqlite-speed-current.json": "b1c3c7c4e9f8abada5410fc33b4b3e82cc86c6a1d171b197974e9a88b0a40076",
+    "measurements/catalog-profiles-current.json": "48da8597acacd20df8cd726b5bef04c460d3bf92c39f7b0c97823f10e25951da",
     "measurements/dynamic-prepare-large-current.json": "99e772b02055e3a7860b8f66e1a151f88790ef0f8c789d54b7378e0a43e917cd",
     "scripts/render_readme_charts.py": "7780627107a7d99391cfa9b59c240c8713fad0c4e0028356379b82d7275cdf7b"
   },
   "outputs": {
-    "docs/images/bundle-size.svg": "33b1b97ba284215d70bab231d897226040a80f7e15c4a399c744aef09abe22b6",
-    "docs/images/bundle-size.png": "6a005347eb1331a2c3614814217c7a1c467854135cbabb88422f605f8c4346a7",
-    "docs/images/catalog-runtime-size.svg": "4564ef9af77dabc1069f29d1476ab035e2ca28124d1a6e33a85f2c77b5170c89",
-    "docs/images/catalog-runtime-size.png": "4692d93e8929d3b9e4d3e2b1610777bac679e53f4bb1cc01a97ed67b162e072b",
-    "docs/images/sqlite-benchmark.svg": "5b5a4a0bf33a391c058889157b41be0cd13d5ae547ea0e865dfb249070f43275",
-    "docs/images/sqlite-benchmark.png": "8b1ffd38353f8a34d53a8d99161f4fd5e5a77f1a26c02ca8d583d55098bad584",
+    "docs/images/bundle-size.svg": "537caba838547d20bd1cdc7458f068a0157e7ffac01c7eb95cfc3a5cf64b44df",
+    "docs/images/bundle-size.png": "48e43e4ab94629eda79754cee5aaac25407c0a4ce00559ac1ed5f707fcdac087",
+    "docs/images/catalog-runtime-size.svg": "65a2f270283a726bcbb5c25d7a8058e09271ff5f031528d4f1d835ffe69d9b4e",
+    "docs/images/catalog-runtime-size.png": "ff7f44ff116efb7a3605d2d9a3b45d030b0433785eeebfd0860befcd67526757",
+    "docs/images/sqlite-benchmark.svg": "fbd5b6f6d73fcd74944b925fb91bec2c09c6c7ba554df8ea2071576884b9786e",
+    "docs/images/sqlite-benchmark.png": "3055686ebf82ec7599be51fff4443a8c56ea5887caa9f2bb1b73bba11e9ef1f2",
     "docs/images/sqlite-large-benchmark.svg": "d7f9a09dcb1f825e30ea6198b14071a4ddcab170e39fa1bbaf631604663bf887",
-    "docs/images/sqlite-large-benchmark.png": "0ccca46906b2787e8223b4391fe8cc3d3f2331cd2be4905aac7e0db6ccb3d2ef"
+    "docs/images/sqlite-large-benchmark.png": "bdced7b023953d6b321cfff2d512f60802a3ecb205de134f246a585bd6e55fe8"
   },
   "data": {
     "bundle": [
       {
         "id": "sql-js",
         "label": "SQLike \u00b7 full SQL \u00b7 JS",
-        "raw_kib": 773.73828125,
-        "brotli_kib": 142.517578125
+        "raw_kib": 1061.619140625,
+        "brotli_kib": 193.8095703125
       },
       {
         "id": "sql-wasm",
         "label": "SQLike \u00b7 full SQL \u00b7 Wasm GC",
-        "raw_kib": 688.115234375,
-        "brotli_kib": 211.7333984375
+        "raw_kib": 943.4248046875,
+        "brotli_kib": 288.62890625
       },
       {
         "id": "defined-all-js",
         "label": "SQLike \u00b7 predefined \u00b7 full \u00b7 JS",
-        "raw_kib": 669.1865234375,
-        "brotli_kib": 127.0576171875
+        "raw_kib": 920.7568359375,
+        "brotli_kib": 171.39453125
       },
       {
         "id": "defined-all-wasm",
         "label": "SQLike \u00b7 predefined \u00b7 full \u00b7 Wasm GC",
-        "raw_kib": 598.6083984375,
-        "brotli_kib": 185.8310546875
+        "raw_kib": 821.6484375,
+        "brotli_kib": 252.3955078125
       },
       {
         "id": "defined-without-three-js",
         "label": "SQLike \u00b7 predefined \u00b7 trimmed \u00b7 JS",
-        "raw_kib": 636.091796875,
-        "brotli_kib": 120.5537109375
+        "raw_kib": 878.7822265625,
+        "brotli_kib": 163.3896484375
       },
       {
         "id": "defined-without-three-wasm",
         "label": "SQLike \u00b7 predefined \u00b7 trimmed \u00b7 Wasm GC",
-        "raw_kib": 571.478515625,
-        "brotli_kib": 177.0966796875
+        "raw_kib": 791.6181640625,
+        "brotli_kib": 242.1376953125
       },
       {
         "id": "defined-primary-key-js",
         "label": "SQLike \u00b7 predefined \u00b7 PK only \u00b7 JS",
-        "raw_kib": 526.390625,
-        "brotli_kib": 101.8603515625
+        "raw_kib": 748.7158203125,
+        "brotli_kib": 141.853515625
       },
       {
         "id": "defined-primary-key-wasm",
         "label": "SQLike \u00b7 predefined \u00b7 PK only \u00b7 Wasm GC",
-        "raw_kib": 477.923828125,
-        "brotli_kib": 149.6640625
+        "raw_kib": 678.4541015625,
+        "brotli_kib": 211.2939453125
       },
       {
         "id": "sqlite",
@@ -88,33 +88,33 @@
           {
             "engine": "sqlike-js/dynamic",
             "stats": {
-              "median": 36.84210513107004,
-              "min": 33.58725761772853,
-              "max": 45.152354603659084
+              "median": 28.419811320315414,
+              "min": 26.17924528323852,
+              "max": 33.96226415072375
             }
           },
           {
             "engine": "sqlike-wasm/dynamic",
             "stats": {
-              "median": 11.335227299820293,
-              "min": 10.596590895544399,
-              "max": 11.732954531908035
+              "median": 19.945799457893624,
+              "min": 19.295392953727628,
+              "max": 24.010840108300126
             }
           },
           {
             "engine": "sqlite/dynamic",
             "stats": {
-              "median": 4.030501081333381,
-              "min": 3.829395009861213,
-              "max": 4.0975364584688645
+              "median": 9.746328437875775,
+              "min": 7.9884290163420575,
+              "max": 10.703159768704671
             }
           },
           {
             "engine": "sqlite/prepared",
             "stats": {
-              "median": 1.6085885268456077,
-              "min": 1.5100316823430986,
-              "max": 1.7036254873413386
+              "median": 3.182856692694598,
+              "min": 2.9386275899955674,
+              "max": 3.5295044512576803
             }
           }
         ]
@@ -126,33 +126,33 @@
           {
             "engine": "sqlike-js/dynamic",
             "stats": {
-              "median": 33.419188728504466,
-              "min": 30.972311746974338,
-              "max": 36.63876359108104
+              "median": 22.782355792535142,
+              "min": 21.76442074666628,
+              "max": 29.71400872506725
             }
           },
           {
             "engine": "sqlike-wasm/dynamic",
             "stats": {
-              "median": 10.215595415612274,
-              "min": 10.034253466112489,
-              "max": 10.477533749748137
+              "median": 17.435359888320242,
+              "min": 16.876310272471606,
+              "max": 18.832983927128303
             }
           },
           {
             "engine": "sqlite/dynamic",
             "stats": {
-              "median": 2.732209853352828,
-              "min": 2.6650243493999533,
-              "max": 2.804994115930383
+              "median": 6.319938962383808,
+              "min": 6.027466937992438,
+              "max": 6.510681587002322
             }
           },
           {
             "engine": "sqlite/prepared",
             "stats": {
-              "median": 0.5062892161910841,
-              "min": 0.4875742442599214,
-              "max": 0.5466741526550634
+              "median": 1.19125113918267,
+              "min": 1.095777459532179,
+              "max": 1.2303085535575868
             }
           }
         ]
@@ -164,33 +164,33 @@
           {
             "engine": "sqlike-js/dynamic",
             "stats": {
-              "median": 50.82508256070816,
-              "min": 43.784378385386454,
-              "max": 62.37623767621971
+              "median": 47.52851711026616,
+              "min": 43.97972116626903,
+              "max": 59.56907477820025
             }
           },
           {
             "engine": "sqlike-wasm/dynamic",
             "stats": {
-              "median": 13.880414887126296,
-              "min": 13.75838923265179,
-              "max": 14.368517432291382
+              "median": 32.17081850547065,
+              "min": 29.964412811122756,
+              "max": 35.51601423514059
             }
           },
           {
             "engine": "sqlite/dynamic",
             "stats": {
-              "median": 15.61386460890305,
-              "min": 14.998380289056133,
-              "max": 16.132167137128697
+              "median": 37.16381418138451,
+              "min": 33.17033414772204,
+              "max": 39.28280358613387
             }
           },
           {
             "engine": "sqlite/prepared",
             "stats": {
-              "median": 11.157407418445304,
-              "min": 10.97222218910853,
-              "max": 11.550925892812234
+              "median": 24.9500998003992,
+              "min": 22.45508982035928,
+              "max": 45.80838323343999
             }
           }
         ]
@@ -202,33 +202,33 @@
           {
             "engine": "sqlike-js/dynamic",
             "stats": {
-              "median": 45.53072634577973,
-              "min": 39.57169459962756,
-              "max": 55.40037243947859
+              "median": 33.27999999970198,
+              "min": 28.079999999701975,
+              "max": 36.639999999850986
             }
           },
           {
             "engine": "sqlike-wasm/dynamic",
             "stats": {
-              "median": 10.653287808575454,
-              "min": 10.439795067328658,
-              "max": 11.08027329106905
+              "median": 20.277640059678994,
+              "min": 17.94744670311664,
+              "max": 21.566683192860683
             }
           },
           {
             "engine": "sqlite/dynamic",
             "stats": {
-              "median": 13.13725492867435,
-              "min": 12.633053194574948,
-              "max": 13.809523796167026
+              "median": 28.465804066658205,
+              "min": 25.01540357339955,
+              "max": 31.91620455934303
             }
           },
           {
             "engine": "sqlite/prepared",
             "stats": {
-              "median": 10.053344275748872,
-              "min": 9.807139916355414,
-              "max": 11.30488308228378
+              "median": 22.758229285220654,
+              "min": 20.09080590259508,
+              "max": 25.709421112266593
             }
           }
         ]
@@ -240,33 +240,33 @@
           {
             "engine": "sqlike-js/dynamic",
             "stats": {
-              "median": 98.51380012091052,
-              "min": 97.02760095049621,
-              "max": 101.06157092278677
+              "median": 221.7741935483871,
+              "min": 203.22580645311504,
+              "max": 288.70967741785273
             }
           },
           {
             "engine": "sqlike-wasm/dynamic",
             "stats": {
-              "median": 57.308584520822336,
-              "min": 55.104408352668216,
-              "max": 60.67285377298873
+              "median": 84.7908745240066,
+              "min": 77.56653992360026,
+              "max": 104.56273764258555
             }
           },
           {
             "engine": "sqlite/dynamic",
             "stats": {
-              "median": 116.27906976744185,
-              "min": 114.41860420759335,
-              "max": 118.6046511627907
+              "median": 200.9259259276506,
+              "min": 188.88888888802654,
+              "max": 237.03703703789938
             }
           },
           {
             "engine": "sqlite/prepared",
             "stats": {
-              "median": 112.415349779495,
-              "min": 111.28668160793744,
-              "max": 116.47855562765496
+              "median": 190.99099099266905,
+              "min": 181.0810810819201,
+              "max": 225.22522522522522
             }
           }
         ]
@@ -278,33 +278,33 @@
           {
             "engine": "sqlike-js/dynamic",
             "stats": {
-              "median": 1814.2857125827245,
-              "min": 1778.5714268684387,
-              "max": 1928.5714285714287
+              "median": 4216.666666713233,
+              "min": 4091.6666667132326,
+              "max": 4283.333333364378
             }
           },
           {
             "engine": "sqlike-wasm/dynamic",
             "stats": {
-              "median": 1987.9999923706055,
-              "min": 1948.0000019073486,
-              "max": 2051.9999980926514
+              "median": 4549.999999968956,
+              "min": 4200.000000031044,
+              "max": 4658.333333364378
             }
           },
           {
             "engine": "sqlite/dynamic",
             "stats": {
-              "median": 4839.999985694885,
-              "min": 4659.999990463257,
-              "max": 5100.0
+              "median": 11280.000000074506,
+              "min": 10500.0,
+              "max": 13140.000000037253
             }
           },
           {
             "engine": "sqlite/prepared",
             "stats": {
-              "median": 4763.63637230613,
-              "min": 4690.909103913741,
-              "max": 5109.090913425793
+              "median": 11400.0,
+              "min": 10840.000000037253,
+              "max": 11479.999999888241
             }
           }
         ]
@@ -316,33 +316,33 @@
           {
             "engine": "sqlike-js/dynamic",
             "stats": {
-              "median": 71.8926555019314,
-              "min": 63.70056517380105,
-              "max": 79.37853114079621
+              "median": 65.92178771019093,
+              "min": 54.93482309124767,
+              "max": 89.19925512000225
             }
           },
           {
             "engine": "sqlike-wasm/dynamic",
             "stats": {
-              "median": 19.669488186511433,
-              "min": 19.467956449946104,
-              "max": 19.83071344122681
+              "median": 39.33764135717792,
+              "min": 37.883683359807115,
+              "max": 40.38772213247173
             }
           },
           {
             "engine": "sqlite/dynamic",
             "stats": {
-              "median": 20.152243570639538,
-              "min": 19.631410256410255,
-              "max": 20.472756372048305
+              "median": 47.643979057266556,
+              "min": 45.4624781846662,
+              "max": 52.181500872437816
             }
           },
           {
             "engine": "sqlite/prepared",
             "stats": {
-              "median": 12.956724540036278,
-              "min": 12.749416959752194,
-              "max": 13.500907007787289
+              "median": 24.68889995003856,
+              "min": 24.141363862618217,
+              "max": 31.40866102566391
             }
           }
         ]
@@ -355,22 +355,22 @@
         "label": "Read only",
         "baseline": {
           "js": {
-            "raw": 518.681640625,
-            "brotli": 97.1630859375
+            "raw": 742.21484375,
+            "brotli": 137.0283203125
           },
           "wasm": {
-            "raw": 471.8603515625,
-            "brotli": 146.037109375
+            "raw": 671.861328125,
+            "brotli": 207.1259765625
           }
         },
         "selected": {
           "js": {
-            "raw": 361.1376953125,
-            "brotli": 69.8828125
+            "raw": 414.5595703125,
+            "brotli": 80.1552734375
           },
           "wasm": {
-            "raw": 327.06640625,
-            "brotli": 104.1162109375
+            "raw": 376.419921875,
+            "brotli": 120.16796875
           }
         }
       },
@@ -380,22 +380,22 @@
         "label": "Read only",
         "baseline": {
           "js": {
-            "raw": 508.07421875,
-            "brotli": 96.255859375
+            "raw": 729.92578125,
+            "brotli": 136.0986328125
           },
           "wasm": {
-            "raw": 459.4970703125,
-            "brotli": 143.630859375
+            "raw": 659.5869140625,
+            "brotli": 205.1181640625
           }
         },
         "selected": {
           "js": {
-            "raw": 355.3125,
-            "brotli": 69.419921875
+            "raw": 400.455078125,
+            "brotli": 78.4189453125
           },
           "wasm": {
-            "raw": 318.55859375,
-            "brotli": 102.400390625
+            "raw": 360.7314453125,
+            "brotli": 116.419921875
           }
         }
       },
@@ -405,22 +405,22 @@
         "label": "GLOB + char",
         "baseline": {
           "js": {
-            "raw": 518.681640625,
-            "brotli": 97.1630859375
+            "raw": 742.21484375,
+            "brotli": 137.0283203125
           },
           "wasm": {
-            "raw": 471.8603515625,
-            "brotli": 146.037109375
+            "raw": 671.861328125,
+            "brotli": 207.1259765625
           }
         },
         "selected": {
           "js": {
-            "raw": 338.9150390625,
-            "brotli": 66.732421875
+            "raw": 379.9072265625,
+            "brotli": 74.25
           },
           "wasm": {
-            "raw": 308.2490234375,
-            "brotli": 98.6162109375
+            "raw": 350.2890625,
+            "brotli": 111.6884765625
           }
         }
       },
@@ -430,22 +430,22 @@
         "label": "GLOB + char",
         "baseline": {
           "js": {
-            "raw": 508.07421875,
-            "brotli": 96.255859375
+            "raw": 729.92578125,
+            "brotli": 136.0986328125
           },
           "wasm": {
-            "raw": 459.4970703125,
-            "brotli": 143.630859375
+            "raw": 659.5869140625,
+            "brotli": 205.1181640625
           }
         },
         "selected": {
           "js": {
-            "raw": 332.7392578125,
-            "brotli": 66.376953125
+            "raw": 365.59375,
+            "brotli": 72.6484375
           },
           "wasm": {
-            "raw": 299.7529296875,
-            "brotli": 96.8837890625
+            "raw": 334.224609375,
+            "brotli": 107.5927734375
           }
         }
       },
@@ -455,22 +455,22 @@
         "label": "JSON construction",
         "baseline": {
           "js": {
-            "raw": 543.00390625,
-            "brotli": 100.97265625
+            "raw": 767.28515625,
+            "brotli": 141.04296875
           },
           "wasm": {
-            "raw": 492.9326171875,
-            "brotli": 152.11328125
+            "raw": 693.0810546875,
+            "brotli": 213.2841796875
           }
         },
         "selected": {
           "js": {
-            "raw": 343.134765625,
-            "brotli": 67.5146484375
+            "raw": 384.447265625,
+            "brotli": 74.95703125
           },
           "wasm": {
-            "raw": 311.052734375,
-            "brotli": 99.3525390625
+            "raw": 353.0380859375,
+            "brotli": 112.6533203125
           }
         }
       },
@@ -480,22 +480,22 @@
         "label": "JSON construction",
         "baseline": {
           "js": {
-            "raw": 532.361328125,
-            "brotli": 100.1982421875
+            "raw": 755.0419921875,
+            "brotli": 139.986328125
           },
           "wasm": {
-            "raw": 478.7958984375,
-            "brotli": 149.787109375
+            "raw": 680.1533203125,
+            "brotli": 210.4326171875
           }
         },
         "selected": {
           "js": {
-            "raw": 336.9521484375,
-            "brotli": 66.8662109375
+            "raw": 370.1259765625,
+            "brotli": 73.2373046875
           },
           "wasm": {
-            "raw": 302.30859375,
-            "brotli": 97.796875
+            "raw": 336.978515625,
+            "brotli": 108.548828125
           }
         }
       },
@@ -505,22 +505,22 @@
         "label": "Nested JSON",
         "baseline": {
           "js": {
-            "raw": 543.00390625,
-            "brotli": 100.97265625
+            "raw": 767.28515625,
+            "brotli": 141.04296875
           },
           "wasm": {
-            "raw": 492.9326171875,
-            "brotli": 152.11328125
+            "raw": 693.0810546875,
+            "brotli": 213.2841796875
           }
         },
         "selected": {
           "js": {
-            "raw": 347.8720703125,
-            "brotli": 68.181640625
+            "raw": 389.51953125,
+            "brotli": 75.712890625
           },
           "wasm": {
-            "raw": 314.861328125,
-            "brotli": 100.546875
+            "raw": 357.3974609375,
+            "brotli": 113.7880859375
           }
         }
       },
@@ -530,22 +530,22 @@
         "label": "Nested JSON",
         "baseline": {
           "js": {
-            "raw": 532.361328125,
-            "brotli": 100.1982421875
+            "raw": 755.0419921875,
+            "brotli": 139.986328125
           },
           "wasm": {
-            "raw": 478.7958984375,
-            "brotli": 149.787109375
+            "raw": 680.1533203125,
+            "brotli": 210.4326171875
           }
         },
         "selected": {
           "js": {
-            "raw": 341.7080078125,
-            "brotli": 67.6748046875
+            "raw": 375.1962890625,
+            "brotli": 74.017578125
           },
           "wasm": {
-            "raw": 306.3779296875,
-            "brotli": 98.703125
+            "raw": 341.5361328125,
+            "brotli": 109.9794921875
           }
         }
       },
@@ -555,22 +555,22 @@
         "label": "Recursive CTE + JSON aggregate",
         "baseline": {
           "js": {
-            "raw": 543.00390625,
-            "brotli": 100.97265625
+            "raw": 767.28515625,
+            "brotli": 141.04296875
           },
           "wasm": {
-            "raw": 492.9326171875,
-            "brotli": 152.11328125
+            "raw": 693.0810546875,
+            "brotli": 213.2841796875
           }
         },
         "selected": {
           "js": {
-            "raw": 397.8896484375,
-            "brotli": 76.11328125
+            "raw": 480.5029296875,
+            "brotli": 91.25390625
           },
           "wasm": {
-            "raw": 360.779296875,
-            "brotli": 113.3896484375
+            "raw": 439.2578125,
+            "brotli": 138.21875
           }
         }
       },
@@ -580,22 +580,22 @@
         "label": "Recursive CTE + JSON aggregate",
         "baseline": {
           "js": {
-            "raw": 532.361328125,
-            "brotli": 100.1982421875
+            "raw": 755.0419921875,
+            "brotli": 139.986328125
           },
           "wasm": {
-            "raw": 478.7958984375,
-            "brotli": 149.787109375
+            "raw": 680.1533203125,
+            "brotli": 210.4326171875
           }
         },
         "selected": {
           "js": {
-            "raw": 391.9208984375,
-            "brotli": 75.833984375
+            "raw": 473.615234375,
+            "brotli": 90.69921875
           },
           "wasm": {
-            "raw": 352.150390625,
-            "brotli": 111.748046875
+            "raw": 430.130859375,
+            "brotli": 136.42578125
           }
         }
       },
@@ -605,22 +605,22 @@
         "label": "Notes CRUD",
         "baseline": {
           "js": {
-            "raw": 518.681640625,
-            "brotli": 97.1630859375
+            "raw": 742.21484375,
+            "brotli": 137.0283203125
           },
           "wasm": {
-            "raw": 471.8603515625,
-            "brotli": 146.037109375
+            "raw": 671.861328125,
+            "brotli": 207.1259765625
           }
         },
         "selected": {
           "js": {
-            "raw": 422.7841796875,
-            "brotli": 80.7490234375
+            "raw": 520.453125,
+            "brotli": 98.80859375
           },
           "wasm": {
-            "raw": 381.220703125,
-            "brotli": 120.248046875
+            "raw": 474.1513671875,
+            "brotli": 149.1923828125
           }
         }
       },
@@ -630,22 +630,22 @@
         "label": "Notes CRUD",
         "baseline": {
           "js": {
-            "raw": 508.07421875,
-            "brotli": 96.255859375
+            "raw": 729.92578125,
+            "brotli": 136.0986328125
           },
           "wasm": {
-            "raw": 459.4970703125,
-            "brotli": 143.630859375
+            "raw": 659.5869140625,
+            "brotli": 205.1181640625
           }
         },
         "selected": {
           "js": {
-            "raw": 413.74609375,
-            "brotli": 80.4619140625
+            "raw": 510.2412109375,
+            "brotli": 98.0185546875
           },
           "wasm": {
-            "raw": 369.0791015625,
-            "brotli": 118.2099609375
+            "raw": 461.19921875,
+            "brotli": 146.9296875
           }
         }
       }

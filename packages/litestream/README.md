@@ -3,7 +3,7 @@
 Database-independent SQLite synchronization and LTX support for MoonBit. Supports JS and Wasm GC without depending on SQLike, SQLite or Turso engines.
 
 ```sh
-moon add mizchi/litestream@0.2.0
+moon add mizchi/litestream@0.3.0
 ```
 
 Import `"mizchi/litestream"` from `moon.pkg` and use the `@litestream` APIs:

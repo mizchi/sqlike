@@ -71,7 +71,9 @@ fn where_plan(
 ) -> WherePlan raise SqlError {
   let split = []
   where_split(predicate, split)
-  let columns = if propagate &&
+  // Only a SELECT with a FROM propagates.
+  let columns = if CAP_QUERY_SOURCE &&
+    propagate &&
     predicate is Binary("and", _, _) &&
     scan is Some(table) {
     propagated_columns(predicate, split, ctx, table)
@@ -84,10 +86,17 @@ fn where_plan(
   let memo = Array::make(ctx.row.length(), None)
   for i, term in split {
     let reads = []
-    if ctx.row.is_empty() ||
+    // Without a FROM, a written table or a trigger no WHERE reads a row.
+    if !(CAP_QUERY_SOURCE ||
+      CAP_STATEMENT_INSERT ||
+      CAP_STATEMENT_UPDATE ||
+      CAP_STATEMENT_DELETE ||
+      FEATURE_TRIGGERS) ||
+      ctx.row.is_empty() ||
       (!has_subquery(term) && constant_term(term, ctx, columns~, own=i, reads~)) {
       constants.push(
-        if reads.is_empty() {
+        // Only constant propagation, in a SELECT with a FROM, fixes a read.
+        if !CAP_QUERY_SOURCE || reads.is_empty() {
           term
         } else {
           fix_reads(term, ctx, columns, memo)

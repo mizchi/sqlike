@@ -45,6 +45,20 @@ priv struct PreparedSelection {
   in_lists : Array[PreparedInList]
   in_selects : Array[PreparedInSelect]
   representative : AggregateRepresentativePlan?
+  /// What a top-level run of the SELECT this plan was prepared from computes
+  /// before reading a row. None for a plan of a SELECT already resolved.
+  resolution : PreparedResolution?
+}
+
+///|
+/// The SELECT with its result names resolved (`resolve_result_names`), its
+/// order judge (`select_judge`) and whether it may call random()
+/// (`selection_random`). They read only the SELECT and the fixed schema.
+priv struct PreparedResolution {
+  source : Selection
+  resolved : Selection
+  judge : OrderJudge
+  random : Bool
 }
 
 ///|
@@ -70,6 +84,19 @@ priv struct PreparedUpdatePlan {
   returning : BoundProjection
   from_plan : PreparedUpdateFromPlan?
   in_lists : Array[PreparedInList]
+  /// The WHERE plan (`where_plan`), which reads only the fixed schema, with
+  /// its row terms bound when SQLite tests them in order. None when planning
+  /// failed here; execution then plans again and fails there.
+  filter : PreparedWhere?
+  /// WHERE and the SET expressions SQLite evaluates
+  /// (`evaluated_setter_expressions`); None for UPDATE FROM.
+  body : Array[Expr]?
+}
+
+///|
+priv struct PreparedWhere {
+  plan : WherePlan
+  ordered : Array[BoundExpression]?
 }
 
 ///|
@@ -172,6 +199,9 @@ fn prepare_update(
     returning_context,
   )
   let returning = bind_projection(returning, returning_context)
+  let filter = Some(prepared_where(predicate, context, table)) catch {
+    _ => None
+  }
   (
     {
       table_slot: prepared_table_slot(store, table),
@@ -185,9 +215,28 @@ fn prepare_update(
       returning,
       from_plan: None,
       in_lists,
+      filter,
+      body: Some([predicate] + live.map(p => p.1)),
     },
     returning.output.map(b => b.name),
   )
+}
+
+///|
+fn prepared_where(
+  predicate : Expr,
+  context : Evaluation,
+  table : Table,
+) -> PreparedWhere raise SqlError {
+  let plan = where_plan(predicate, context, Some(table))
+  {
+    plan,
+    ordered: if plan.ordered {
+      Some(plan.terms.map(t => bind_expression(t, context)))
+    } else {
+      None
+    },
+  }
 }
 
 ///|
@@ -221,6 +270,7 @@ fn prepare_selection(
   resolved~ : Bool = false,
 ) -> PreparedSelection raise SqlError {
   let parts = Ref(None)
+  let source = select
   let select = if resolved {
     select
   } else {
@@ -313,6 +363,37 @@ fn prepare_selection(
     } else {
       None
     },
+    resolution: if resolved {
+      None
+    } else {
+      Some({
+        source,
+        resolved: select,
+        judge: select_judge(select, !select.orders.is_empty(), false, false),
+        random: CAP_FUNCTION_RANDOM && selection_random(store, source, 0),
+      })
+    },
+  }
+}
+
+///|
+/// The resolution `plan` holds for `select`, when this run is the top-level
+/// one it was prepared for.
+fn prepared_resolution(
+  plan : PreparedSelection?,
+  select : Selection,
+  context : Evaluation,
+) -> PreparedResolution? {
+  match plan {
+    Some({ resolution: Some(resolution), .. }) if physical_equal(
+        resolution.source,
+        select,
+      ) &&
+      context.depth == 0 &&
+      context.outer.is_empty() &&
+      context.row.is_empty() &&
+      context.ctes.is_empty() => Some(resolution)
+    _ => None
   }
 }
 

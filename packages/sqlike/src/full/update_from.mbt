@@ -228,6 +228,8 @@ fn prepare_update_from(
       hash,
       in_lists,
     }),
+    filter: None,
+    body: None,
   }
   (plan, result.output.map(b => b.name))
 }

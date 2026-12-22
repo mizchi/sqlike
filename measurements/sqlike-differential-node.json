@@ -40,14 +40,14 @@
           "changes": 1
         },
         {
-          "error": "UNIQUE constraint failed: t"
+          "error": "UNIQUE constraint failed: t.k"
         }
       ]
     }
   ],
   "oracleSetupErrors": [],
   "format": 1,
-  "measuredAt": "2026-11-19T16:36:57.150Z",
+  "measuredAt": "2026-12-22T17:08:16.121Z",
   "seed": 5349758,
   "family": null,
   "node": "v24.22.2",
@@ -78499,7 +78499,7 @@
       "target": "js/aot",
       "differences": [],
       "status": "compile-rejection",
-      "compileError": "cannot join using column: rowid"
+      "compileError": "cannot join using column rowid - column not present in both tables"
     },
     {
       "id": "join-chain/001",
@@ -83309,7 +83309,7 @@
       "target": "wasm/aot",
       "differences": [],
       "status": "compile-rejection",
-      "compileError": "cannot join using column: rowid"
+      "compileError": "cannot join using column rowid - column not present in both tables"
     },
     {
       "id": "join-chain/001",
@@ -85723,11 +85723,11 @@
   "artifacts": {
     "tests/compatibility/differential-runtime.ts": "0f6cd91c33f1a5842f4ec2456fcd273630e37c56526e73272a9d07b4ebd1281e",
     "src/sql-statement-cache.ts": "5bdc6f2c6ecc7cc7edbc0accb6f540695a49f7f591b715670b5fc099eef9bc21",
-    "_build/js/release/build/mizchi/sqlike/full/full.js": "2a024698cddcda81695d13e6332644607bea7696d93c118a0b27c7d9e4297539",
-    "_build/js/release/build/mizchi/sqlike/compiler/compiler.js": "12780746186642605bea89f3fe0eead71e815324d8e85b7dc15653c33fe45a53",
-    "_build/js/release/build/mizchi/litestream-example/runtime/runtime.js": "3fb3afe35a15c822c2d2a6fcd8a89d65fde5d35e069f5cbf6b2bb66faefe9f71",
-    "_build/wasm-gc/release/build/mizchi/sqlike/full/full.wasm": "028a956af3669c7da60f15d1221d902fff3929d7e7384b5d349d1ed446c4d9f5",
-    "_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm": "03da5393ed59edae438d26d9b3dc368cb6a6de58dab4c0d1534d50a9f94217f7"
+    "_build/js/release/build/mizchi/sqlike/full/full.js": "214e8034dc72c7ed72a5c2c05727918257a479c47f24be3946a6c7c7c812c950",
+    "_build/js/release/build/mizchi/sqlike/compiler/compiler.js": "b542d55f534d674c9236e24c0c3e0015798e3cf843fa89685ed3778546e57541",
+    "_build/js/release/build/mizchi/litestream-example/runtime/runtime.js": "e72f28c6a9647c40e5a7ae2578a4d667f2adb90f1d29dd52cf35d612f7221964",
+    "_build/wasm-gc/release/build/mizchi/sqlike/full/full.wasm": "5a0314df5abc362dc585aed4a04c82803b5c7e3009b522634b59fc1ef1dfa5e2",
+    "_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm": "a192be388a007df009e83072f04deb6b0a35b449ea6641b3a42b6e66e812046b"
   },
   "oracleVersion": "3.53.4"
 }

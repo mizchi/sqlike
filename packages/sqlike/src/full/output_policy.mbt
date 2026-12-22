@@ -424,12 +424,14 @@ fn validate_aggregate_output(
     selection_lifted_aggregates(select).get(0) is Some(Call(name, _)) {
     fail("misuse of aggregate: " + name + "()")
   }
-  if !context.outer.is_empty() &&
-    (
+  // The constants come first, so that a build without aggregates drops the
+  // check.
+  if (
       CAP_FUNCTION_AGGREGATES ||
       CAP_FUNCTION_GROUP_CONCAT ||
       CAP_FUNCTION_JSON_AGGREGATE
-    ) {
+    ) &&
+    !context.outer.is_empty() {
     for p in select.projections {
       reject_outer_aggregates(p.expression, context)
     }

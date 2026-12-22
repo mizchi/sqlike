@@ -5,7 +5,7 @@ A SQLite subset for MoonBit, with dynamic SQL, precompiled statements and SQLite
 Tested with MoonBit `0.10.21+06da1ed44`; older core libraries lack the required JSON decoding API.
 
 ```sh
-moon add mizchi/sqlike@0.2.0
+moon add mizchi/sqlike@0.3.0
 ```
 
 Import `"mizchi/sqlike"` from `moon.pkg`:

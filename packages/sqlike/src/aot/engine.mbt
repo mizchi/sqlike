@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 9916143c3a634da439a6d0791c7d7559d55f98d868a8d1b29bbd4b6f58482f45
+// Source SHA256: d68547c81263ccc735102b917a42840a56a481bc7a234fac355e64e331aefe0b
 
 // Source: aggregate_filter.mbt
 
@@ -8389,8 +8389,15 @@ fn compare_nonnull(
 ///|
 /// Constraints and mutation operate on the row store, independently of parsing.
 fn primary_key(table : Table) -> Array[Int32] {
-  let keys = table.columns.mapi((i, c) => (i, c.primary)).filter(p => p.1 > 0)
-  keys.sort_by((a, b) => a.1.compare(b.1))
+  let keys : Array[(Int32, Int32)] = []
+  for i, c in table.columns {
+    if c.primary > 0 {
+      keys.push((i, c.primary))
+    }
+  }
+  if keys.length() > 1 {
+    keys.sort_by((a, b) => a.1.compare(b.1))
+  }
   keys.map(p => p.0)
 }
 
@@ -8471,11 +8478,18 @@ fn unique_keys(
 
 ///|
 fn table_unique_index(table : Table, key : Array[Int32]) -> UniqueIndex {
+  let name = StringBuilder()
+  name.write_string("\u{0}unique:")
+  name.write_string(table.name)
+  name.write_char(':')
+  for i, column in key {
+    if i > 0 {
+      name.write_char(',')
+    }
+    name.write_string(column.to_string())
+  }
   {
-    name: "\u{0}unique:" +
-    table.name +
-    ":" +
-    key.map(column => column.to_string()).join(","),
+    name: name.to_string(),
     parts: key.map(column => {
       column,
       expression: Column("", table.columns[column].name),
@@ -9188,7 +9202,8 @@ fn check_updated_row(
   }
   // SQLite checks the changed indexes in its order; REPLACE deletes in it too.
   let mut indexes = unique_indexes(store, table)
-  let mut exact = unique_order_known(table)
+  // Whether `indexes` is in SQLite's order, read on the first conflict.
+  let mut exact : Bool? = None
   let mut replaced = false
   let mut i = 0
   while i < indexes.length() {
@@ -9201,12 +9216,13 @@ fn check_updated_row(
       ) &&
       find_index_conflict(store, table, index, values, Some(previous.id))
       is Some(duplicate) {
-      if !exact {
+      if !exact.unwrap_or_else(() => unique_order_known(table)) {
         indexes = unique_indexes(store, table, exact=true)
-        exact = true
+        exact = Some(true)
         i = 0
         continue
       }
+      exact = Some(true)
       if policy == Some("ignore") {
         return false
       }
@@ -21002,18 +21018,39 @@ fn yes() -> Expr {
 }
 
 ///|
+/// Lowercases ASCII letters, the way SQLite compares names. A NUL marks a
+/// traced name (see `trace_split`), which compares without its mark.
 fn identifier(value : String) -> String {
-  let mut plain = true
-  for c in value.iter() {
-    if (c >= 'A' && c <= 'Z') || c == '\u{0}' {
-      plain = false
-      break
+  let mut uppercase = false
+  let mut marked = false
+  let mut ascii = true
+  for i in 0..<value.length() {
+    let c = value.unsafe_get(i)
+    if c >= 'A' && c <= 'Z' {
+      uppercase = true
+    } else if c == 0 {
+      marked = true
+    } else if c >= 128 {
+      ascii = false
     }
   }
-  if plain {
+  if marked {
+    return identifier_bytes(trace_unmarked(value))
+  }
+  if !uppercase {
     return value
   }
-  let value = trace_unmarked(value)
+  // ASCII text is the same string as its UTF-8 bytes, so it skips the
+  // round trip; other text keeps it.
+  if ascii {
+    value.to_lower()
+  } else {
+    identifier_bytes(value)
+  }
+}
+
+///|
+fn identifier_bytes(value : String) -> String {
   let mut uppercase = false
   for c in value.iter() {
     if c >= 'A' && c <= 'Z' {
@@ -22894,12 +22931,14 @@ fn validate_aggregate_output(
     selection_lifted_aggregates(select).get(0) is Some(Call(name, _)) {
     fail("misuse of aggregate: " + name + "()")
   }
-  if !context.outer.is_empty() &&
-    (
+  // The constants come first, so that a build without aggregates drops the
+  // check.
+  if (
       CAP_FUNCTION_AGGREGATES ||
       CAP_FUNCTION_GROUP_CONCAT ||
       CAP_FUNCTION_JSON_AGGREGATE
-    ) {
+    ) &&
+    !context.outer.is_empty() {
     for p in select.projections {
       reject_outer_aggregates(p.expression, context)
     }
@@ -26060,6 +26099,20 @@ priv struct PreparedSelection {
   in_lists : Array[PreparedInList]
   in_selects : Array[PreparedInSelect]
   representative : AggregateRepresentativePlan?
+  /// What a top-level run of the SELECT this plan was prepared from computes
+  /// before reading a row. None for a plan of a SELECT already resolved.
+  resolution : PreparedResolution?
+}
+
+///|
+/// The SELECT with its result names resolved (`resolve_result_names`), its
+/// order judge (`select_judge`) and whether it may call random()
+/// (`selection_random`). They read only the SELECT and the fixed schema.
+priv struct PreparedResolution {
+  source : Selection
+  resolved : Selection
+  judge : OrderJudge
+  random : Bool
 }
 
 ///|
@@ -26085,6 +26138,19 @@ priv struct PreparedUpdatePlan {
   returning : BoundProjection
   from_plan : PreparedUpdateFromPlan?
   in_lists : Array[PreparedInList]
+  /// The WHERE plan (`where_plan`), which reads only the fixed schema, with
+  /// its row terms bound when SQLite tests them in order. None when planning
+  /// failed here; execution then plans again and fails there.
+  filter : PreparedWhere?
+  /// WHERE and the SET expressions SQLite evaluates
+  /// (`evaluated_setter_expressions`); None for UPDATE FROM.
+  body : Array[Expr]?
+}
+
+///|
+priv struct PreparedWhere {
+  plan : WherePlan
+  ordered : Array[BoundExpression]?
 }
 
 ///|
@@ -26187,6 +26253,9 @@ fn prepare_update(
     returning_context,
   )
   let returning = bind_projection(returning, returning_context)
+  let filter = Some(prepared_where(predicate, context, table)) catch {
+    _ => None
+  }
   (
     {
       table_slot: prepared_table_slot(store, table),
@@ -26200,9 +26269,28 @@ fn prepare_update(
       returning,
       from_plan: None,
       in_lists,
+      filter,
+      body: Some([predicate] + live.map(p => p.1)),
     },
     returning.output.map(b => b.name),
   )
+}
+
+///|
+fn prepared_where(
+  predicate : Expr,
+  context : Evaluation,
+  table : Table,
+) -> PreparedWhere raise SqlError {
+  let plan = where_plan(predicate, context, Some(table))
+  {
+    plan,
+    ordered: if plan.ordered {
+      Some(plan.terms.map(t => bind_expression(t, context)))
+    } else {
+      None
+    },
+  }
 }
 
 ///|
@@ -26236,6 +26324,7 @@ fn prepare_selection(
   resolved~ : Bool = false,
 ) -> PreparedSelection raise SqlError {
   let parts = Ref(None)
+  let source = select
   let select = if resolved {
     select
   } else {
@@ -26328,6 +26417,37 @@ fn prepare_selection(
     } else {
       None
     },
+    resolution: if resolved {
+      None
+    } else {
+      Some({
+        source,
+        resolved: select,
+        judge: select_judge(select, !select.orders.is_empty(), false, false),
+        random: CAP_FUNCTION_RANDOM && selection_random(store, source, 0),
+      })
+    },
+  }
+}
+
+///|
+/// The resolution `plan` holds for `select`, when this run is the top-level
+/// one it was prepared for.
+fn prepared_resolution(
+  plan : PreparedSelection?,
+  select : Selection,
+  context : Evaluation,
+) -> PreparedResolution? {
+  match plan {
+    Some({ resolution: Some(resolution), .. }) if physical_equal(
+        resolution.source,
+        select,
+      ) &&
+      context.depth == 0 &&
+      context.outer.is_empty() &&
+      context.row.is_empty() &&
+      context.ctes.is_empty() => Some(resolution)
+    _ => None
   }
 }
 
@@ -27416,7 +27536,11 @@ fn select_relation_in(
   guard depth <= 16 else { fail("SQL query recursion limit") }
   let parts = Ref(None)
   let original = select
-  let select = resolve_result_names(select, context, keep=parts)
+  let reused = prepared_resolution(prepared, select, context)
+  let select = match reused {
+    Some(resolution) => resolution.resolved
+    None => resolve_result_names(select, context, keep=parts)
+  }
   // An aggregate SQLite gives this SELECT from a subquery makes its rows wait
   // for the whole input.
   if CAP_STATEMENT_INSERT &&
@@ -27566,9 +27690,13 @@ fn select_relation_in(
   }
   // An EXISTS ignores its ORDER BY (IgnorableOrderby), as does an arm of
   // an EXISTS compound (`noop`).
-  let judge = match scope {
-    Some(judge) => judge
-    None =>
+  let judge = match (scope, reused) {
+    (Some(judge), _) => judge
+    (None, Some(resolution)) if !existence &&
+      group_order is None &&
+      !(FEATURE_UPDATE_FROM && source_only) &&
+      !noop => resolution.judge
+    (None, _) =>
       select_judge(
         select,
         !existence && (!select.orders.is_empty() || group_order is Some(_)),
@@ -27890,13 +28018,24 @@ fn select_relation_in(
   // It accumulates every aggregate of a group, also of one that HAVING drops
   // or the OFFSET skips, and one that HAVING or a result column skips. An
   // EXISTS computes no result column, but its groups still compute theirs.
-  let calls = if grouped &&
+  // A build without aggregates has no aggregate call.
+  let calls = if (
+      CAP_FUNCTION_AGGREGATES ||
+      CAP_FUNCTION_GROUP_CONCAT ||
+      CAP_FUNCTION_JSON_AGGREGATE
+    ) &&
+    grouped &&
     (existence || stops || !(select.having is Literal(Integer(1L)))) {
     aggregate_calls(select, orders=!existence)
   } else {
     []
   }
-  let skippable = if grouped {
+  let skippable = if (
+      CAP_FUNCTION_AGGREGATES ||
+      CAP_FUNCTION_GROUP_CONCAT ||
+      CAP_FUNCTION_JSON_AGGREGATE
+    ) &&
+    grouped {
     aggregate_calls(select, lazy=true, orders=!existence)
   } else {
     []
@@ -27958,9 +28097,12 @@ fn select_relation_in(
   }
   let first_row = if contexts.is_empty() { base.row } else { contexts[0].row }
   let offsets = projection_offsets(select.projections, first_row)
-  let references = order_references(
-    select, expressions, offsets, first_row, base,
-  )
+  // Without ORDER BY there is no term to resolve.
+  let references = if CAP_QUERY_ORDER_BY {
+    order_references(select, expressions, offsets, first_row, base)
+  } else {
+    []
+  }
   let slots = order_name_slots(select, offsets, base)
   // Result columns with windows whose copy an ORDER BY term uses.
   let (instances, copied) = if FEATURE_WINDOWS {
@@ -29113,7 +29255,13 @@ fn select_rows(
   scope~ : OrderJudge? = None,
 ) -> Array[Environment] raise SqlError {
   // The constant comes first, so that Wasm builds drop the check without it.
-  if CAP_FUNCTION_RANDOM && depth == 0 && selection_random(store, select, 0) {
+  if CAP_FUNCTION_RANDOM &&
+    depth == 0 &&
+    (match prepared {
+      Some({ resolution: Some(r), .. }) if physical_equal(r.source, select) =>
+        r.random
+      _ => selection_random(store, select, 0)
+    }) {
     return random_select_rows(store, select, params, prepared, scope)
   }
   select_relation_in(
@@ -29453,7 +29601,16 @@ fn select_judge(
   {
     ordered,
     sources: select.sources.length(),
-    keep: windows || terms.any(order_aggregate) || source_only,
+    keep: windows ||
+    (
+      (
+        CAP_FUNCTION_AGGREGATES ||
+        CAP_FUNCTION_GROUP_CONCAT ||
+        CAP_FUNCTION_JSON_AGGREGATE
+      ) &&
+      terms.any(order_aggregate)
+    ) ||
+    source_only,
     aggregate: selection_aggregate(select),
     windows,
     distinct: select.distinct,
@@ -39979,7 +40136,10 @@ fn execute_update(
       store,
       params,
       template,
-      [predicate] + evaluated_setter_expressions(table, setters),
+      match prepared_update {
+        Some({ body: Some(body), .. }) => body
+        _ => [predicate] + evaluated_setter_expressions(table, setters)
+      },
       returning.map(p => p.expression),
       table.name,
       budget,
@@ -40003,16 +40163,24 @@ fn execute_update(
   // SQLite evaluates the whole WHERE before the first write, so its subqueries
   // and the rows it tests are never the ones this statement or a trigger wrote.
   let matched : Array[StoredRow] = []
-  let scope = evaluation(store, params, template)
-  let filter = where_plan(predicate, scope, Some(table))
   // A prepared plan binds against this layout alone; inside a trigger the
   // terms read NEW/OLD and stay generic.
-  let ordered = if filter.ordered && prepared_update is Some(_) {
-    Some(filter.terms.map(t => bind_expression(t, scope)))
-  } else {
-    None
+  let (filter, ordered) = match prepared_update {
+    Some({ filter: Some(prepared), .. }) => (prepared.plan, prepared.ordered)
+    _ => {
+      let scope = evaluation(store, params, template)
+      let filter = where_plan(predicate, scope, Some(table))
+      let ordered = if filter.ordered && prepared_update is Some(_) {
+        Some(filter.terms.map(t => bind_expression(t, scope)))
+      } else {
+        None
+      }
+      (filter, ordered)
+    }
   }
-  for candidate in (if filter.constants_hold(scope) { candidates } else { [] }) {
+  let hoisted = filter.constants.is_empty() ||
+    filter.constants_hold(evaluation(store, params, template))
+  for candidate in (if hoisted { candidates } else { [] }) {
     let matches = match (ordered, prepared_update) {
       (Some(terms), _) =>
         terms.all(t => bound_where_holds(t, bound_input(candidate)))
@@ -40071,10 +40239,12 @@ fn execute_update(
   // SQLite writes the targets in scan order (rowid, or the PRIMARY KEY index
   // of a WITHOUT ROWID table), which RETURNING, triggers, foreign key actions
   // and each row's UNIQUE checks follow.
+  // One row has one order.
   write_targets(
     store,
     table,
-    if update_order_seen(store, table, columns, setters, returning, rereads) {
+    if matched.length() > 1 &&
+      update_order_seen(store, table, columns, setters, returning, rereads) {
       scan_order(store, table, matched)
     } else {
       matched
@@ -40104,7 +40274,9 @@ fn update_order_seen(
     !returning.is_empty() ||
     store.triggers.conflict_override is Some(_) ||
     setters.length() != columns.length() ||
-    setters.any(setter => has_subquery(setter.1) || has_raise(setter.1)) {
+    setters.any(setter => {
+      has_subquery(setter.1) || (CAP_FUNCTION_RAISE && has_raise(setter.1))
+    }) {
     return true
   }
   let changed = table.columns.map(column => {
@@ -40371,6 +40543,8 @@ fn prepare_update_from(
       hash,
       in_lists,
     }),
+    filter: None,
+    body: None,
   }
   (plan, result.output.map(b => b.name))
 }
@@ -42401,7 +42575,9 @@ fn where_plan(
 ) -> WherePlan raise SqlError {
   let split = []
   where_split(predicate, split)
-  let columns = if propagate &&
+  // Only a SELECT with a FROM propagates.
+  let columns = if CAP_QUERY_SOURCE &&
+    propagate &&
     predicate is Binary("and", _, _) &&
     scan is Some(table) {
     propagated_columns(predicate, split, ctx, table)
@@ -42414,10 +42590,17 @@ fn where_plan(
   let memo = Array::make(ctx.row.length(), None)
   for i, term in split {
     let reads = []
-    if ctx.row.is_empty() ||
+    // Without a FROM, a written table or a trigger no WHERE reads a row.
+    if !(CAP_QUERY_SOURCE ||
+      CAP_STATEMENT_INSERT ||
+      CAP_STATEMENT_UPDATE ||
+      CAP_STATEMENT_DELETE ||
+      FEATURE_TRIGGERS) ||
+      ctx.row.is_empty() ||
       (!has_subquery(term) && constant_term(term, ctx, columns~, own=i, reads~)) {
       constants.push(
-        if reads.is_empty() {
+        // Only constant propagation, in a SELECT with a FROM, fixes a read.
+        if !CAP_QUERY_SOURCE || reads.is_empty() {
           term
         } else {
           fix_reads(term, ctx, columns, memo)

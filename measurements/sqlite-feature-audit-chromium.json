@@ -1,18 +1,18 @@
 {
   "format": 1,
-  "measuredAt": "2026-11-19T16:36:49.593Z",
+  "measuredAt": "2026-12-22T17:07:52.120Z",
   "scope": "Audit execution completed; use each feature status and the separate strict gate for compatibility",
   "catalogSHA256": "f2c74c7141ad2dcec40a9c1275aadf3b6864b2ad356d3ed36aa3ad445910adfb",
-  "planSHA256": "7552adb5374f25edceee0fa491b35a7649452a14993953610abef1298eeea390",
-  "sourceSHA256": "88777a86df0b0ccc3ed43f0d5c0298732fe68a76e07ca3416e854c4a06d58a0d",
-  "harnessSHA256": "91cd60b8cf3eb877b2294c6ddbc27caacfff12c2a66b073e40d4e673fdeb6f10",
-  "oracleSHA256": "52601ee35951c46becd53a00cf88129ff42c7544b91c2a9dc98fd7906bc96c61",
+  "planSHA256": "566cde332efa95af7dd34862a346649eb83fc41e87fc70c388311425e72fd333",
+  "sourceSHA256": "0058a5ed673771f361f27e33339def04097a8530e22f93e6bc5da71939f60520",
+  "harnessSHA256": "01d0175c3a403ef833976b544167fa58a8331127307d6eacd19d4a2c278d8526",
+  "oracleSHA256": "cebd3ec8b8964cbe883236567753965b47dff1a06e3b5b2fe368fb4eaeb84537",
   "artifacts": {
-    "js": "2a024698cddcda81695d13e6332644607bea7696d93c118a0b27c7d9e4297539",
-    "wasmGC": "028a956af3669c7da60f15d1221d902fff3929d7e7384b5d349d1ed446c4d9f5"
+    "js": "214e8034dc72c7ed72a5c2c05727918257a479c47f24be3946a6c7c7c812c950",
+    "wasmGC": "5a0314df5abc362dc585aed4a04c82803b5c7e3009b522634b59fc1ef1dfa5e2"
   },
   "target": "chromium-js",
-  "browserVersion": "158.0.8127.18",
+  "browserVersion": "158.0.8127.88",
   "oracle": {
     "engine": "native node:sqlite",
     "node": "v24.22.2",
@@ -20,7 +20,7 @@
     "sourceId": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
     "compileOptions": [
       "ATOMIC_INTRINSICS=1",
-      "COMPILER=clang-16.0.0",
+      "COMPILER=gcc-12.2.1 20221121 (Red Hat 12.2.1-7)",
       "DEFAULT_AUTOVACUUM",
       "DEFAULT_CACHE_SIZE=-2000",
       "DEFAULT_FILE_FORMAT=4",
@@ -1392,6 +1392,102 @@
         "flags": 3147776
       },
       {
+        "name": "geopoly_bbox",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 1,
+        "flags": 2099200
+      },
+      {
+        "name": "geopoly_overlap",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 2,
+        "flags": 2099200
+      },
+      {
+        "name": "geopoly_contains_point",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 3,
+        "flags": 2099200
+      },
+      {
+        "name": "geopoly_regular",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 4,
+        "flags": 2099200
+      },
+      {
+        "name": "geopoly_json",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 1,
+        "flags": 2099200
+      },
+      {
+        "name": "fts5_locale",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 2,
+        "flags": 3145728
+      },
+      {
+        "name": "rtreecheck",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": -1,
+        "flags": 0
+      },
+      {
+        "name": "rtreenode",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 2,
+        "flags": 0
+      },
+      {
+        "name": "fts5_source_id",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 0,
+        "flags": 2099200
+      },
+      {
+        "name": "geopoly_xform",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 7,
+        "flags": 2099200
+      },
+      {
+        "name": "geopoly_within",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 2,
+        "flags": 2099200
+      },
+      {
+        "name": "bm25",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": -1,
+        "flags": 0
+      },
+      {
         "name": "geopoly_ccw",
         "builtin": 0,
         "type": "s",
@@ -1400,12 +1496,12 @@
         "flags": 2099200
       },
       {
-        "name": "geopoly_group_bbox",
+        "name": "optimize",
         "builtin": 0,
-        "type": "a",
+        "type": "s",
         "enc": "utf8",
         "narg": 1,
-        "flags": 2099200
+        "flags": 0
       },
       {
         "name": "geopoly_debug",
@@ -1416,11 +1512,11 @@
         "flags": 524288
       },
       {
-        "name": "geopoly_overlap",
+        "name": "geopoly_blob",
         "builtin": 0,
         "type": "s",
         "enc": "utf8",
-        "narg": 2,
+        "narg": 1,
         "flags": 2099200
       },
       {
@@ -1432,7 +1528,31 @@
         "flags": 2099200
       },
       {
-        "name": "rtreedepth",
+        "name": "fts5_insttoken",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 1,
+        "flags": 2097152
+      },
+      {
+        "name": "fts5",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 1,
+        "flags": 0
+      },
+      {
+        "name": "matchinfo",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": 2,
+        "flags": 0
+      },
+      {
+        "name": "matchinfo",
         "builtin": 0,
         "type": "s",
         "enc": "utf8",
@@ -1448,84 +1568,20 @@
         "flags": 2099200
       },
       {
-        "name": "fts5_source_id",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 0,
-        "flags": 2099200
-      },
-      {
-        "name": "fts5",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 1,
-        "flags": 0
-      },
-      {
-        "name": "geopoly_regular",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 4,
-        "flags": 2099200
-      },
-      {
-        "name": "rtreecheck",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": -1,
-        "flags": 0
-      },
-      {
-        "name": "fts5_insttoken",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 1,
-        "flags": 2097152
-      },
-      {
-        "name": "fts5_get_locale",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": -1,
-        "flags": 0
-      },
-      {
-        "name": "geopoly_contains_point",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 3,
-        "flags": 2099200
-      },
-      {
-        "name": "bm25",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": -1,
-        "flags": 0
-      },
-      {
-        "name": "geopoly_json",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 1,
-        "flags": 2099200
-      },
-      {
-        "name": "rtreenode",
+        "name": "match",
         "builtin": 0,
         "type": "s",
         "enc": "utf8",
         "narg": 2,
         "flags": 0
+      },
+      {
+        "name": "geopoly_group_bbox",
+        "builtin": 0,
+        "type": "a",
+        "enc": "utf8",
+        "narg": 1,
+        "flags": 2099200
       },
       {
         "name": "highlight",
@@ -1536,68 +1592,20 @@
         "flags": 0
       },
       {
-        "name": "geopoly_within",
+        "name": "fts3_tokenizer",
         "builtin": 0,
         "type": "s",
         "enc": "utf8",
         "narg": 2,
-        "flags": 2099200
+        "flags": 524288
       },
       {
-        "name": "fts5_locale",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 2,
-        "flags": 3145728
-      },
-      {
-        "name": "optimize",
+        "name": "fts3_tokenizer",
         "builtin": 0,
         "type": "s",
         "enc": "utf8",
         "narg": 1,
-        "flags": 0
-      },
-      {
-        "name": "geopoly_bbox",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 1,
-        "flags": 2099200
-      },
-      {
-        "name": "matchinfo",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 2,
-        "flags": 0
-      },
-      {
-        "name": "matchinfo",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 1,
-        "flags": 0
-      },
-      {
-        "name": "geopoly_blob",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 1,
-        "flags": 2099200
-      },
-      {
-        "name": "match",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 2,
-        "flags": 0
+        "flags": 524288
       },
       {
         "name": "snippet",
@@ -1608,28 +1616,20 @@
         "flags": 0
       },
       {
-        "name": "geopoly_xform",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 7,
-        "flags": 2099200
-      },
-      {
-        "name": "fts3_tokenizer",
-        "builtin": 0,
-        "type": "s",
-        "enc": "utf8",
-        "narg": 2,
-        "flags": 524288
-      },
-      {
-        "name": "fts3_tokenizer",
+        "name": "rtreedepth",
         "builtin": 0,
         "type": "s",
         "enc": "utf8",
         "narg": 1,
-        "flags": 524288
+        "flags": 0
+      },
+      {
+        "name": "fts5_get_locale",
+        "builtin": 0,
+        "type": "s",
+        "enc": "utf8",
+        "narg": -1,
+        "flags": 0
       },
       {
         "name": "offsets",
@@ -1852,7 +1852,6 @@
         "journal_mode",
         "journal_size_limit",
         "legacy_alter_table",
-        "lock_proxy_file",
         "locking_mode",
         "max_page_count",
         "mmap_size",
@@ -1899,11 +1898,11 @@
     }
   },
   "summary": {
-    "total": 1654,
+    "total": 1653,
     "counts": {
-      "matched-probe": 508,
+      "matched-probe": 520,
       "value-mismatch": 0,
-      "candidate-error": 230,
+      "candidate-error": 217,
       "oracle-error": 0,
       "oracle-unavailable": 11,
       "not-tested": 599,
@@ -1932,9 +1931,9 @@
     "scalar": {
       "total": 60,
       "counts": {
-        "matched-probe": 41,
+        "matched-probe": 48,
         "value-mismatch": 0,
-        "candidate-error": 15,
+        "candidate-error": 8,
         "oracle-error": 0,
         "oracle-unavailable": 2,
         "not-tested": 2,
@@ -1977,9 +1976,9 @@
     "pragma": {
       "total": 74,
       "counts": {
-        "matched-probe": 12,
+        "matched-probe": 14,
         "value-mismatch": 0,
-        "candidate-error": 52,
+        "candidate-error": 50,
         "oracle-error": 0,
         "oracle-unavailable": 8,
         "not-tested": 2,
@@ -2112,9 +2111,9 @@
     "select": {
       "total": 30,
       "counts": {
-        "matched-probe": 27,
+        "matched-probe": 29,
         "value-mismatch": 0,
-        "candidate-error": 3,
+        "candidate-error": 1,
         "oracle-error": 0,
         "oracle-unavailable": 0,
         "not-tested": 0,
@@ -2172,9 +2171,9 @@
     "pragma-behavior": {
       "total": 4,
       "counts": {
-        "matched-probe": 0,
+        "matched-probe": 1,
         "value-mismatch": 0,
-        "candidate-error": 4,
+        "candidate-error": 3,
         "oracle-error": 0,
         "oracle-unavailable": 0,
         "not-tested": 0,
@@ -2260,11 +2259,11 @@
       "universalEquivalenceProven": false
     },
     "runtime-pragma": {
-      "total": 2,
+      "total": 1,
       "counts": {
         "matched-probe": 0,
         "value-mismatch": 0,
-        "candidate-error": 2,
+        "candidate-error": 1,
         "oracle-error": 0,
         "oracle-unavailable": 0,
         "not-tested": 0,
@@ -2822,28 +2821,16 @@
       "category": "scalar",
       "title": "likelihood(X,Y)",
       "source": "https://www.sqlite.org/lang_corefunc.html#likelihood",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT likelihood(1,0.5)",
-        "error": "unsupported SQL function or arity: likelihood",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "scalar/likely(X)",
       "category": "scalar",
       "title": "likely(X)",
       "source": "https://www.sqlite.org/lang_corefunc.html#likely",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT likely(1)",
-        "error": "unsupported SQL function or arity: likely",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "scalar/load_extension(X)",
@@ -2942,7 +2929,7 @@
       "witness": {
         "step": 4,
         "sql": "SELECT typeof(random())",
-        "error": "unsupported SQL function or arity: random",
+        "error": "unsupported SQL: random() needs a random seed from the host",
         "candidateRejected": true,
         "rejectionAtomic": true
       }
@@ -2956,7 +2943,7 @@
       "witness": {
         "step": 4,
         "sql": "SELECT typeof(randomblob(8)),length(randomblob(8))",
-        "error": "unsupported SQL function or arity: randomblob",
+        "error": "unsupported SQL: random() needs a random seed from the host",
         "candidateRejected": true,
         "rejectionAtomic": true
       }
@@ -3156,28 +3143,16 @@
       "category": "scalar",
       "title": "unhex(X)",
       "source": "https://www.sqlite.org/lang_corefunc.html#unhex",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT unhex('aabb')",
-        "error": "unsupported SQL function or arity: unhex",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "scalar/unhex(X,Y)",
       "category": "scalar",
       "title": "unhex(X,Y)",
       "source": "https://www.sqlite.org/lang_corefunc.html#unhex",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT unhex('aabb',' ')",
-        "error": "unsupported SQL function or arity: unhex",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "scalar/unicode(X)",
@@ -3192,42 +3167,24 @@
       "category": "scalar",
       "title": "unistr(X)",
       "source": "https://www.sqlite.org/lang_corefunc.html#unistr",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT unistr('\\0041\\+01F600')",
-        "error": "unsupported SQL function or arity: unistr",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "scalar/unistr_quote(X)",
       "category": "scalar",
       "title": "unistr_quote(X)",
       "source": "https://www.sqlite.org/lang_corefunc.html#unistr_quote",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT unistr_quote('hello')",
-        "error": "unsupported SQL function or arity: unistr_quote",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "scalar/unlikely(X)",
       "category": "scalar",
       "title": "unlikely(X)",
       "source": "https://www.sqlite.org/lang_corefunc.html#unlikely",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT unlikely(0)",
-        "error": "unsupported SQL function or arity: unlikely",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "scalar/upper(X)",
@@ -4210,14 +4167,8 @@
       "category": "pragma",
       "title": "journal_mode",
       "source": "https://www.sqlite.org/pragma.html#pragma_journal_mode",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "PRAGMA journal_mode",
-        "error": "unsupported PRAGMA: journal_mode",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "pragma/journal_size_limit",
@@ -4604,14 +4555,8 @@
       "category": "pragma",
       "title": "user_version",
       "source": "https://www.sqlite.org/pragma.html#pragma_user_version",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "PRAGMA user_version",
-        "error": "unsupported PRAGMA: user_version",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "pragma/vdbe_addoptrace",
@@ -12442,28 +12387,16 @@
       "category": "select",
       "title": "window-groups-exclude",
       "source": "https://www.sqlite.org/windowfunctions.html",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT id,count(*) OVER(ORDER BY n GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE TIES) FROM t ORDER BY id",
-        "error": "SQL syntax: expected ), found EXCLUDE",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "behavior/window-named",
       "category": "select",
       "title": "window-named",
       "source": "https://www.sqlite.org/windowfunctions.html",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "SELECT id,sum(n) OVER w FROM t WINDOW w AS(ORDER BY id) ORDER BY id",
-        "error": "SQL syntax: expected (, found w",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "behavior/strict-table",
@@ -12703,14 +12636,8 @@
       "category": "pragma-behavior",
       "title": "pragma-assignment",
       "source": "https://www.sqlite.org/pragma.html",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "PRAGMA user_version=42",
-        "error": "unsupported PRAGMA: user_version",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
+      "status": "matched-probe",
+      "rejectionsVerified": true
     },
     {
       "id": "behavior/pragma-unknown",
@@ -16829,20 +16756,6 @@
       "source": "https://www.sqlite.org/pragma.html#pragma_function_list",
       "status": "not-tested",
       "reason": "Native build advertises this function; no context/arity-specific probe is available"
-    },
-    {
-      "id": "runtime-pragma/lock_proxy_file",
-      "category": "runtime-pragma",
-      "title": "lock_proxy_file",
-      "source": "https://www.sqlite.org/pragma.html#pragma_pragma_list",
-      "status": "candidate-error",
-      "witness": {
-        "step": 4,
-        "sql": "PRAGMA lock_proxy_file",
-        "error": "unsupported PRAGMA: lock_proxy_file",
-        "candidateRejected": true,
-        "rejectionAtomic": true
-      }
     },
     {
       "id": "runtime-pragma/pragma_list",

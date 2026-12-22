@@ -1,0 +1,109 @@
+{
+  "format": "sqlike-release-preparation@1",
+  "preparedAt": "2026-12-22T17:10:43+00:00",
+  "version": "0.3.0",
+  "scope": "Local release preparation on branch claude/stoic-cannon-mdvqd8. Not a publication record or final Linux CI result.",
+  "source": {
+    "baseCommit": "7b27e217f4335199d89b3ca3721925b406d3cad2",
+    "branch": "claude/stoic-cannon-mdvqd8",
+    "sourceSnapshot": "measurements/p0-completion.json"
+  },
+  "environment": {
+    "os": "Linux x64 cloud container",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz, 4 vCPUs",
+    "node": "v24.22.2",
+    "moonc": "v0.10.21+06da1ed44",
+    "chromium": "158.0.8127.88",
+    "nativeSqlite": "3.53.4",
+    "litestream": "0.5.18"
+  },
+  "checks": {
+    "versionGuard": "passed",
+    "p0Measure": "passed",
+    "p0Check": {
+      "status": "passed",
+      "moonbitTestsPerTarget": {
+        "js": 100,
+        "wasm-gc": 100
+      },
+      "nodeTests": 1071,
+      "chromiumTests": 73,
+      "differentialCasesPerEnvironment": 601,
+      "differentialResultsPerEnvironment": 3606,
+      "differentialFailingChecks": 0,
+      "universalSQLiteCompatibility": false
+    },
+    "npmExactArchiveConsumers": {
+      "status": "passed",
+      "checks": 6
+    },
+    "mooncakesArchiveConsumers": {
+      "status": "passed",
+      "targets": [
+        "js",
+        "wasm-gc"
+      ],
+      "archiveCommand": "moon package",
+      "note": "moon publish --dry-run requires a registry login and was not run"
+    },
+    "readmeTablesAndFigures": "passed",
+    "buildGraph": {
+      "status": "passed",
+      "nodes": 130,
+      "dependencyEdges": 168,
+      "z3Obligations": 8
+    },
+    "sizeBudget": "passed",
+    "compatibilityWith020": {
+      "status": "passed",
+      "package": "@mizchi/sqlike@0.2.0 (npm)"
+    },
+    "sizeGrowthAgainst020": "accepted for 0.3.0"
+  },
+  "archives": [
+    {
+      "kind": "npm",
+      "name": "@mizchi/sqlike",
+      "path": "generated/npm/mizchi-sqlike-0.3.0.tgz",
+      "sha256": "018e7f428d02459293b757663f0d03d5b7941e34b104c9eb5ed0d1e8c4ff27c3",
+      "files": 261
+    },
+    {
+      "kind": "npm",
+      "name": "@mizchi/litestream",
+      "path": "generated/npm/mizchi-litestream-0.3.0.tgz",
+      "sha256": "af0a96737108aed9a837b1aeea2e4b7c3e01588402d2158c9b343ed2de978859",
+      "files": 39
+    },
+    {
+      "kind": "mooncakes-package",
+      "name": "mizchi/sqlike",
+      "path": "_build/publish/mizchi-sqlike-0.3.0.zip",
+      "sha256": "b52d0481c4d209d68a2c1d6418743e5440ea787f7eb592ef29620568ad60f0a7",
+      "files": 172
+    },
+    {
+      "kind": "mooncakes-package",
+      "name": "mizchi/litestream",
+      "path": "_build/publish/mizchi-litestream-0.3.0.zip",
+      "sha256": "c25487ba51a1a0b424be281d90b10ab84f2d0ce63bee877c826901ea44e25b92",
+      "files": 18
+    }
+  ],
+  "reportHashes": {
+    "measurements/p0-completion.json": "7ec0dd245a90459a301ec1ea5c5770e01f7fbbe9b6542d39e51e05e183ebe09b",
+    "measurements/aot-minimum-current.json": "620f9dd4f681a3c06febf99a1a7e4ab842aed8339465eba78f364590bacf9cb1",
+    "measurements/sqlike-crud-size-current.json": "318dc3d46d818ef2d7d6632a7381c83a9ec7ac84f3cf65bf51fc0dae632ddf24",
+    "measurements/sqlike-entrypoints-current.json": "92f5a5dedaaf6c2faeab1e860218342055d47ce4b1b8cf6f0138e801ee26646e",
+    "measurements/sqlike-build-graph-proof.json": "4740c3c3b7903e82bc6418443dbe6c8c3087846825494c25835f5a3b160760f9",
+    "measurements/bundle-size-current.json": "3aa38cdfd860c90383073cb2c1269bac6f8b2838360a8bcb242a220892fa0898",
+    "measurements/sqlike-differential-node.json": "21d5f95e780965227bbc59dab7ce95076e0303939efadf5fb4e80fc962f5f897",
+    "measurements/sqlike-differential-chromium.json": "903e7d4871f6a91c46712590905448a82789b034aebefe90989d252773b776db"
+  },
+  "pending": [
+    "Fresh Linux CI on the final release commit",
+    "just release-pack with the owner's Mooncakes login",
+    "npm Trusted Publishing settings check",
+    "Tag, npm OIDC and Mooncakes publication, registry consumers, provenance and GitHub Release"
+  ]
+}

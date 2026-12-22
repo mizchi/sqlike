@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "package.json": "54493a4909a447bd3a8bd8244f21b184133115a986f30a865f50311cad2b7290",
+    "package.json": "fbb5d073903bef2e2ee5eef3b2df615601fd908def0c989095bfcdc33ee1439f",
     "pnpm-lock.yaml": "d11cb034875237c8f86272a1568c139353c93bacf1744ed3762ef70f586fb532",
     "scripts/measure-runtime.ts": "eda8c1a5b19a083ac2ae45a16b7861177e46c95138a4299db1a6b65c95cc17c5",
     "scripts/measurement-manifest.ts": "615c0ab32c0b2e01c57ea1be690a2a08d2e9401b9b0c5d93574520253c16acdb",
@@ -8,14 +8,14 @@
     "scripts/runtime-metrics.ts": "1c65e8f456c287dc16f19112c5861eb7879e0180be20f7aed6ea2fe3d5075fb4"
   },
   "format": 1,
-  "measuredAt": "2026-11-19T16:22:33.069Z",
+  "measuredAt": "2026-12-22T16:36:56.186Z",
   "environment": {
     "node": "v24.22.2",
-    "chromium": "158.0.8127.18",
-    "platform": "darwin",
-    "arch": "arm64",
-    "cpu": "Apple M5",
-    "systemMemoryBytes": 34359738368,
+    "chromium": "158.0.8127.88",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "systemMemoryBytes": 16868519936,
     "packages": {
       "sqlite": "3.54.1-build1",
       "turso": "0.8.3"
@@ -33,82 +33,82 @@
       "path": "/index.html",
       "bytes": {
         "raw": 1768,
-        "gzip": 1088,
-        "brotli": 775
+        "gzip": 1089,
+        "brotli": 777
       },
-      "sha256": "f049b6f3aab1049cc1ea830f1b11db0cfb98aa4e6fb6a1d9cadaeb76f6ca2303"
+      "sha256": "c7baf1fc2e075af96c6335125134079b608e55800f63d76b325d946b95c148e6"
     },
     {
       "path": "/sw.js",
       "bytes": {
         "raw": 1051,
-        "gzip": 587,
-        "brotli": 483
+        "gzip": 584,
+        "brotli": 487
       },
-      "sha256": "f142d0f79172b7babdae16f2172f70eca0eee9e3f21045dee7211f8bf89bf0ef"
+      "sha256": "2000adf9238bbb06712b8fb1ef0ce950b4ecc742b0c8d7692a83bc7e49359cd5"
     },
     {
       "path": "/lite/index.html",
       "bytes": {
         "raw": 2616,
-        "gzip": 1487,
-        "brotli": 1096
+        "gzip": 1485,
+        "brotli": 1097
       },
-      "sha256": "45c794852fae123fa23079717eaf8914398b0bf7ab75cc58d829bd0846cdc1d3"
+      "sha256": "089379683bddc88a2174b6655a030606cba58444a347d95ba5db3485579288af"
     },
     {
       "path": "/lite/sw.js",
       "bytes": {
         "raw": 1070,
-        "gzip": 592,
-        "brotli": 490
+        "gzip": 589,
+        "brotli": 489
       },
-      "sha256": "7dfd0f068dd4cd7e2d12acdfa385c2f3fa8d9f94aed3c25664769f1ef1d3f3ba"
+      "sha256": "455e1addcdfd636fd97dc0774da6c0911bd0714d8a2824d1410a6ac6ebe4dfc3"
     },
     {
-      "path": "/lite/assets/aot-worker-B8iP2o_0.js",
+      "path": "/lite/assets/aot-worker-8PBt2bkx.js",
       "bytes": {
-        "raw": 846046,
-        "gzip": 199802,
-        "brotli": 153379
+        "raw": 1103511,
+        "gzip": 264931,
+        "brotli": 198662
       },
-      "sha256": "28d63e4e19e2702d295b99fa3179059754554dbd4516814995971fd04987e139"
+      "sha256": "c3dda5eac14c917de725d974df5b1f4346f0a592e6df00e37228d1a523b61051"
     },
     {
-      "path": "/assets/aot-page-store-b7PVdkJa.js",
+      "path": "/assets/aot-page-store-CmOHVB7E.js",
       "bytes": {
         "raw": 10485,
         "gzip": 3345,
-        "brotli": 3050
+        "brotli": 3048
       },
-      "sha256": "3411f98a27fa888b6ab6542f667537d4c96a08b6998bd1387e1355cbc362a817"
+      "sha256": "46b2da3b90fb22fc0d4a92d14a55c5f4cd0c6b3ab9b6544f6b83834b8a75b9b9"
     },
     {
-      "path": "/assets/lite-DGYqDtZ3.js",
+      "path": "/assets/lite-BMlG6oBc.js",
       "bytes": {
         "raw": 4147,
         "gzip": 1728,
-        "brotli": 1426
+        "brotli": 1425
       },
-      "sha256": "979f7c346dd2292a8f946db761dea35453e171f13f0c5356a23dccf093d8d6ca"
+      "sha256": "1c8761be974fd0b6e9932c7543bd92839e6b4d05204fd35e729e51dd544e651a"
     },
     {
-      "path": "/assets/ltx-pages-host-DG6rDN-Q.js",
+      "path": "/assets/ltx-pages-host-re5MVKJ3.js",
       "bytes": {
         "raw": 4570,
-        "gzip": 1618,
-        "brotli": 1472
+        "gzip": 1619,
+        "brotli": 1473
       },
-      "sha256": "f12daca2b3b5572e9b107a4a484a2b0495399c5488f2693bf51cfba51efe1c04"
+      "sha256": "f033a3758ce974040662d0ccb3bbbaa405deaadb3897763dd8cd21858e183c20"
     },
     {
-      "path": "/assets/main-Bf4-IuDJ.js",
+      "path": "/assets/main-DHE7Cr8y.js",
       "bytes": {
         "raw": 13438,
-        "gzip": 3940,
-        "brotli": 3210
+        "gzip": 3939,
+        "brotli": 3213
       },
-      "sha256": "1d063ca02afad18b911e964c40be44a81538e74b482670a46f720469349f381a"
+      "sha256": "3a8c3b15d83525a0c1d3055e98524b70b3271b8f00e5dab4c8ba001511de3c2b"
     },
     {
       "path": "/assets/main.es-CSSHhyvk.js",
@@ -129,22 +129,22 @@
       "sha256": "418c206484b89b68ef5f067277831e583fc9193a62aadf4de269acaaeb12a85f"
     },
     {
-      "path": "/assets/moon-database-DJvbsxeF.js",
+      "path": "/assets/moon-database-YUVaUdnL.js",
       "bytes": {
-        "raw": 793055,
-        "gzip": 191052,
-        "brotli": 145947
+        "raw": 1088186,
+        "gzip": 267053,
+        "brotli": 197907
       },
-      "sha256": "6e62e5491b4a3f9ecd699ae977ce41d56d545072d863934c0795bd55fe89a050"
+      "sha256": "8a47c4953b97eea2a2d8f3a90060c652a1548960b1404f4865f48884da2f3f61"
     },
     {
-      "path": "/assets/moon-image-store-DD-PZMYv.js",
+      "path": "/assets/moon-image-store-y7sV72DQ.js",
       "bytes": {
         "raw": 10134,
         "gzip": 3277,
         "brotli": 3016
       },
-      "sha256": "c42de064cc964e0c854721ddfa3eabcb02fad6110631bb0430b8a4f464c4e849"
+      "sha256": "250faf3da89af18d2345aac162a365e6867145ac60059899d7194d397a607af7"
     },
     {
       "path": "/assets/moon-persistence-EH43fWVE.js",
@@ -201,13 +201,13 @@
       "sha256": "e8e4cdd8dca666629f44a8bb3ddc86bdad20e7810731fb15b6990f3ecdc89efc"
     },
     {
-      "path": "/assets/turso-database-Daj-RwDj.js",
+      "path": "/assets/turso-database-grj9bxRz.js",
       "bytes": {
         "raw": 3394,
-        "gzip": 1647,
-        "brotli": 1403
+        "gzip": 1645,
+        "brotli": 1416
       },
-      "sha256": "eab09b1a1fbfc48ed9d09f073478d8423fb38e6253da89a31005a078d60590d4"
+      "sha256": "59effa04f15ed8ce2cbb6c887bf8293d11477872fa7636cbd20819c925c1286f"
     },
     {
       "path": "/assets/turso-executor-BkXs_gar.js",
@@ -219,31 +219,31 @@
       "sha256": "8fe74a087ce4401f6dc01f5e1e13d3e087ef95e3539c1f424cdeefe2493748e6"
     },
     {
-      "path": "/assets/wasm-database-B75ukwaj.js",
+      "path": "/assets/wasm-database-B5Yik3ha.js",
       "bytes": {
         "raw": 222154,
-        "gzip": 66332,
-        "brotli": 57368
+        "gzip": 66330,
+        "brotli": 57328
       },
-      "sha256": "c6f066c69536c84aa315dfc653287db464f84721ab3e456bfa57b3488b06f0b0"
+      "sha256": "a38063f30f959f6e5eb675fcfc6e90d4a78a97c9cbef80f1c5f1a3298be83f9c"
     },
     {
-      "path": "/assets/worker-CJXQwSgz.js",
+      "path": "/assets/worker-Dt2EtoDC.js",
       "bytes": {
         "raw": 187762,
-        "gzip": 57327,
-        "brotli": 48707
+        "gzip": 57328,
+        "brotli": 48688
       },
-      "sha256": "e75fc915964d109f4be522a96678f6a19633589ecb7cda22353958cd527bdc0b"
+      "sha256": "c642d4f17cd4444ee713ead9f5e92d709a2c04e24e845d0ef2a1e2d6aba38969"
     },
     {
       "path": "/.vite/manifest.json",
       "bytes": {
         "raw": 667,
-        "gzip": 251,
-        "brotli": 213
+        "gzip": 249,
+        "brotli": 211
       },
-      "sha256": "b46f95389e2d5f27a74789904d4f9f8d8949f5d27b56b30b82df7d2df0948fd6"
+      "sha256": "f3295370f8d551fad5a3005c7ba6568bf619019fcd81d30c668fb989f20eaacb"
     }
   ],
   "engineArtifacts": [
@@ -430,40 +430,40 @@
     {
       "name": "moonbit-js-sql",
       "path": "_build/js/release/build/mizchi/sqlike/full/full.js",
-      "sha256": "2a024698cddcda81695d13e6332644607bea7696d93c118a0b27c7d9e4297539",
+      "sha256": "214e8034dc72c7ed72a5c2c05727918257a479c47f24be3946a6c7c7c812c950",
       "bytes": {
-        "raw": 3397182,
-        "gzip": 403201,
-        "brotli": 257443
+        "raw": 4653171,
+        "gzip": 574970,
+        "brotli": 351971
       }
     },
     {
       "name": "moonbit-wasm-gc-sql",
       "path": "_build/wasm-gc/release/build/mizchi/sqlike/full/full.wasm",
-      "sha256": "028a956af3669c7da60f15d1221d902fff3929d7e7384b5d349d1ed446c4d9f5",
+      "sha256": "5a0314df5abc362dc585aed4a04c82803b5c7e3009b522634b59fc1ef1dfa5e2",
       "bytes": {
-        "raw": 699939,
-        "gzip": 279768,
-        "brotli": 215106
+        "raw": 960438,
+        "gzip": 389770,
+        "brotli": 293523
       },
       "sections": [
         {
           "id": 1,
           "name": "type",
-          "payloadBytes": 30088,
-          "totalBytes": 30092
+          "payloadBytes": 41594,
+          "totalBytes": 41598
         },
         {
           "id": 2,
           "name": "import",
-          "payloadBytes": 31382,
-          "totalBytes": 31386
+          "payloadBytes": 35374,
+          "totalBytes": 35378
         },
         {
           "id": 3,
           "name": "function",
-          "payloadBytes": 5464,
-          "totalBytes": 5467
+          "payloadBytes": 7347,
+          "totalBytes": 7350
         },
         {
           "id": 4,
@@ -480,14 +480,14 @@
         {
           "id": 6,
           "name": "global",
-          "payloadBytes": 3864,
-          "totalBytes": 3867
+          "payloadBytes": 4940,
+          "totalBytes": 4943
         },
         {
           "id": 7,
           "name": "export",
-          "payloadBytes": 466,
-          "totalBytes": 469
+          "payloadBytes": 490,
+          "totalBytes": 493
         },
         {
           "id": 8,
@@ -498,8 +498,8 @@
         {
           "id": 9,
           "name": "element",
-          "payloadBytes": 321,
-          "totalBytes": 324
+          "payloadBytes": 498,
+          "totalBytes": 501
         },
         {
           "id": 12,
@@ -510,14 +510,14 @@
         {
           "id": 10,
           "name": "code",
-          "payloadBytes": 627963,
-          "totalBytes": 627967
+          "payloadBytes": 869780,
+          "totalBytes": 869784
         },
         {
           "id": 11,
           "name": "data",
-          "payloadBytes": 236,
-          "totalBytes": 239
+          "payloadBytes": 260,
+          "totalBytes": 263
         },
         {
           "id": 0,
@@ -538,11 +538,11 @@
     {
       "name": "moonbit-wasm-gc-core",
       "path": "_build/wasm-gc/release/build/mizchi/litestream/litestream.wasm",
-      "sha256": "53916a226e484e88835760aa80edf1235bb3ef5c869a5b36e1d8abdff583025b",
+      "sha256": "7b8f1fefbffea39358cc8c0d560a30339c1067fa7f4fee3efcac4af93cb92fd6",
       "bytes": {
         "raw": 152380,
         "gzip": 67698,
-        "brotli": 55361
+        "brotli": 55293
       },
       "sections": [
         {
@@ -699,21 +699,21 @@
     {
       "engine": "sqlite",
       "run": 0,
-      "coldReadyMs": 193.87999987602234,
-      "offlineCapableMs": 198.36999988555908,
+      "coldReadyMs": 396.339999999851,
+      "offlineCapableMs": 421.77500000037253,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -727,35 +727,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -767,9 +767,9 @@
             "status": 200
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "rawBytes": 222154,
-            "wireBytes": 57368,
+            "wireBytes": 57328,
             "encoding": "br",
             "status": 200
           },
@@ -795,7 +795,7 @@
             "status": 200
           }
         ],
-        "wireBytes": 486790,
+        "wireBytes": 486747,
         "decodedBytes": 1388495
       },
       "offlineNetwork": {
@@ -803,14 +803,14 @@
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -824,35 +824,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -864,9 +864,9 @@
             "status": 200
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "rawBytes": 222154,
-            "wireBytes": 57368,
+            "wireBytes": 57328,
             "encoding": "br",
             "status": 200
           },
@@ -892,11 +892,11 @@
             "status": 200
           }
         ],
-        "wireBytes": 486790,
+        "wireBytes": 486747,
         "decodedBytes": 1388495
       },
       "cache": {
-        "milliseconds": 198.36999988555908,
+        "milliseconds": 421.77500000037253,
         "bytes": 1371568,
         "files": [
           {
@@ -908,11 +908,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -920,7 +920,7 @@
             "bytes": 670
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "bytes": 222154
           },
           {
@@ -937,32 +937,32 @@
           }
         ]
       },
-      "warmReadyMs": 77.20000004768372,
+      "warmReadyMs": 200.11000000033528,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 61.96000003814697
+      "offlineReadyMs": 225.13499999977648
     },
     {
       "engine": "sqlite",
       "run": 1,
-      "coldReadyMs": 185.1449999809265,
-      "offlineCapableMs": 189.85000014305115,
+      "coldReadyMs": 398.31499999947846,
+      "offlineCapableMs": 423.49500000011176,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -976,35 +976,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1016,9 +1016,9 @@
             "status": 200
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "rawBytes": 222154,
-            "wireBytes": 57368,
+            "wireBytes": 57328,
             "encoding": "br",
             "status": 200
           },
@@ -1044,7 +1044,7 @@
             "status": 200
           }
         ],
-        "wireBytes": 486790,
+        "wireBytes": 486747,
         "decodedBytes": 1388495
       },
       "offlineNetwork": {
@@ -1052,14 +1052,14 @@
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1073,35 +1073,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1113,9 +1113,9 @@
             "status": 200
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "rawBytes": 222154,
-            "wireBytes": 57368,
+            "wireBytes": 57328,
             "encoding": "br",
             "status": 200
           },
@@ -1141,11 +1141,11 @@
             "status": 200
           }
         ],
-        "wireBytes": 486790,
+        "wireBytes": 486747,
         "decodedBytes": 1388495
       },
       "cache": {
-        "milliseconds": 189.85000014305115,
+        "milliseconds": 423.49500000011176,
         "bytes": 1371568,
         "files": [
           {
@@ -1157,11 +1157,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -1169,7 +1169,7 @@
             "bytes": 670
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "bytes": 222154
           },
           {
@@ -1186,32 +1186,32 @@
           }
         ]
       },
-      "warmReadyMs": 78.08500003814697,
+      "warmReadyMs": 188.28000000026077,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 62.140000104904175
+      "offlineReadyMs": 209.89499999955297
     },
     {
       "engine": "sqlite",
       "run": 2,
-      "coldReadyMs": 113.65500020980835,
-      "offlineCapableMs": 117.21000003814697,
+      "coldReadyMs": 390.0200000004843,
+      "offlineCapableMs": 413.93500000052154,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1225,35 +1225,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1265,9 +1265,9 @@
             "status": 200
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "rawBytes": 222154,
-            "wireBytes": 57368,
+            "wireBytes": 57328,
             "encoding": "br",
             "status": 200
           },
@@ -1293,7 +1293,7 @@
             "status": 200
           }
         ],
-        "wireBytes": 486790,
+        "wireBytes": 486747,
         "decodedBytes": 1388495
       },
       "offlineNetwork": {
@@ -1301,14 +1301,14 @@
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1322,35 +1322,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1362,9 +1362,9 @@
             "status": 200
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "rawBytes": 222154,
-            "wireBytes": 57368,
+            "wireBytes": 57328,
             "encoding": "br",
             "status": 200
           },
@@ -1390,11 +1390,11 @@
             "status": 200
           }
         ],
-        "wireBytes": 486790,
+        "wireBytes": 486747,
         "decodedBytes": 1388495
       },
       "cache": {
-        "milliseconds": 117.21000003814697,
+        "milliseconds": 413.93500000052154,
         "bytes": 1371568,
         "files": [
           {
@@ -1406,11 +1406,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -1418,7 +1418,7 @@
             "bytes": 670
           },
           {
-            "path": "/assets/wasm-database-B75ukwaj.js",
+            "path": "/assets/wasm-database-B5Yik3ha.js",
             "bytes": 222154
           },
           {
@@ -1435,32 +1435,32 @@
           }
         ]
       },
-      "warmReadyMs": 61.875,
+      "warmReadyMs": 203.51999999955297,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 62.53499984741211
+      "offlineReadyMs": 189.87999999988824
     },
     {
       "engine": "turso",
       "run": 0,
-      "coldReadyMs": 513.5499999523163,
-      "offlineCapableMs": 520.0499999523163,
+      "coldReadyMs": 1249.1399999996647,
+      "offlineCapableMs": 1292.6749999998137,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1474,35 +1474,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1514,9 +1514,9 @@
             "status": 200
           },
           {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "rawBytes": 3394,
-            "wireBytes": 1403,
+            "wireBytes": 1416,
             "encoding": "br",
             "status": 200
           },
@@ -1535,7 +1535,7 @@
             "status": 200
           }
         ],
-        "wireBytes": 3807553,
+        "wireBytes": 3807563,
         "decodedBytes": 16327042
       },
       "offlineNetwork": {
@@ -1543,14 +1543,14 @@
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1564,35 +1564,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1604,9 +1604,9 @@
             "status": 200
           },
           {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "rawBytes": 3394,
-            "wireBytes": 1403,
+            "wireBytes": 1416,
             "encoding": "br",
             "status": 200
           },
@@ -1625,11 +1625,11 @@
             "status": 200
           }
         ],
-        "wireBytes": 3807553,
+        "wireBytes": 3807563,
         "decodedBytes": 16327042
       },
       "cache": {
-        "milliseconds": 520.0499999523163,
+        "milliseconds": 1292.6749999998137,
         "bytes": 16310115,
         "files": [
           {
@@ -1641,11 +1641,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -1653,7 +1653,7 @@
             "bytes": 670
           },
           {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "bytes": 3394
           },
           {
@@ -1666,32 +1666,32 @@
           }
         ]
       },
-      "warmReadyMs": 395.1100001335144,
+      "warmReadyMs": 968.2099999999627,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 260.5150001049042
+      "offlineReadyMs": 711.8549999995157
     },
     {
       "engine": "turso",
       "run": 1,
-      "coldReadyMs": 482.49500012397766,
-      "offlineCapableMs": 489.0050001144409,
+      "coldReadyMs": 1164.5949999997392,
+      "offlineCapableMs": 1200.1499999994412,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1705,35 +1705,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1745,9 +1745,9 @@
             "status": 200
           },
           {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "rawBytes": 3394,
-            "wireBytes": 1403,
+            "wireBytes": 1416,
             "encoding": "br",
             "status": 200
           },
@@ -1766,7 +1766,7 @@
             "status": 200
           }
         ],
-        "wireBytes": 3807553,
+        "wireBytes": 3807563,
         "decodedBytes": 16327042
       },
       "offlineNetwork": {
@@ -1774,14 +1774,14 @@
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1795,35 +1795,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1835,9 +1835,9 @@
             "status": 200
           },
           {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "rawBytes": 3394,
-            "wireBytes": 1403,
+            "wireBytes": 1416,
             "encoding": "br",
             "status": 200
           },
@@ -1856,11 +1856,11 @@
             "status": 200
           }
         ],
-        "wireBytes": 3807553,
+        "wireBytes": 3807563,
         "decodedBytes": 16327042
       },
       "cache": {
-        "milliseconds": 489.0050001144409,
+        "milliseconds": 1200.1499999994412,
         "bytes": 16310115,
         "files": [
           {
@@ -1872,11 +1872,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -1884,7 +1884,7 @@
             "bytes": 670
           },
           {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "bytes": 3394
           },
           {
@@ -1897,32 +1897,32 @@
           }
         ]
       },
-      "warmReadyMs": 405.8400001525879,
+      "warmReadyMs": 975.929999999702,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 277.66999983787537
+      "offlineReadyMs": 735.375
     },
     {
       "engine": "turso",
       "run": 2,
-      "coldReadyMs": 496.27499985694885,
-      "offlineCapableMs": 502.30999994277954,
+      "coldReadyMs": 1211.0949999997392,
+      "offlineCapableMs": 1249.0499999998137,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -1936,28 +1936,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
+            "encoding": "br",
+            "status": 200
+          },
+          {
+            "path": "/assets/worker-Dt2EtoDC.js",
+            "rawBytes": 187762,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -1969,16 +1976,9 @@
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
-            "rawBytes": 187762,
-            "wireBytes": 48707,
-            "encoding": "br",
-            "status": 200
-          },
-          {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "rawBytes": 3394,
-            "wireBytes": 1403,
+            "wireBytes": 1416,
             "encoding": "br",
             "status": 200
           },
@@ -1997,7 +1997,7 @@
             "status": 200
           }
         ],
-        "wireBytes": 3807553,
+        "wireBytes": 3807563,
         "decodedBytes": 16327042
       },
       "offlineNetwork": {
@@ -2005,14 +2005,14 @@
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -2026,28 +2026,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
+            "encoding": "br",
+            "status": 200
+          },
+          {
+            "path": "/assets/worker-Dt2EtoDC.js",
+            "rawBytes": 187762,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -2059,16 +2066,9 @@
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
-            "rawBytes": 187762,
-            "wireBytes": 48707,
-            "encoding": "br",
-            "status": 200
-          },
-          {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "rawBytes": 3394,
-            "wireBytes": 1403,
+            "wireBytes": 1416,
             "encoding": "br",
             "status": 200
           },
@@ -2087,11 +2087,11 @@
             "status": 200
           }
         ],
-        "wireBytes": 3807553,
+        "wireBytes": 3807563,
         "decodedBytes": 16327042
       },
       "cache": {
-        "milliseconds": 502.30999994277954,
+        "milliseconds": 1249.0499999998137,
         "bytes": 16310115,
         "files": [
           {
@@ -2103,11 +2103,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -2115,7 +2115,7 @@
             "bytes": 670
           },
           {
-            "path": "/assets/turso-database-Daj-RwDj.js",
+            "path": "/assets/turso-database-grj9bxRz.js",
             "bytes": 3394
           },
           {
@@ -2128,32 +2128,32 @@
           }
         ]
       },
-      "warmReadyMs": 477.2699999809265,
+      "warmReadyMs": 922.3149999994785,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 277.9099998474121
+      "offlineReadyMs": 710.5650000004098
     },
     {
       "engine": "sqlike",
       "run": 0,
-      "coldReadyMs": 116.0550000667572,
-      "offlineCapableMs": 119.56500005722046,
+      "coldReadyMs": 318.82500000018626,
+      "offlineCapableMs": 343.21999999973923,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -2167,35 +2167,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -2207,9 +2207,9 @@
             "status": 200
           },
           {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "rawBytes": 793055,
-            "wireBytes": 145947,
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "rawBytes": 1088186,
+            "wireBytes": 197907,
             "encoding": "br",
             "status": 200
           },
@@ -2228,22 +2228,22 @@
             "status": 200
           }
         ],
-        "wireBytes": 208532,
-        "decodedBytes": 1028149
+        "wireBytes": 260489,
+        "decodedBytes": 1323280
       },
       "offlineNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -2257,35 +2257,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -2297,9 +2297,9 @@
             "status": 200
           },
           {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "rawBytes": 793055,
-            "wireBytes": 145947,
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "rawBytes": 1088186,
+            "wireBytes": 197907,
             "encoding": "br",
             "status": 200
           },
@@ -2318,12 +2318,12 @@
             "status": 200
           }
         ],
-        "wireBytes": 208532,
-        "decodedBytes": 1028149
+        "wireBytes": 260489,
+        "decodedBytes": 1323280
       },
       "cache": {
-        "milliseconds": 119.56500005722046,
-        "bytes": 1011222,
+        "milliseconds": 343.21999999973923,
+        "bytes": 1306353,
         "files": [
           {
             "path": "/",
@@ -2334,11 +2334,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -2346,8 +2346,8 @@
             "bytes": 670
           },
           {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "bytes": 793055
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "bytes": 1088186
           },
           {
             "path": "/assets/moon-persistence-EH43fWVE.js",
@@ -2359,32 +2359,32 @@
           }
         ]
       },
-      "warmReadyMs": 62.38499999046326,
+      "warmReadyMs": 201.63999999966472,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 59.28500008583069
+      "offlineReadyMs": 175.04000000003725
     },
     {
       "engine": "sqlike",
       "run": 1,
-      "coldReadyMs": 131.15500020980835,
-      "offlineCapableMs": 134.26500010490417,
+      "coldReadyMs": 349.8650000002235,
+      "offlineCapableMs": 371.1699999999255,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -2398,28 +2398,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/main-DHE7Cr8y.js",
+            "rawBytes": 13438,
+            "wireBytes": 3213,
+            "encoding": "br",
+            "status": 200
+          },
+          {
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -2431,16 +2438,9 @@
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
-            "rawBytes": 13438,
-            "wireBytes": 3210,
-            "encoding": "br",
-            "status": 200
-          },
-          {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "rawBytes": 793055,
-            "wireBytes": 145947,
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "rawBytes": 1088186,
+            "wireBytes": 197907,
             "encoding": "br",
             "status": 200
           },
@@ -2459,22 +2459,22 @@
             "status": 200
           }
         ],
-        "wireBytes": 208532,
-        "decodedBytes": 1028149
+        "wireBytes": 260489,
+        "decodedBytes": 1323280
       },
       "offlineNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -2488,28 +2488,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/main-DHE7Cr8y.js",
+            "rawBytes": 13438,
+            "wireBytes": 3213,
+            "encoding": "br",
+            "status": 200
+          },
+          {
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -2521,16 +2528,9 @@
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
-            "rawBytes": 13438,
-            "wireBytes": 3210,
-            "encoding": "br",
-            "status": 200
-          },
-          {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "rawBytes": 793055,
-            "wireBytes": 145947,
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "rawBytes": 1088186,
+            "wireBytes": 197907,
             "encoding": "br",
             "status": 200
           },
@@ -2549,12 +2549,12 @@
             "status": 200
           }
         ],
-        "wireBytes": 208532,
-        "decodedBytes": 1028149
+        "wireBytes": 260489,
+        "decodedBytes": 1323280
       },
       "cache": {
-        "milliseconds": 134.26500010490417,
-        "bytes": 1011222,
+        "milliseconds": 371.1699999999255,
+        "bytes": 1306353,
         "files": [
           {
             "path": "/",
@@ -2565,11 +2565,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -2577,8 +2577,8 @@
             "bytes": 670
           },
           {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "bytes": 793055
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "bytes": 1088186
           },
           {
             "path": "/assets/moon-persistence-EH43fWVE.js",
@@ -2590,32 +2590,32 @@
           }
         ]
       },
-      "warmReadyMs": 60.12000012397766,
+      "warmReadyMs": 208.44500000029802,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 43.40499997138977
+      "offlineReadyMs": 189.13999999966472
     },
     {
       "engine": "sqlike",
       "run": 2,
-      "coldReadyMs": 101.23499989509583,
-      "offlineCapableMs": 104.91999983787537,
+      "coldReadyMs": 296.81000000052154,
+      "offlineCapableMs": 318.68500000052154,
       "readyNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -2629,35 +2629,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -2669,9 +2669,9 @@
             "status": 200
           },
           {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "rawBytes": 793055,
-            "wireBytes": 145947,
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "rawBytes": 1088186,
+            "wireBytes": 197907,
             "encoding": "br",
             "status": 200
           },
@@ -2690,22 +2690,22 @@
             "status": 200
           }
         ],
-        "wireBytes": 208532,
-        "decodedBytes": 1028149
+        "wireBytes": 260489,
+        "decodedBytes": 1323280
       },
       "offlineNetwork": {
         "requests": [
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
@@ -2719,35 +2719,35 @@
           {
             "path": "/sw.js",
             "rawBytes": 1051,
-            "wireBytes": 483,
+            "wireBytes": 487,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
             "path": "/index.html",
             "rawBytes": 1768,
-            "wireBytes": 775,
+            "wireBytes": 777,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "rawBytes": 13438,
-            "wireBytes": 3210,
+            "wireBytes": 3213,
             "encoding": "br",
             "status": 200
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "rawBytes": 187762,
-            "wireBytes": 48707,
+            "wireBytes": 48688,
             "encoding": "br",
             "status": 200
           },
@@ -2759,9 +2759,9 @@
             "status": 200
           },
           {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "rawBytes": 793055,
-            "wireBytes": 145947,
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "rawBytes": 1088186,
+            "wireBytes": 197907,
             "encoding": "br",
             "status": 200
           },
@@ -2780,12 +2780,12 @@
             "status": 200
           }
         ],
-        "wireBytes": 208532,
-        "decodedBytes": 1028149
+        "wireBytes": 260489,
+        "decodedBytes": 1323280
       },
       "cache": {
-        "milliseconds": 104.91999983787537,
-        "bytes": 1011222,
+        "milliseconds": 318.68500000052154,
+        "bytes": 1306353,
         "files": [
           {
             "path": "/",
@@ -2796,11 +2796,11 @@
             "bytes": 1768
           },
           {
-            "path": "/assets/main-Bf4-IuDJ.js",
+            "path": "/assets/main-DHE7Cr8y.js",
             "bytes": 13438
           },
           {
-            "path": "/assets/worker-CJXQwSgz.js",
+            "path": "/assets/worker-Dt2EtoDC.js",
             "bytes": 187762
           },
           {
@@ -2808,8 +2808,8 @@
             "bytes": 670
           },
           {
-            "path": "/assets/moon-database-DJvbsxeF.js",
-            "bytes": 793055
+            "path": "/assets/moon-database-YUVaUdnL.js",
+            "bytes": 1088186
           },
           {
             "path": "/assets/moon-persistence-EH43fWVE.js",
@@ -2821,13 +2821,13 @@
           }
         ]
       },
-      "warmReadyMs": 60.625,
+      "warmReadyMs": 207.84999999962747,
       "warmNetwork": {
         "requests": [],
         "wireBytes": 0,
         "decodedBytes": 0
       },
-      "offlineReadyMs": 43.915000200271606
+      "offlineReadyMs": 198.75999999977648
     }
   ],
   "memory": [
@@ -2838,9 +2838,9 @@
           "type": "page",
           "url": "",
           "heap": {
-            "usedSize": 1949652,
-            "totalSize": 2785280,
-            "embedderHeapUsedSize": 417920,
+            "usedSize": 1952708,
+            "totalSize": 2760704,
+            "embedderHeapUsedSize": 425384,
             "backingStorageSize": 14595
           },
           "memories": [],
@@ -2848,11 +2848,11 @@
         },
         {
           "type": "worker",
-          "url": "http://127.0.0.1:63270/assets/worker-CJXQwSgz.js",
+          "url": "http://127.0.0.1:35769/assets/worker-Dt2EtoDC.js",
           "heap": {
-            "usedSize": 1743824,
+            "usedSize": 1764924,
             "totalSize": 2097152,
-            "embedderHeapUsedSize": 35656,
+            "embedderHeapUsedSize": 35560,
             "backingStorageSize": 413357
           },
           "memories": [
@@ -2865,11 +2865,11 @@
         },
         {
           "type": "worker",
-          "url": "http://127.0.0.1:63270/assets/sqlite3-opfs-async-proxy-DeAec6oc.js?vfs=opfs",
+          "url": "http://127.0.0.1:35769/assets/sqlite3-opfs-async-proxy-DeAec6oc.js?vfs=opfs",
           "heap": {
-            "usedSize": 318816,
+            "usedSize": 319956,
             "totalSize": 786432,
-            "embedderHeapUsedSize": 19768,
+            "embedderHeapUsedSize": 19736,
             "backingStorageSize": 32541
           },
           "memories": [],
@@ -2877,11 +2877,11 @@
         },
         {
           "type": "worker",
-          "url": "http://127.0.0.1:63270/assets/sqlite3-opfs-async-proxy-DeAec6oc.js?vfs=opfs-wl",
+          "url": "http://127.0.0.1:35769/assets/sqlite3-opfs-async-proxy-DeAec6oc.js?vfs=opfs-wl",
           "heap": {
-            "usedSize": 319144,
+            "usedSize": 320284,
             "totalSize": 786432,
-            "embedderHeapUsedSize": 19768,
+            "embedderHeapUsedSize": 19736,
             "backingStorageSize": 32547
           },
           "memories": [],
@@ -2889,67 +2889,67 @@
         }
       ],
       "linearBytes": 8388608,
-      "jsHeapUsedBytes": 4331436,
+      "jsHeapUsedBytes": 4357872,
       "configuredBridgeBytes": 0,
       "resident": {
-        "bytes": 398245888,
+        "bytes": 419028992,
         "processes": [
           {
-            "pid": 6554,
+            "pid": 9597,
             "type": "browser",
-            "rssBytes": 102105088,
-            "virtualBytes": 497835180032
+            "rssBytes": 109867008,
+            "virtualBytes": 56310706176
           },
           {
-            "pid": 6557,
+            "pid": 9628,
             "type": "GPU",
-            "rssBytes": 65814528,
-            "virtualBytes": 497704861696
+            "rssBytes": 77127680,
+            "virtualBytes": 56250146816
           },
           {
-            "pid": 6558,
+            "pid": 9630,
             "type": "network.mojom.NetworkService",
-            "rssBytes": 47104000,
-            "virtualBytes": 497610588160
+            "rssBytes": 73977856,
+            "virtualBytes": 56172630016
           },
           {
-            "pid": 6573,
+            "pid": 9665,
             "type": "renderer",
-            "rssBytes": 183222272,
-            "virtualBytes": 2003948404736
+            "rssBytes": 158056448,
+            "virtualBytes": 1564048084992
           }
         ]
       },
       "baseline": {
-        "bytes": 255180800,
+        "bytes": 308301824,
         "processes": [
           {
-            "pid": 6554,
+            "pid": 9597,
             "type": "browser",
-            "rssBytes": 82460672,
-            "virtualBytes": 497835180032
+            "rssBytes": 94900224,
+            "virtualBytes": 56307441664
           },
           {
-            "pid": 6557,
+            "pid": 9628,
             "type": "GPU",
-            "rssBytes": 57409536,
-            "virtualBytes": 497696997376
+            "rssBytes": 66985984,
+            "virtualBytes": 56242282496
           },
           {
-            "pid": 6558,
+            "pid": 9630,
             "type": "network.mojom.NetworkService",
-            "rssBytes": 39878656,
-            "virtualBytes": 497610571776
+            "rssBytes": 67133440,
+            "virtualBytes": 56172625920
           },
           {
-            "pid": 6559,
+            "pid": 9653,
             "type": "renderer",
-            "rssBytes": 75431936,
-            "virtualBytes": 1995776622592
+            "rssBytes": 79282176,
+            "virtualBytes": 1554848411648
           }
         ]
       },
-      "rssDeltaBytes": 143065088
+      "rssDeltaBytes": 110727168
     },
     {
       "engine": "turso",
@@ -2958,9 +2958,9 @@
           "type": "page",
           "url": "",
           "heap": {
-            "usedSize": 1951420,
-            "totalSize": 2785280,
-            "embedderHeapUsedSize": 418208,
+            "usedSize": 1957180,
+            "totalSize": 2760704,
+            "embedderHeapUsedSize": 425696,
             "backingStorageSize": 14602
           },
           "memories": [],
@@ -2968,11 +2968,11 @@
         },
         {
           "type": "worker",
-          "url": "http://127.0.0.1:63270/assets/worker-CJXQwSgz.js",
+          "url": "http://127.0.0.1:35769/assets/worker-Dt2EtoDC.js",
           "heap": {
-            "usedSize": 532484,
+            "usedSize": 535932,
             "totalSize": 1310720,
-            "embedderHeapUsedSize": 27648,
+            "embedderHeapUsedSize": 27584,
             "backingStorageSize": 191873
           },
           "memories": [],
@@ -2980,11 +2980,11 @@
         },
         {
           "type": "worker",
-          "url": "http://127.0.0.1:63270/assets/turso-executor-BkXs_gar.js",
+          "url": "http://127.0.0.1:35769/assets/turso-executor-BkXs_gar.js",
           "heap": {
-            "usedSize": 1608960,
-            "totalSize": 2359296,
-            "embedderHeapUsedSize": 28952,
+            "usedSize": 1642160,
+            "totalSize": 2334720,
+            "embedderHeapUsedSize": 494768,
             "backingStorageSize": 31759718
           },
           "memories": [
@@ -2997,11 +2997,11 @@
         },
         {
           "type": "worker",
-          "url": "blob:http://127.0.0.1:63270/a5be956d-ef81-45c4-9953-73b5121d0f39",
+          "url": "blob:http://127.0.0.1:35769/48988c19-c5fb-4462-9215-d708c69d4b7b",
           "heap": {
-            "usedSize": 852664,
+            "usedSize": 858116,
             "totalSize": 1572864,
-            "embedderHeapUsedSize": 22832,
+            "embedderHeapUsedSize": 22800,
             "backingStorageSize": 173249
           },
           "memories": [],
@@ -3009,67 +3009,67 @@
         }
       ],
       "linearBytes": 277020672,
-      "jsHeapUsedBytes": 4945528,
+      "jsHeapUsedBytes": 4993388,
       "configuredBridgeBytes": 67108872,
       "resident": {
-        "bytes": 568360960,
+        "bytes": 547811328,
         "processes": [
           {
-            "pid": 6663,
+            "pid": 9947,
             "type": "browser",
-            "rssBytes": 133840896,
-            "virtualBytes": 497843027968
+            "rssBytes": 126328832,
+            "virtualBytes": 56335884288
           },
           {
-            "pid": 6664,
+            "pid": 9981,
             "type": "GPU",
-            "rssBytes": 65830912,
-            "virtualBytes": 497704910848
+            "rssBytes": 77119488,
+            "virtualBytes": 56250146816
           },
           {
-            "pid": 6665,
+            "pid": 9982,
             "type": "network.mojom.NetworkService",
-            "rssBytes": 47366144,
-            "virtualBytes": 497609490432
+            "rssBytes": 74608640,
+            "virtualBytes": 56172630016
           },
           {
-            "pid": 6678,
+            "pid": 10019,
             "type": "renderer",
-            "rssBytes": 321323008,
-            "virtualBytes": 2003972194304
+            "rssBytes": 269754368,
+            "virtualBytes": 1564072796160
           }
         ]
       },
       "baseline": {
-        "bytes": 255082496,
+        "bytes": 308756480,
         "processes": [
           {
-            "pid": 6663,
+            "pid": 9947,
             "type": "browser",
-            "rssBytes": 82460672,
-            "virtualBytes": 497843027968
+            "rssBytes": 95981568,
+            "virtualBytes": 56332619776
           },
           {
-            "pid": 6664,
+            "pid": 9981,
             "type": "GPU",
-            "rssBytes": 57425920,
-            "virtualBytes": 497697046528
+            "rssBytes": 66400256,
+            "virtualBytes": 56242282496
           },
           {
-            "pid": 6665,
+            "pid": 9982,
             "type": "network.mojom.NetworkService",
-            "rssBytes": 39829504,
-            "virtualBytes": 497609474048
+            "rssBytes": 67325952,
+            "virtualBytes": 56172625920
           },
           {
-            "pid": 6666,
+            "pid": 10007,
             "type": "renderer",
-            "rssBytes": 75366400,
-            "virtualBytes": 1995776196608
+            "rssBytes": 79048704,
+            "virtualBytes": 1554848407552
           }
         ]
       },
-      "rssDeltaBytes": 313278464
+      "rssDeltaBytes": 239054848
     },
     {
       "engine": "sqlike",
@@ -3078,9 +3078,9 @@
           "type": "page",
           "url": "",
           "heap": {
-            "usedSize": 1949652,
-            "totalSize": 2785280,
-            "embedderHeapUsedSize": 417920,
+            "usedSize": 1952708,
+            "totalSize": 2760704,
+            "embedderHeapUsedSize": 424544,
             "backingStorageSize": 14595
           },
           "memories": [],
@@ -3088,23 +3088,23 @@
         },
         {
           "type": "worker",
-          "url": "http://127.0.0.1:63270/assets/worker-CJXQwSgz.js",
+          "url": "http://127.0.0.1:35769/assets/worker-Dt2EtoDC.js",
           "heap": {
-            "usedSize": 2322568,
-            "totalSize": 2883584,
-            "embedderHeapUsedSize": 29184,
-            "backingStorageSize": 984594
+            "usedSize": 3417884,
+            "totalSize": 3932160,
+            "embedderHeapUsedSize": 29128,
+            "backingStorageSize": 1279804
           },
           "memories": [],
           "linearBytes": 0
         },
         {
           "type": "worker",
-          "url": "http://127.0.0.1:63270/assets/moon-persistence-worker-k72ZPxQ5.js",
+          "url": "http://127.0.0.1:35769/assets/moon-persistence-worker-k72ZPxQ5.js",
           "heap": {
-            "usedSize": 333828,
+            "usedSize": 336220,
             "totalSize": 1310720,
-            "embedderHeapUsedSize": 25496,
+            "embedderHeapUsedSize": 25464,
             "backingStorageSize": 11070
           },
           "memories": [],
@@ -3112,67 +3112,67 @@
         }
       ],
       "linearBytes": 0,
-      "jsHeapUsedBytes": 4606048,
+      "jsHeapUsedBytes": 5706812,
       "configuredBridgeBytes": 4096,
       "resident": {
-        "bytes": 366985216,
+        "bytes": 408399872,
         "processes": [
           {
-            "pid": 6716,
+            "pid": 10307,
             "type": "browser",
-            "rssBytes": 100646912,
-            "virtualBytes": 497836113920
+            "rssBytes": 110575616,
+            "virtualBytes": 56319033344
           },
           {
-            "pid": 6717,
+            "pid": 10339,
             "type": "GPU",
-            "rssBytes": 65863680,
-            "virtualBytes": 497704157184
+            "rssBytes": 74031104,
+            "virtualBytes": 56248049664
           },
           {
-            "pid": 6718,
+            "pid": 10340,
             "type": "network.mojom.NetworkService",
-            "rssBytes": 46792704,
-            "virtualBytes": 497609506816
+            "rssBytes": 74608640,
+            "virtualBytes": 56172630016
           },
           {
-            "pid": 6732,
+            "pid": 10376,
             "type": "renderer",
-            "rssBytes": 153681920,
-            "virtualBytes": 2001923457024
+            "rssBytes": 149184512,
+            "virtualBytes": 1561770307584
           }
         ]
       },
       "baseline": {
-        "bytes": 254951424,
+        "bytes": 309624832,
         "processes": [
           {
-            "pid": 6716,
+            "pid": 10307,
             "type": "browser",
-            "rssBytes": 82345984,
-            "virtualBytes": 497835851776
+            "rssBytes": 95563776,
+            "virtualBytes": 56315834368
           },
           {
-            "pid": 6717,
+            "pid": 10339,
             "type": "GPU",
-            "rssBytes": 57344000,
-            "virtualBytes": 497696292864
+            "rssBytes": 66899968,
+            "virtualBytes": 56242282496
           },
           {
-            "pid": 6718,
+            "pid": 10340,
             "type": "network.mojom.NetworkService",
-            "rssBytes": 39845888,
-            "virtualBytes": 497609490432
+            "rssBytes": 68132864,
+            "virtualBytes": 56172625920
           },
           {
-            "pid": 6719,
+            "pid": 10356,
             "type": "renderer",
-            "rssBytes": 75415552,
-            "virtualBytes": 1995777015808
+            "rssBytes": 79028224,
+            "virtualBytes": 1554848411648
           }
         ]
       },
-      "rssDeltaBytes": 112033792
+      "rssDeltaBytes": 98775040
     }
   ]
 }

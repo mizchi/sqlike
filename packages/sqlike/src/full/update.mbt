@@ -101,7 +101,10 @@ fn execute_update(
       store,
       params,
       template,
-      [predicate] + evaluated_setter_expressions(table, setters),
+      match prepared_update {
+        Some({ body: Some(body), .. }) => body
+        _ => [predicate] + evaluated_setter_expressions(table, setters)
+      },
       returning.map(p => p.expression),
       table.name,
       budget,
@@ -125,16 +128,24 @@ fn execute_update(
   // SQLite evaluates the whole WHERE before the first write, so its subqueries
   // and the rows it tests are never the ones this statement or a trigger wrote.
   let matched : Array[StoredRow] = []
-  let scope = evaluation(store, params, template)
-  let filter = where_plan(predicate, scope, Some(table))
   // A prepared plan binds against this layout alone; inside a trigger the
   // terms read NEW/OLD and stay generic.
-  let ordered = if filter.ordered && prepared_update is Some(_) {
-    Some(filter.terms.map(t => bind_expression(t, scope)))
-  } else {
-    None
+  let (filter, ordered) = match prepared_update {
+    Some({ filter: Some(prepared), .. }) => (prepared.plan, prepared.ordered)
+    _ => {
+      let scope = evaluation(store, params, template)
+      let filter = where_plan(predicate, scope, Some(table))
+      let ordered = if filter.ordered && prepared_update is Some(_) {
+        Some(filter.terms.map(t => bind_expression(t, scope)))
+      } else {
+        None
+      }
+      (filter, ordered)
+    }
   }
-  for candidate in (if filter.constants_hold(scope) { candidates } else { [] }) {
+  let hoisted = filter.constants.is_empty() ||
+    filter.constants_hold(evaluation(store, params, template))
+  for candidate in (if hoisted { candidates } else { [] }) {
     let matches = match (ordered, prepared_update) {
       (Some(terms), _) =>
         terms.all(t => bound_where_holds(t, bound_input(candidate)))
@@ -193,10 +204,12 @@ fn execute_update(
   // SQLite writes the targets in scan order (rowid, or the PRIMARY KEY index
   // of a WITHOUT ROWID table), which RETURNING, triggers, foreign key actions
   // and each row's UNIQUE checks follow.
+  // One row has one order.
   write_targets(
     store,
     table,
-    if update_order_seen(store, table, columns, setters, returning, rereads) {
+    if matched.length() > 1 &&
+      update_order_seen(store, table, columns, setters, returning, rereads) {
       scan_order(store, table, matched)
     } else {
       matched
@@ -226,7 +239,9 @@ fn update_order_seen(
     !returning.is_empty() ||
     store.triggers.conflict_override is Some(_) ||
     setters.length() != columns.length() ||
-    setters.any(setter => has_subquery(setter.1) || has_raise(setter.1)) {
+    setters.any(setter => {
+      has_subquery(setter.1) || (CAP_FUNCTION_RAISE && has_raise(setter.1))
+    }) {
     return true
   }
   let changed = table.columns.map(column => {
