@@ -50,23 +50,23 @@ When its pending LTX outbox reaches the limit (128 files by default), the durabl
 
 ## Bundle size
 
-0.2.0 source engines. These are engine-only sizes; host wrappers, catalog data and Litestream are separate.
+0.3.0 source engines. These are engine-only sizes; host wrappers, catalog data and Litestream are separate.
 
 | Engine | Minified JS | Brotli |
 | --- | ---: | ---: |
-| SELECT-only AOT, no tables | 262.90 KiB | 53.51 KiB |
-| Vite SELECT-only AOT, default plugin options | 281.95 KiB | 56.86 KiB |
-| Execute-only CRUD AOT | 333.26 KiB | 66.16 KiB |
-| Minimal CRUD AOT, standard APIs | 358.84 KiB | 69.74 KiB |
-| Vite CRUD AOT, default plugin options | 364.08 KiB | 71.32 KiB |
-| CRUD AOT, primary-key index and optimizers enabled | 389.52 KiB | 74.95 KiB |
-| Baseline | 565.36 KiB | 106.16 KiB |
-| AOT, all SQL execution features | 665.25 KiB | 122.52 KiB |
-| Full, including the SQL parser | 769.08 KiB | 141.28 KiB |
+| SELECT-only AOT, no tables | 329.55 KiB | 66.30 KiB |
+| Vite SELECT-only AOT, default plugin options | 343.89 KiB | 68.60 KiB |
+| Execute-only CRUD AOT | 425.65 KiB | 83.61 KiB |
+| Minimal CRUD AOT, standard APIs | 451.50 KiB | 87.11 KiB |
+| Vite CRUD AOT, default plugin options | 454.54 KiB | 88.25 KiB |
+| CRUD AOT, primary-key index and optimizers enabled | 480.27 KiB | 91.79 KiB |
+| Baseline | 772.28 KiB | 144.67 KiB |
+| AOT, all SQL execution features | 915.11 KiB | 166.30 KiB |
+| Full, including the SQL parser | 1053.69 KiB | 191.52 KiB |
 
-Measured November 20, 2026 (JST), with OXC minification and Brotli quality 11. 1 KiB = 1,024 bytes. The SELECT-only catalog runs one bound SELECT without tables. The CRUD catalog contains INSERT, primary-key SELECT, UPDATE and DELETE on one table. The minimal SELECT-only and minimal CRUD profiles disable the optional primary-key index and optimizers; primary-key constraints still apply. Execute-only exports four functions and retains statement atomicity. The Vite rows keep the plugin's default index and optimizers with the execute-only API. Standard CRUD builds also retain snapshot, restore, clone, delta and prepared-handle APIs. The all-features AOT row omits SQLite/LTX output.
+Measured December 22, 2026 (JST), with OXC minification and Brotli quality 11. 1 KiB = 1,024 bytes. The SELECT-only catalog runs one bound SELECT without tables. The CRUD catalog contains INSERT, primary-key SELECT, UPDATE and DELETE on one table. The minimal SELECT-only and minimal CRUD profiles disable the optional primary-key index and optimizers; primary-key constraints still apply. Execute-only exports four functions and retains statement atomicity. The Vite rows keep the plugin's default index and optimizers with the execute-only API. Standard CRUD builds also retain snapshot, restore, clone, delta and prepared-handle APIs. The all-features AOT row omits SQLite/LTX output.
 
-Select `apiCapabilities: []` and inject the generated runtime with `openAotExecutor` from `@mizchi/sqlike/aot/core` for execute-only use. [Public API selection](docs/build-targets.md#aotの公開apiを選ぶ) covers optional capabilities. The execute-only CRUD JS engine plus its host is **335.00 KiB / Brotli 66.85 KiB**, excluding catalog data.
+Select `apiCapabilities: []` and inject the generated runtime with `openAotExecutor` from `@mizchi/sqlike/aot/core` for execute-only use. [Public API selection](docs/build-targets.md#aotの公開apiを選ぶ) covers optional capabilities. The execute-only CRUD JS engine plus its host is **427.81 KiB / Brotli 84.39 KiB**, excluding catalog data.
 
 [Minimum JS comparison](measurements/aot-minimum-current.json) · [CRUD measurements](measurements/sqlike-crud-size-current.json) · [Entry measurements](measurements/sqlike-entrypoints-current.json) · [Wasm sizes and build options](docs/internal/sqlike-build-contract.md#エンジン単体のサイズ). Reproduce with `just explore-aot-size`, `just measure-crud-size` and `just measure-entrypoints`.
 
@@ -74,7 +74,7 @@ Select `apiCapabilities: []` and inject the generated runtime with `openAotExecu
 
 Sizes include the browser entry's JS loader, split chunks, emitted workers, and Wasm. JS is minified with Oxc; Wasm uses release output. Brotli quality 11 is applied to each file before summing. 1 KiB = 1,024 bytes.
 
-SQLike measurements use the 0.2.0 source. Both dynamic SQL rows use the full engine; JSON, CTE and window execution are verified on JS and Wasm. [Staged compatibility work](docs/internal/staged-sqlite-compatibility.md) records the additions and their size cost.
+SQLike measurements use the 0.3.0 source. Both dynamic SQL rows use the full engine; JSON, CTE and window execution are verified on JS and Wasm. [Staged compatibility work](docs/internal/staged-sqlite-compatibility.md) records the additions and their size cost.
 
 [![Bundle sizes for ten builds. Blue shows Brotli size; gray shows minified, uncompressed size. Smaller is better.](docs/images/bundle-size.png)](docs/images/bundle-size.png)
 
@@ -88,14 +88,14 @@ The horizontal axis is logarithmic: each tick doubles the size. Labels show KiB.
 <!-- bundle-size:start -->
 | Build | minified, uncompressed | Brotli |
 | --- | ---: | ---: |
-| SQLike 0.2.0 (source) / Full SQL / JS | 773.74 KiB | 142.52 KiB |
-| SQLike 0.2.0 (source) / Full SQL / Wasm GC | 688.12 KiB | 211.73 KiB |
-| SQLike 0.2.0 (source) / Predefined, all execution features / JS | 669.19 KiB | 127.06 KiB |
-| SQLike 0.2.0 (source) / Predefined, all execution features / Wasm GC | 598.61 KiB | 185.83 KiB |
-| SQLike 0.2.0 (source) / Predefined, no JSON/date/window / JS | 636.09 KiB | 120.55 KiB |
-| SQLike 0.2.0 (source) / Predefined, no JSON/date/window / Wasm GC | 571.48 KiB | 177.10 KiB |
-| SQLike 0.2.0 (source) / Predefined, primary-key index only / JS | 526.39 KiB | 101.86 KiB |
-| SQLike 0.2.0 (source) / Predefined, primary-key index only / Wasm GC | 477.92 KiB | 149.66 KiB |
+| SQLike 0.3.0 (source) / Full SQL / JS | 1059.23 KiB | 193.36 KiB |
+| SQLike 0.3.0 (source) / Full SQL / Wasm GC | 942.02 KiB | 288.42 KiB |
+| SQLike 0.3.0 (source) / Predefined, all execution features / JS | 918.37 KiB | 170.96 KiB |
+| SQLike 0.3.0 (source) / Predefined, all execution features / Wasm GC | 820.82 KiB | 252.41 KiB |
+| SQLike 0.3.0 (source) / Predefined, no JSON/date/window / JS | 876.40 KiB | 162.61 KiB |
+| SQLike 0.3.0 (source) / Predefined, no JSON/date/window / Wasm GC | 790.24 KiB | 241.98 KiB |
+| SQLike 0.3.0 (source) / Predefined, primary-key index only / JS | 746.37 KiB | 141.56 KiB |
+| SQLike 0.3.0 (source) / Predefined, primary-key index only / Wasm GC | 676.09 KiB | 210.04 KiB |
 | sqlite-wasm 3.54.1-build1 | 1313.74 KiB | 462.33 KiB |
 | Turso 0.8.3 | 11709.66 KiB | 2675.96 KiB |
 <!-- bundle-size:end -->
@@ -114,7 +114,7 @@ The comparison uses [@sqlite.org/sqlite-wasm](https://www.npmjs.com/package/@sql
 
 ### Catalog-selected runtimes
 
-These catalog engines were measured from the current 0.2.0 source. Their engine-only totals are separate from the browser distribution above.
+These catalog engines were measured from the current 0.3.0 source. Their engine-only totals are separate from the browser distribution above.
 
 When the schema and queries are fixed, AOT and predefined builds retain only the implementations required by the catalog. AOT reads JSON program definitions; `defined` reads binary definitions. Each comparison uses the same semantic features, exports, and primary-key index setting.
 
@@ -130,18 +130,18 @@ These are **engine files only**, excluding the host, IndexedDB wrappers, schema/
 <!-- catalog-runtime-size:start -->
 | Catalog / mode | Minified JS | JS Brotli | Release Wasm | Wasm Brotli |
 | --- | ---: | ---: | ---: | ---: |
-| Read only / AOT | 361.14 KiB | 69.88 KiB | 327.07 KiB | 104.12 KiB |
-| Read only / defined | 355.31 KiB | 69.42 KiB | 318.56 KiB | 102.40 KiB |
-| GLOB + char / AOT | 338.92 KiB | 66.73 KiB | 308.25 KiB | 98.62 KiB |
-| GLOB + char / defined | 332.74 KiB | 66.38 KiB | 299.75 KiB | 96.88 KiB |
-| JSON construction / AOT | 343.13 KiB | 67.51 KiB | 311.05 KiB | 99.35 KiB |
-| JSON construction / defined | 336.95 KiB | 66.87 KiB | 302.31 KiB | 97.80 KiB |
-| Nested JSON / AOT | 347.87 KiB | 68.18 KiB | 314.86 KiB | 100.55 KiB |
-| Nested JSON / defined | 341.71 KiB | 67.67 KiB | 306.38 KiB | 98.70 KiB |
-| Recursive CTE + JSON aggregate / AOT | 397.89 KiB | 76.11 KiB | 360.78 KiB | 113.39 KiB |
-| Recursive CTE + JSON aggregate / defined | 391.92 KiB | 75.83 KiB | 352.15 KiB | 111.75 KiB |
-| Notes CRUD / AOT | 422.78 KiB | 80.75 KiB | 381.22 KiB | 120.25 KiB |
-| Notes CRUD / defined | 413.75 KiB | 80.46 KiB | 369.08 KiB | 118.21 KiB |
+| Read only / AOT | 425.55 KiB | 81.88 KiB | 389.20 KiB | 123.66 KiB |
+| Read only / defined | 418.76 KiB | 81.42 KiB | 380.09 KiB | 121.78 KiB |
+| GLOB + char / AOT | 397.84 KiB | 77.64 KiB | 367.51 KiB | 117.04 KiB |
+| GLOB + char / defined | 390.82 KiB | 77.13 KiB | 359.28 KiB | 115.27 KiB |
+| JSON construction / AOT | 402.38 KiB | 78.26 KiB | 371.32 KiB | 117.81 KiB |
+| JSON construction / defined | 395.36 KiB | 77.71 KiB | 362.04 KiB | 116.03 KiB |
+| Nested JSON / AOT | 407.44 KiB | 79.00 KiB | 375.68 KiB | 119.08 KiB |
+| Nested JSON / defined | 400.43 KiB | 78.42 KiB | 366.40 KiB | 117.45 KiB |
+| Recursive CTE + JSON aggregate / AOT | 479.55 KiB | 91.01 KiB | 439.42 KiB | 137.81 KiB |
+| Recursive CTE + JSON aggregate / defined | 472.66 KiB | 90.57 KiB | 430.20 KiB | 136.23 KiB |
+| Notes CRUD / AOT | 519.18 KiB | 98.37 KiB | 473.00 KiB | 148.71 KiB |
+| Notes CRUD / defined | 508.96 KiB | 97.73 KiB | 461.13 KiB | 146.23 KiB |
 <!-- catalog-runtime-size:end -->
 
 </details>
@@ -152,7 +152,7 @@ The catalogs cover primary-key reads, GLOB/char, JSON construction, nested JSON,
 
 ## SQLite performance comparison
 
-These general-workload charts use the 0.2.0 source. Earlier focused measurements cover [IN SELECT](docs/internal/in-select-performance.md) and [UPDATE FROM](docs/internal/update-from.md), including 100,000-row inputs.
+These general-workload charts use the 0.3.0 source. Earlier focused measurements cover [IN SELECT](docs/internal/in-select-performance.md) and [UPDATE FROM](docs/internal/update-from.md), including 100,000-row inputs.
 
 Results are **μs per operation** on a 5,000-row table, using the median of seven samples after warmup. Ordinary SQL paths parse or prepare on each call; the prepared column reuses SQLite statements.
 
@@ -168,18 +168,18 @@ Each panel starts at zero and uses its own scale. Bars show medians; whiskers sh
 <!-- sqlite-benchmark:start -->
 | Workload | SQLike JS, SQL | SQLike Wasm GC, SQL | SQLite WASM, SQL | SQLite WASM, prepared |
 | --- | ---: | ---: | ---: | ---: |
-| Primary-key lookup | 36.84 | 11.34 | 4.03 | 1.61 |
-| Missing primary key | 33.42 | 10.22 | 2.73 | 0.51 |
-| Indexed range · 10 rows | 50.83 | 13.88 | 15.61 | 11.16 |
-| ORDER BY id · LIMIT 10 | 45.53 | 10.65 | 13.14 | 10.05 |
-| SUM + COUNT · 5,000 rows | 98.51 | 57.31 | 116.28 | 112.42 |
-| Fetch all 5,000 rows | 1,814.29 | 1,988.00 | 4,840.00 | 4,763.64 |
-| Indexed UPDATE + range read | 71.89 | 19.67 | 20.15 | 12.96 |
+| Primary-key lookup | 114.35 | 33.92 | 11.40 | 3.67 |
+| Missing primary key | 137.04 | 29.05 | 7.40 | 1.17 |
+| Indexed range · 10 rows | 218.37 | 41.77 | 39.82 | 29.68 |
+| ORDER BY id · LIMIT 10 | 198.49 | 30.66 | 36.01 | 26.83 |
+| SUM + COUNT · 5,000 rows | 332.77 | 101.05 | 228.90 | 218.50 |
+| Fetch all 5,000 rows | 4,041.67 | 4,707.69 | 11,920.00 | 11,940.00 |
+| Indexed UPDATE + range read | 414.04 | 57.56 | 53.71 | 34.56 |
 <!-- sqlite-benchmark:end -->
 
 </details>
 
-Measured on November 20, 2026 (JST), with an Apple M5, macOS arm64, and Chromium 158.0.8127.18. SQLike 0.2.0 source, built with MoonBit release output (JS before minification), and SQLite WASM 3.54.1 run in memory on the same page.
+Measured on December 22, 2026 (JST), in a Linux x64 cloud container (Intel Xeon @ 2.10GHz, 4 vCPUs) with Chromium 158.0.8127.88. The 0.2.0 figures came from an Apple M5 on macOS, so the two are not comparable. SQLike 0.3.0 source, built with MoonBit release output (JS before minification), and SQLite WASM 3.54.1 run in memory on the same page.
 
 Primary-key and secondary indexes are warm. The update workload alternates indexed values and includes the following range read. Timings cover engine API calls, including typed result conversion and decoding. They exclude host wrappers, startup, Wasm compilation, IndexedDB, and networking. Results and update effects are checked against expectations from native SQLite before and after timing.
 
@@ -311,8 +311,8 @@ Applications can decide whether to apply, defer, reject, or replace a conflictin
 The two Mooncakes modules can be used independently.
 
 ```sh
-moon add mizchi/sqlike@0.2.0
-moon add mizchi/litestream@0.2.0
+moon add mizchi/sqlike@0.3.0
+moon add mizchi/litestream@0.3.0
 ```
 
 API documentation: [SQLike](packages/sqlike/README.md) / [Litestream](packages/litestream/README.md)

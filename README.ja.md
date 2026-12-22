@@ -39,23 +39,23 @@ baselineでは、整数・文字列・浮動小数点の`format / printf`、`uni
 
 ## バンドルサイズ
 
-0.2.0ソースのエンジン単体です。host wrapper・catalogデータ・Litestreamは別です。
+0.3.0ソースのエンジン単体です。host wrapper・catalogデータ・Litestreamは別です。
 
 | エンジン | JS minified | Brotli |
 | --- | ---: | ---: |
-| tableなし・SELECTのみのAOT | 262.90 KiB | 53.51 KiB |
-| Vite既定構成・SELECTのみのAOT | 281.95 KiB | 56.86 KiB |
-| 実行専用CRUD AOT | 333.26 KiB | 66.16 KiB |
-| 標準APIの最小CRUD AOT | 358.84 KiB | 69.74 KiB |
-| Vite plugin既定構成のCRUD AOT | 364.08 KiB | 71.32 KiB |
-| 主キー索引・optimizerありのCRUD AOT | 389.52 KiB | 74.95 KiB |
-| Baseline | 565.36 KiB | 106.16 KiB |
-| 全SQL実行機能のAOT | 665.25 KiB | 122.52 KiB |
-| SQLパーサを含むFull | 769.08 KiB | 141.28 KiB |
+| tableなし・SELECTのみのAOT | 329.55 KiB | 66.30 KiB |
+| Vite既定構成・SELECTのみのAOT | 343.89 KiB | 68.60 KiB |
+| 実行専用CRUD AOT | 425.65 KiB | 83.61 KiB |
+| 標準APIの最小CRUD AOT | 451.50 KiB | 87.11 KiB |
+| Vite plugin既定構成のCRUD AOT | 454.54 KiB | 88.25 KiB |
+| 主キー索引・optimizerありのCRUD AOT | 480.27 KiB | 91.79 KiB |
+| Baseline | 772.28 KiB | 144.67 KiB |
+| 全SQL実行機能のAOT | 915.11 KiB | 166.30 KiB |
+| SQLパーサを含むFull | 1053.69 KiB | 191.52 KiB |
 
-2026-11-20（JST）、OXCでminifyし、Brotli quality 11で計測。1 KiB = 1,024 bytes。SELECTのみのcatalogはtableなしのbind付きSELECTです。CRUDのcatalogは1テーブルのINSERT・主キーSELECT・UPDATE・DELETEの4文です。最小SELECTと最小CRUDでは任意の主キー索引とoptimizerを無効にし、主キー制約は維持します。実行専用版は4 exportに絞り、文単位のatomic性を維持します。Vite構成は既定の索引・optimizerを有効にした実行専用APIです。標準APIのCRUD構成にはsnapshot・restore・clone・delta・prepared handleも残ります。全SQL実行機能のAOTはSQLite/LTX出力を省いています。
+2026-12-22（JST）、OXCでminifyし、Brotli quality 11で計測。1 KiB = 1,024 bytes。SELECTのみのcatalogはtableなしのbind付きSELECTです。CRUDのcatalogは1テーブルのINSERT・主キーSELECT・UPDATE・DELETEの4文です。最小SELECTと最小CRUDでは任意の主キー索引とoptimizerを無効にし、主キー制約は維持します。実行専用版は4 exportに絞り、文単位のatomic性を維持します。Vite構成は既定の索引・optimizerを有効にした実行専用APIです。標準APIのCRUD構成にはsnapshot・restore・clone・delta・prepared handleも残ります。全SQL実行機能のAOTはSQLite/LTX出力を省いています。
 
-実行専用版は`apiCapabilities: []`を指定し、生成runtimeを`@mizchi/sqlike/aot/core`の`openAotExecutor`へ注入します。[公開APIの選択方法](docs/build-targets.md#aotの公開apiを選ぶ)。実行専用CRUDのJSエンジンとhostの合計は**335.00 KiB / Brotli 66.85 KiB**で、catalogデータは別です。
+実行専用版は`apiCapabilities: []`を指定し、生成runtimeを`@mizchi/sqlike/aot/core`の`openAotExecutor`へ注入します。[公開APIの選択方法](docs/build-targets.md#aotの公開apiを選ぶ)。実行専用CRUDのJSエンジンとhostの合計は**427.81 KiB / Brotli 84.39 KiB**で、catalogデータは別です。
 
 [最小JSの比較](measurements/aot-minimum-current.json) · [CRUDの測定値](measurements/sqlike-crud-size-current.json) · [entry別の測定値](measurements/sqlike-entrypoints-current.json) · [Wasmサイズ・ビルド設定](docs/internal/sqlike-build-contract.md#エンジン単体のサイズ)。`just explore-aot-size`、`just measure-crud-size`、`just measure-entrypoints`で再現できます。
 
@@ -63,7 +63,7 @@ baselineでは、整数・文字列・浮動小数点の`format / printf`、`uni
 
 ブラウザ向けの公開entryをOxcでminifyした配布物の合計です。JSローダー・分割chunk・生成されるWorker・Wasmを含み、Brotliは各ファイルをquality 11で圧縮して合算しています。1 KiB = 1,024 bytes。Wasmはrelease出力を使用します。
 
-SQLikeは0.2.0ソースで計測しています。通常SQLはJS / Wasmともfullを使い、JSON・CTE・windowの実行を確認しています。[段階的な互換機能の導入](docs/internal/staged-sqlite-compatibility.md)に追加内容とサイズ差を記録します。
+SQLikeは0.3.0ソースで計測しています。通常SQLはJS / Wasmともfullを使い、JSON・CTE・windowの実行を確認しています。[段階的な互換機能の導入](docs/internal/staged-sqlite-compatibility.md)に追加内容とサイズ差を記録します。
 
 [![10構成のバンドルサイズ。青はBrotli、灰色はminify後の未圧縮サイズ。小さいほど軽量。](docs/images/bundle-size.png)](docs/images/bundle-size.png)
 
@@ -77,14 +77,14 @@ SQLikeは0.2.0ソースで計測しています。通常SQLはJS / Wasmともful
 <!-- bundle-size:start -->
 | ビルド | minified・未圧縮 | Brotli |
 | --- | ---: | ---: |
-| SQLike 0.2.0 (source) / 通常SQL・full / JS | 773.74 KiB | 142.52 KiB |
-| SQLike 0.2.0 (source) / 通常SQL・full / Wasm GC | 688.12 KiB | 211.73 KiB |
-| SQLike 0.2.0 (source) / 事前定義・全実行機能 / JS | 669.19 KiB | 127.06 KiB |
-| SQLike 0.2.0 (source) / 事前定義・全実行機能 / Wasm GC | 598.61 KiB | 185.83 KiB |
-| SQLike 0.2.0 (source) / 事前定義・JSON・日時・windowなし / JS | 636.09 KiB | 120.55 KiB |
-| SQLike 0.2.0 (source) / 事前定義・JSON・日時・windowなし / Wasm GC | 571.48 KiB | 177.10 KiB |
-| SQLike 0.2.0 (source) / 事前定義・主キー索引のみ / JS | 526.39 KiB | 101.86 KiB |
-| SQLike 0.2.0 (source) / 事前定義・主キー索引のみ / Wasm GC | 477.92 KiB | 149.66 KiB |
+| SQLike 0.3.0 (source) / 通常SQL・full / JS | 1059.23 KiB | 193.36 KiB |
+| SQLike 0.3.0 (source) / 通常SQL・full / Wasm GC | 942.02 KiB | 288.42 KiB |
+| SQLike 0.3.0 (source) / 事前定義・全実行機能 / JS | 918.37 KiB | 170.96 KiB |
+| SQLike 0.3.0 (source) / 事前定義・全実行機能 / Wasm GC | 820.82 KiB | 252.41 KiB |
+| SQLike 0.3.0 (source) / 事前定義・JSON・日時・windowなし / JS | 876.40 KiB | 162.61 KiB |
+| SQLike 0.3.0 (source) / 事前定義・JSON・日時・windowなし / Wasm GC | 790.24 KiB | 241.98 KiB |
+| SQLike 0.3.0 (source) / 事前定義・主キー索引のみ / JS | 746.37 KiB | 141.56 KiB |
+| SQLike 0.3.0 (source) / 事前定義・主キー索引のみ / Wasm GC | 676.09 KiB | 210.04 KiB |
 | sqlite-wasm 3.54.1-build1 | 1313.74 KiB | 462.33 KiB |
 | Turso 0.8.3 | 11709.66 KiB | 2675.96 KiB |
 <!-- bundle-size:end -->
@@ -103,7 +103,7 @@ SQLikeは0.2.0ソースで計測しています。通常SQLはJS / Wasmともful
 
 ### catalogから絞ったランタイム
 
-この節は0.2.0ソースのcatalogエンジン単体です。上のbrowser配布物の合計とは範囲が異なります。
+この節は0.3.0ソースのcatalogエンジン単体です。上のbrowser配布物の合計とは範囲が異なります。
 
 schemaとクエリが固定されている場合、AOTと事前定義版ではcatalogに必要な実装だけを残せます。AOTはJSONのプログラム定義、`defined`はバイナリ定義を読み込みます。各比較で、意味上の機能・公開exports・主キー索引の設定を揃えています。
 
@@ -119,18 +119,18 @@ schemaとクエリが固定されている場合、AOTと事前定義版ではca
 <!-- catalog-runtime-size:start -->
 | Catalog / モード | minified JS | JS Brotli | release Wasm | Wasm Brotli |
 | --- | ---: | ---: | ---: | ---: |
-| 読取専用 / AOT | 361.14 KiB | 69.88 KiB | 327.07 KiB | 104.12 KiB |
-| 読取専用 / defined | 355.31 KiB | 69.42 KiB | 318.56 KiB | 102.40 KiB |
-| GLOB + char / AOT | 338.92 KiB | 66.73 KiB | 308.25 KiB | 98.62 KiB |
-| GLOB + char / defined | 332.74 KiB | 66.38 KiB | 299.75 KiB | 96.88 KiB |
-| JSON生成 / AOT | 343.13 KiB | 67.51 KiB | 311.05 KiB | 99.35 KiB |
-| JSON生成 / defined | 336.95 KiB | 66.87 KiB | 302.31 KiB | 97.80 KiB |
-| 入れ子JSON / AOT | 347.87 KiB | 68.18 KiB | 314.86 KiB | 100.55 KiB |
-| 入れ子JSON / defined | 341.71 KiB | 67.67 KiB | 306.38 KiB | 98.70 KiB |
-| 再帰CTE＋JSON集約 / AOT | 397.89 KiB | 76.11 KiB | 360.78 KiB | 113.39 KiB |
-| 再帰CTE＋JSON集約 / defined | 391.92 KiB | 75.83 KiB | 352.15 KiB | 111.75 KiB |
-| Notes CRUD / AOT | 422.78 KiB | 80.75 KiB | 381.22 KiB | 120.25 KiB |
-| Notes CRUD / defined | 413.75 KiB | 80.46 KiB | 369.08 KiB | 118.21 KiB |
+| 読取専用 / AOT | 425.55 KiB | 81.88 KiB | 389.20 KiB | 123.66 KiB |
+| 読取専用 / defined | 418.76 KiB | 81.42 KiB | 380.09 KiB | 121.78 KiB |
+| GLOB + char / AOT | 397.84 KiB | 77.64 KiB | 367.51 KiB | 117.04 KiB |
+| GLOB + char / defined | 390.82 KiB | 77.13 KiB | 359.28 KiB | 115.27 KiB |
+| JSON生成 / AOT | 402.38 KiB | 78.26 KiB | 371.32 KiB | 117.81 KiB |
+| JSON生成 / defined | 395.36 KiB | 77.71 KiB | 362.04 KiB | 116.03 KiB |
+| 入れ子JSON / AOT | 407.44 KiB | 79.00 KiB | 375.68 KiB | 119.08 KiB |
+| 入れ子JSON / defined | 400.43 KiB | 78.42 KiB | 366.40 KiB | 117.45 KiB |
+| 再帰CTE＋JSON集約 / AOT | 479.55 KiB | 91.01 KiB | 439.42 KiB | 137.81 KiB |
+| 再帰CTE＋JSON集約 / defined | 472.66 KiB | 90.57 KiB | 430.20 KiB | 136.23 KiB |
+| Notes CRUD / AOT | 519.18 KiB | 98.37 KiB | 473.00 KiB | 148.71 KiB |
+| Notes CRUD / defined | 508.96 KiB | 97.73 KiB | 461.13 KiB | 146.23 KiB |
 <!-- catalog-runtime-size:end -->
 
 </details>
@@ -141,7 +141,7 @@ catalogは主キー検索、GLOB / char、JSON生成、入れ子JSON、再帰CTE
 
 ## SQLiteとの速度比較
 
-以下の汎用workloadは0.2.0ソースで計測しています。[IN SELECT](docs/internal/in-select-performance.md)と[UPDATE FROM](docs/internal/update-from.md)は、10万行を含む新しい計測を別に記録しています。
+以下の汎用workloadは0.3.0ソースで計測しています。[IN SELECT](docs/internal/in-select-performance.md)と[UPDATE FROM](docs/internal/update-from.md)は、10万行を含む新しい計測を別に記録しています。
 
 5,000行のテーブルでの**μs/操作**（小さいほど高速）、ウォームアップ後7サンプルの中央値です。通常SQLは毎回SQLをパース・prepareし、prepared列はSQLiteのstatementを再利用します。
 
@@ -157,18 +157,18 @@ catalogは主キー検索、GLOB / char、JSON生成、入れ子JSON、再帰CTE
 <!-- sqlite-benchmark:start -->
 | 処理 | SQLike JS・通常SQL | SQLike Wasm GC・通常SQL | SQLite WASM・通常SQL | SQLite WASM・prepared |
 | --- | ---: | ---: | ---: | ---: |
-| 主キーで1行検索 | 36.84 | 11.34 | 4.03 | 1.61 |
-| 存在しない主キーの検索 | 33.42 | 10.22 | 2.73 | 0.51 |
-| 二次索引の範囲検索・10行 | 50.83 | 13.88 | 15.61 | 11.16 |
-| ORDER BY id LIMIT 10 | 45.53 | 10.65 | 13.14 | 10.05 |
-| sum(n), count(*) | 98.51 | 57.31 | 116.28 | 112.42 |
-| 全5,000行取得 | 1,814.29 | 1,988.00 | 4,840.00 | 4,763.64 |
-| 索引列の更新＋範囲10行取得 | 71.89 | 19.67 | 20.15 | 12.96 |
+| 主キーで1行検索 | 114.35 | 33.92 | 11.40 | 3.67 |
+| 存在しない主キーの検索 | 137.04 | 29.05 | 7.40 | 1.17 |
+| 二次索引の範囲検索・10行 | 218.37 | 41.77 | 39.82 | 29.68 |
+| ORDER BY id LIMIT 10 | 198.49 | 30.66 | 36.01 | 26.83 |
+| sum(n), count(*) | 332.77 | 101.05 | 228.90 | 218.50 |
+| 全5,000行取得 | 4,041.67 | 4,707.69 | 11,920.00 | 11,940.00 |
+| 索引列の更新＋範囲10行取得 | 414.04 | 57.56 | 53.71 | 34.56 |
 <!-- sqlite-benchmark:end -->
 
 </details>
 
-2026-11-20（JST）、Apple M5 / macOS arm64 / Chromium 158.0.8127.18で計測。SQLike 0.2.0ソースのMoonBit release出力（JSはminify前）と、SQLite WASM 3.54.1を同じページ内のインメモリDBで実行しています。
+2026-12-22（JST）、Linux x64のcloud container（Intel Xeon @ 2.10GHz・4 vCPU）/ Chromium 158.0.8127.88で計測。0.2.0の値はApple M5 / macOSでの計測なので比べられません。SQLike 0.3.0ソースのMoonBit release出力（JSはminify前）と、SQLite WASM 3.54.1を同じページ内のインメモリDBで実行しています。
 
 主キー・二次索引はウォーム状態です。更新の行は索引列の値を交互に変更し、その後の範囲検索までを含みます。結果の型変換と復号を含むエンジンAPIの比較で、host wrapper、起動・Wasmコンパイル、IndexedDB、通信は含みません。計測前後にnative SQLite由来の期待値と更新結果を照合しています。
 
@@ -289,12 +289,12 @@ Drizzleは任意のentryです。通常のSQLや固定schemaの実行だけな�
 Mooncakesの2モジュールを単独で使えます。
 
 ```sh
-moon add mizchi/sqlike@0.2.0
-moon add mizchi/litestream@0.2.0
+moon add mizchi/sqlike@0.3.0
+moon add mizchi/litestream@0.3.0
 ```
 
 [SQLikeのAPI](packages/sqlike/README.md) / [LitestreamのAPI](packages/litestream/README.md)
 
 MIT License。[リリース](https://github.com/mizchi/sqlike/releases) / [ユーザー向けガイド](docs/README.md) / [開発者向けドキュメント](docs/internal/README.md)
 
-10万行の汎用チャートは2026-11-17・entry分割前のsnapshotです。0.2.0の定常速度を示すものではありません。
+10万行の汎用チャートは2026-11-17・entry分割前のsnapshotです。0.2.0・0.3.0の定常速度を示すものではありません。
