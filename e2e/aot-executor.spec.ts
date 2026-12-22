@@ -17,7 +17,7 @@ const catalog = {
   ],
 };
 for (const target of ["js", "wasm"] as const) {
-  test(`execute-only ${target} runs offline with four exports and atomic rejection`, async ({
+  test(`execute-only ${target} runs offline with five exports and atomic rejection`, async ({
     page,
     context,
   }) => {
@@ -31,7 +31,7 @@ for (const target of ["js", "wasm"] as const) {
         optimizers: [],
         targets: [target === "js" ? "js" : "wasm-gc"],
       });
-      expect(built.exports).toHaveLength(4);
+      expect(built.exports).toHaveLength(5);
       const host = JSON.stringify(resolve("src/sqlike-aot-executor.ts"));
       const entry = join(dir, "entry.ts");
       await writeFile(
