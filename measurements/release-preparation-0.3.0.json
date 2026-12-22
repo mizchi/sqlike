@@ -57,7 +57,8 @@
     "compatibilityWith020": {
       "status": "passed",
       "package": "@mizchi/sqlike@0.2.0 (npm)"
-    }
+    },
+    "sizeGrowthAgainst020": "accepted for 0.3.0"
   },
   "archives": [
     {
@@ -101,7 +102,6 @@
   },
   "pending": [
     "Fresh Linux CI on the final release commit",
-    "Decision on the size growth against 0.2.0",
     "just release-pack with the owner's Mooncakes login",
     "npm Trusted Publishing settings check",
     "Tag, npm OIDC and Mooncakes publication, registry consumers, provenance and GitHub Release"

@@ -56,6 +56,6 @@ Checked with `@mizchi/sqlike@0.2.0` from npm and the 0.3.0 npm build:
 
 ## Before publication
 
-Decide on the size results above. Review and merge the release-preparation PR after its four Linux CI jobs pass on the final commit. Run `just release-pack` with the owner's Mooncakes login and check the npm Trusted Publishing settings.
+The size growth above was accepted for 0.3.0 on December 22. Review and merge the release-preparation PR after its four Linux CI jobs pass on the final commit. Run `just release-pack` with the owner's Mooncakes login and check the npm Trusted Publishing settings.
 
 Tag creation and push, npm OIDC publication, Mooncakes publication, anonymous registry consumers, provenance and GitHub Release assets are publication steps. Record their actual results separately after they run. Do not reuse 0.2.0 publication evidence as proof that 0.3.0 has shipped.
