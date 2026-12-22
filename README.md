@@ -88,14 +88,14 @@ The horizontal axis is logarithmic: each tick doubles the size. Labels show KiB.
 <!-- bundle-size:start -->
 | Build | minified, uncompressed | Brotli |
 | --- | ---: | ---: |
-| SQLike 0.3.0 (source) / Full SQL / JS | 1059.23 KiB | 193.36 KiB |
-| SQLike 0.3.0 (source) / Full SQL / Wasm GC | 942.02 KiB | 288.42 KiB |
-| SQLike 0.3.0 (source) / Predefined, all execution features / JS | 918.37 KiB | 170.96 KiB |
-| SQLike 0.3.0 (source) / Predefined, all execution features / Wasm GC | 820.82 KiB | 252.41 KiB |
-| SQLike 0.3.0 (source) / Predefined, no JSON/date/window / JS | 876.40 KiB | 162.61 KiB |
-| SQLike 0.3.0 (source) / Predefined, no JSON/date/window / Wasm GC | 790.24 KiB | 241.98 KiB |
-| SQLike 0.3.0 (source) / Predefined, primary-key index only / JS | 746.37 KiB | 141.56 KiB |
-| SQLike 0.3.0 (source) / Predefined, primary-key index only / Wasm GC | 676.09 KiB | 210.04 KiB |
+| SQLike 0.3.0 (source) / Full SQL / JS | 1061.62 KiB | 193.81 KiB |
+| SQLike 0.3.0 (source) / Full SQL / Wasm GC | 943.42 KiB | 288.63 KiB |
+| SQLike 0.3.0 (source) / Predefined, all execution features / JS | 920.76 KiB | 171.39 KiB |
+| SQLike 0.3.0 (source) / Predefined, all execution features / Wasm GC | 821.65 KiB | 252.40 KiB |
+| SQLike 0.3.0 (source) / Predefined, no JSON/date/window / JS | 878.78 KiB | 163.39 KiB |
+| SQLike 0.3.0 (source) / Predefined, no JSON/date/window / Wasm GC | 791.62 KiB | 242.14 KiB |
+| SQLike 0.3.0 (source) / Predefined, primary-key index only / JS | 748.72 KiB | 141.85 KiB |
+| SQLike 0.3.0 (source) / Predefined, primary-key index only / Wasm GC | 678.45 KiB | 211.29 KiB |
 | sqlite-wasm 3.54.1-build1 | 1313.74 KiB | 462.33 KiB |
 | Turso 0.8.3 | 11709.66 KiB | 2675.96 KiB |
 <!-- bundle-size:end -->
@@ -130,18 +130,18 @@ These are **engine files only**, excluding the host, IndexedDB wrappers, schema/
 <!-- catalog-runtime-size:start -->
 | Catalog / mode | Minified JS | JS Brotli | Release Wasm | Wasm Brotli |
 | --- | ---: | ---: | ---: | ---: |
-| Read only / AOT | 425.55 KiB | 81.88 KiB | 389.20 KiB | 123.66 KiB |
-| Read only / defined | 418.76 KiB | 81.42 KiB | 380.09 KiB | 121.78 KiB |
-| GLOB + char / AOT | 397.84 KiB | 77.64 KiB | 367.51 KiB | 117.04 KiB |
-| GLOB + char / defined | 390.82 KiB | 77.13 KiB | 359.28 KiB | 115.27 KiB |
-| JSON construction / AOT | 402.38 KiB | 78.26 KiB | 371.32 KiB | 117.81 KiB |
-| JSON construction / defined | 395.36 KiB | 77.71 KiB | 362.04 KiB | 116.03 KiB |
-| Nested JSON / AOT | 407.44 KiB | 79.00 KiB | 375.68 KiB | 119.08 KiB |
-| Nested JSON / defined | 400.43 KiB | 78.42 KiB | 366.40 KiB | 117.45 KiB |
-| Recursive CTE + JSON aggregate / AOT | 479.55 KiB | 91.01 KiB | 439.42 KiB | 137.81 KiB |
-| Recursive CTE + JSON aggregate / defined | 472.66 KiB | 90.57 KiB | 430.20 KiB | 136.23 KiB |
-| Notes CRUD / AOT | 519.18 KiB | 98.37 KiB | 473.00 KiB | 148.71 KiB |
-| Notes CRUD / defined | 508.96 KiB | 97.73 KiB | 461.13 KiB | 146.23 KiB |
+| Read only / AOT | 414.56 KiB | 80.16 KiB | 376.42 KiB | 120.17 KiB |
+| Read only / defined | 400.46 KiB | 78.42 KiB | 360.73 KiB | 116.42 KiB |
+| GLOB + char / AOT | 379.91 KiB | 74.25 KiB | 350.29 KiB | 111.69 KiB |
+| GLOB + char / defined | 365.59 KiB | 72.65 KiB | 334.22 KiB | 107.59 KiB |
+| JSON construction / AOT | 384.45 KiB | 74.96 KiB | 353.04 KiB | 112.65 KiB |
+| JSON construction / defined | 370.13 KiB | 73.24 KiB | 336.98 KiB | 108.55 KiB |
+| Nested JSON / AOT | 389.52 KiB | 75.71 KiB | 357.40 KiB | 113.79 KiB |
+| Nested JSON / defined | 375.20 KiB | 74.02 KiB | 341.54 KiB | 109.98 KiB |
+| Recursive CTE + JSON aggregate / AOT | 480.50 KiB | 91.25 KiB | 439.26 KiB | 138.22 KiB |
+| Recursive CTE + JSON aggregate / defined | 473.62 KiB | 90.70 KiB | 430.13 KiB | 136.43 KiB |
+| Notes CRUD / AOT | 520.45 KiB | 98.81 KiB | 474.15 KiB | 149.19 KiB |
+| Notes CRUD / defined | 510.24 KiB | 98.02 KiB | 461.20 KiB | 146.93 KiB |
 <!-- catalog-runtime-size:end -->
 
 </details>
@@ -168,13 +168,13 @@ Each panel starts at zero and uses its own scale. Bars show medians; whiskers sh
 <!-- sqlite-benchmark:start -->
 | Workload | SQLike JS, SQL | SQLike Wasm GC, SQL | SQLite WASM, SQL | SQLite WASM, prepared |
 | --- | ---: | ---: | ---: | ---: |
-| Primary-key lookup | 114.35 | 33.92 | 11.40 | 3.67 |
-| Missing primary key | 137.04 | 29.05 | 7.40 | 1.17 |
-| Indexed range · 10 rows | 218.37 | 41.77 | 39.82 | 29.68 |
-| ORDER BY id · LIMIT 10 | 198.49 | 30.66 | 36.01 | 26.83 |
-| SUM + COUNT · 5,000 rows | 332.77 | 101.05 | 228.90 | 218.50 |
-| Fetch all 5,000 rows | 4,041.67 | 4,707.69 | 11,920.00 | 11,940.00 |
-| Indexed UPDATE + range read | 414.04 | 57.56 | 53.71 | 34.56 |
+| Primary-key lookup | 28.42 | 19.95 | 9.75 | 3.18 |
+| Missing primary key | 22.78 | 17.44 | 6.32 | 1.19 |
+| Indexed range · 10 rows | 47.53 | 32.17 | 37.16 | 24.95 |
+| ORDER BY id · LIMIT 10 | 33.28 | 20.28 | 28.47 | 22.76 |
+| SUM + COUNT · 5,000 rows | 221.77 | 84.79 | 200.93 | 190.99 |
+| Fetch all 5,000 rows | 4,216.67 | 4,550.00 | 11,280.00 | 11,400.00 |
+| Indexed UPDATE + range read | 65.92 | 39.34 | 47.64 | 24.69 |
 <!-- sqlite-benchmark:end -->
 
 </details>

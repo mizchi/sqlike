@@ -1,6 +1,6 @@
 {
   "format": "sqlike-aot-minimum@1",
-  "measuredAt": "2026-12-22T13:40:29.573Z",
+  "measuredAt": "2026-12-22T16:49:35.974Z",
   "node": "v24.22.2",
   "moon": "moon 0.1.20261117 (eb64713 2026-11-17)\nmoonc v0.10.21+06da1ed44 (2026-11-16)\nmoonc moonrun 0.1.20261117 (eb64713 2026-11-17)",
   "scope": "JS engine with four portable execute exports. OXC minified and per-file Brotli quality 11. hostBundle includes the execute-only host; both exclude catalog, Vite client metadata and application code. crud-vite-default uses the Vite plugin's default engine selection. Largest functions are unminified function-body bytes, not additive compressed attribution.",
@@ -26,7 +26,7 @@
     "packages/litestream/src/safety_test.mbt": "6f3f4eeba64ca1fb089c70d6f6a0f1c601197cc1bfd188700c42dba07967f97f",
     "packages/litestream/src/sql.mbt": "af1388fbf3ffa5629d87ccdfff2b452a270dbfd882fb489444bd1ee9a7896680",
     "packages/sqlike/moon.mod": "a76933524857f9f8c3ddafb0fdcf9a46fcc3b86d8ce03dce179b42adde4457be",
-    "packages/sqlike/src/aot/engine.mbt": "a5953439e3e6002d740038246fb18b11631acaa1698e5206adf2ef76d56b91ec",
+    "packages/sqlike/src/aot/engine.mbt": "32a453c7a0458faa445c7e7e21de2e09d11115b9b14bc03e676a380979128ecb",
     "packages/sqlike/src/aot/moon.pkg": "3f409d21e072cbfc6326d2345f13f620c1d14b1f104b4cbb2e8f9e6a39e00def",
     "packages/sqlike/src/compiler/compiler.mbt": "238f759b0b52c787ae991c6c704472cb79732f67818f164654aff9e9b362c046",
     "packages/sqlike/src/compiler/moon.pkg": "67f8aa9c0ad5655b057f6005ff1f1fc830519afb2076002456bf71b9b8e195f8",
@@ -34,7 +34,7 @@
     "packages/sqlike/src/defined-sqlite/moon.pkg": "5ff9c6d296335f429aed02079b56f04c032eca6267d0a227195f2dd6fb998548",
     "packages/sqlike/src/defined/defined.mbt": "56e66d335ca011c26995ee60d56bb8a43201337fd006fbf72ff3895741a9a47b",
     "packages/sqlike/src/defined/moon.pkg": "cbc37e3934e4ae4fc3dc7b9466de10e2e12aa90e8126fe5b0fe6ce325a9f659b",
-    "packages/sqlike/src/engine.mbt": "80110920b137edfad9ec9dc3486a4b41e26dbffce29585f29822df9ad158c7e9",
+    "packages/sqlike/src/engine.mbt": "06028af1bcd047289e937f651b6194de15236447f3fa350e2a3018338bd2e6f5",
     "packages/sqlike/src/experimental-aot-typed/aot.mbt": "d7a563a9391fb009b008c5ad7aff04d98a19c638e8e95ed85c8240f4db50d80f",
     "packages/sqlike/src/experimental-aot-typed/moon.pkg": "e6f68170c7f945e793bf941668789118e25d4c486830ba61cccfcb55df2a0c80",
     "packages/sqlike/src/experimental-typed/moon.pkg": "bd81be00351ab4af79a9ac8ce7565104d87e54aada87dcba02583492238ae936",
@@ -78,7 +78,7 @@
     "packages/sqlike/src/full/datetime.mbt": "bf7c6b6983cfc2fe0e17dc74c26de270c5414203d982a5bec53f2ebf33459d59",
     "packages/sqlike/src/full/delete_cache_wbtest.mbt": "e83f1556868e9eef124d00cfa528f60c5a4fd58a74c2fe2f582ec17b2efe304a",
     "packages/sqlike/src/full/evaluate.mbt": "bfa9c7512a9653e3e8f590c8ab2a2a5d39d9fbbe126de7f215e1f2a5f5c82498",
-    "packages/sqlike/src/full/execute.mbt": "9a1c81114027b6abb342b78c8784f5b899b9a84182656b5dbd3cd5ebc80093e6",
+    "packages/sqlike/src/full/execute.mbt": "658dad59eb7fd97f4d7556633cb6943300c5776822edcf8f18468e78a07e9533",
     "packages/sqlike/src/full/experimental_rows.mbt": "248afbc52749bbfde91ad8a59e06e5fb0f2019cb8449ac8070a11aafcc0167fc",
     "packages/sqlike/src/full/feature_config.mbt": "f9c27f8130dbe8ad2508fcb40f002952410c0d56b9640a579d072796c453b680",
     "packages/sqlike/src/full/feature_validation.mbt": "a109a78a0ca80b263485fcaa039a206abaa9f79ddd6bcae65489da62a00ffdc1",
@@ -119,24 +119,24 @@
     "packages/sqlike/src/full/math_rounding.mbt": "51eeeed48fdc28f2e8db9900dafdf26bf411296c1be8ba9a42a0c4ee2267ed8a",
     "packages/sqlike/src/full/migration.mbt": "0aa6605b1b74e668610ae1fb546d64404ea515e573169e731f0b8dfd22156fd6",
     "packages/sqlike/src/full/migration_sql.mbt": "cb9e8604ff9885ddc9c7a9604676eadf53d64d413c030b023f4107daac6290ee",
-    "packages/sqlike/src/full/model.mbt": "c9d2f4a80c9dd61fad70345118ee18722997c1ae6dcf6d8e4c44e5c1db19dc99",
+    "packages/sqlike/src/full/model.mbt": "90522382dd94caaa1085040ca33f302a11f267a1bdf0dcdf8194a22f2685aa0f",
     "packages/sqlike/src/full/moon.pkg": "3e4e3df727879a7ac719b97f101b88c2c5325a94c256ea7da91f3d2d7382557c",
-    "packages/sqlike/src/full/optimization_wbtest.mbt": "612f870958611e4f7c499e8fd0ea445c0e1181f629001afc157cd2970d819201",
+    "packages/sqlike/src/full/optimization_wbtest.mbt": "a1ad272d52b8602109c47e91be0b0445902bdacad31849c71e8e5fc94a476d6e",
     "packages/sqlike/src/full/optimizer_config.mbt": "6d48c31a353f558cbb538f7cb9cf2ebcae85d375e57c1526d0925cca65bd5983",
     "packages/sqlike/src/full/ordering.mbt": "4f70b041ade37d660feec636bafe8fced7265b1eeacc85897073c17e9ec65e47",
     "packages/sqlike/src/full/outer_reference.mbt": "5b6ea6b70adb6094e2569cca27d7a1a6433b084532b3d80bff2e19f3d9608f5f",
-    "packages/sqlike/src/full/output_policy.mbt": "e72184e359b913a044445ba70920cdfe8aaff1c577b4eaf53e9c1b48896a9441",
+    "packages/sqlike/src/full/output_policy.mbt": "45f72b842876585a54609bd214c848976ba123919db90a4d152d5ed560f5ad91",
     "packages/sqlike/src/full/parser.mbt": "a798818db3cc17ccd782c7526e94900c68a6a047626caea408b067110bc2b981",
     "packages/sqlike/src/full/persistence.mbt": "2a575a3686435091c7b9f88d4c25477c2b24626dd163e803c73eb6afdbfbdbb6",
     "packages/sqlike/src/full/persistence_edits.mbt": "5fd7866411361b1da3de3f7dcb110c5136193a6fc8032a6b0206e2dc8e57fc3e",
     "packages/sqlike/src/full/persistence_wbtest.mbt": "3d981dac002f117107f4b60a6397807dcaff5b8a15d45ec3b96388ca83be3344",
     "packages/sqlike/src/full/prepare.mbt": "bcaee333cee938afe1d57febe1f6698dd070a9261e59bc7e5567144615d5ed1b",
-    "packages/sqlike/src/full/prepared.mbt": "8337a9187d67e56cdc7ee02f77e48a14f61188bd5ff8eff6bb4fdef7bce2c625",
+    "packages/sqlike/src/full/prepared.mbt": "c6ce509ae3c11e92a524ffd741e4e288fc920010cfd88d2bffcdf38021a7a194",
     "packages/sqlike/src/full/prepared_selection_wbtest.mbt": "b4624c89bae3b7181f1444cd251556e054453bed98062bd5b6a19d151977c209",
     "packages/sqlike/src/full/prepared_update_wbtest.mbt": "04f0818b13d3ce4a1b291e8431082cad72efcbc85af516f77b4fdd26d730a191",
     "packages/sqlike/src/full/primary_index.mbt": "cfd15923254f35d60d3e8011327c4f3b00f57d61a0c6db79bacacca3c6fc6ae6",
     "packages/sqlike/src/full/program_compiler.mbt": "375c55b0a82a55b12309bfb57108705a63394f50002fa81158c049a32c4f23d8",
-    "packages/sqlike/src/full/query.mbt": "2e43531749283c663050bdcae479a36b7c0bdec511a1b3316a76e85f4b37bfec",
+    "packages/sqlike/src/full/query.mbt": "580e210aaffd4816603721678d2a0b6561f58511739d08b70363a53aca48ee5f",
     "packages/sqlike/src/full/query_plan.mbt": "939652f7bf35713741706437ac38393e213a65b6470a4d35e0951f965b7e3f4a",
     "packages/sqlike/src/full/random_source.mbt": "e235f431f20e85f303de39745f0647c36053694400dc962a4ccf2b0b348aff17",
     "packages/sqlike/src/full/random_statement.mbt": "b83843288b3612cc54ce9788f9adabb394974f174e8c5a56342f5d41990d177a",
@@ -171,14 +171,14 @@
     "packages/sqlike/src/full/transaction.mbt": "292c4ca81c1a586d7bf6f46b2dbdc010defdcf1e3550ba93588131073c1efa33",
     "packages/sqlike/src/full/trigger.mbt": "6f0f6061a7f2c26b574c209350bed2be39dc132d3b72c4bc4660bb1d74949acb",
     "packages/sqlike/src/full/trigger_wbtest.mbt": "54bd11584824c53d3d94ce5bb5baf36555bbb262850fbd026aea225c9812c49b",
-    "packages/sqlike/src/full/update.mbt": "5bc4fc9bd2ca984bea81d057a90f2195ae32e71063bfebe7cc1c0540ee5f0752",
-    "packages/sqlike/src/full/update_from.mbt": "2ffaaff610652f688a16f8bd529716662f6340b3d0890b81f71673fb9f9c6d3b",
+    "packages/sqlike/src/full/update.mbt": "4c57f4f6ecdde496ae3a175893c1af88c7f09141eed32bafe080e65d012cb973",
+    "packages/sqlike/src/full/update_from.mbt": "a81398cd5f4dd2f9b2222cd3f0a60606f32fc590ec9f96cb9d30ef3dc2cb595a",
     "packages/sqlike/src/full/update_from_wbtest.mbt": "a32b967615bafaa2834c5f1f3b4e8d0753c22707c005469b215d89aa1cd71fe7",
     "packages/sqlike/src/full/update_row.mbt": "0602db700d45a4383f77c6a03a56973b6bf03c44e1ce750cca10af1518d75b58",
     "packages/sqlike/src/full/update_storage_wbtest.mbt": "0350af6aba1aedfe05c3273470cae7b6610ed0738f1a97d8deb5544ce5c41467",
     "packages/sqlike/src/full/update_with.mbt": "e395f63893172da175519fa7b0e30541384cf6f271b4c073b84412c8bb020358",
     "packages/sqlike/src/full/value.mbt": "4b4c11140167604ae71da8a3238207ca4c6c5b4d615cdf8b84cec9df81b70c20",
-    "packages/sqlike/src/full/where_terms.mbt": "d2bb231ff7daf8dc072aa39b32a3cde233cfad484410c6e058374c1befe759e1",
+    "packages/sqlike/src/full/where_terms.mbt": "42c84c19f65ccb4fd33071b2988e27bc6cc7219d3ee091534e547771b1bf9ebf",
     "packages/sqlike/src/full/window.mbt": "d4d3d16cd7ea85fea669450fe13380080a704b11bad6257636a5c9996c94db72",
     "packages/sqlike/src/full/window_order_wbtest.mbt": "09e498f7861800e84a3994ca7fd9904d3025ba78bfa0994a2ca5a337d9adc26d",
     "packages/sqlike/src/lsm/lsm.mbt": "9e88824dc0b449e7c15209beb7e0dc8fdf34aab5e77c405bf1ef6d5040aad924",
@@ -330,20 +330,20 @@
         "parts": []
       },
       "engine": {
-        "bytes": 337460,
-        "brotli": 67887,
-        "sha256": "c90089c80125bf2e2307fa10eb56ebcab16dc0d673c7cedd655c308097a5102c"
+        "bytes": 316894,
+        "brotli": 64171,
+        "sha256": "56ee20cf449e11ee349acde69624c73383c701d104ba5ddcce0065070a13ecbc"
       },
       "hostBundle": {
-        "bytes": 339637,
-        "brotli": 68667,
-        "sha256": "50166adc28343b9bd0957cbe9e3fc8c1ae3c896060ed947e5508db051c36ed89"
+        "bytes": 319075,
+        "brotli": 64876,
+        "sha256": "cb4f7c7bdab1056b850adc2be765d51eb57b954384044ee3d7198601d06f262d"
       },
-      "rawBytes": 1280917,
+      "rawBytes": 1182180,
       "rawGroups": {
         "mizchi6sqlike": {
-          "functions": 631,
-          "bytes": 612340
+          "functions": 604,
+          "bytes": 529187
         },
         "utf8": {
           "functions": 9,
@@ -354,18 +354,18 @@
           "bytes": 91206
         },
         "json": {
-          "functions": 468,
-          "bytes": 319393
+          "functions": 450,
+          "bytes": 302086
         },
         "other": {
           "functions": 342,
-          "bytes": 137820
+          "bytes": 140371
         }
       },
       "largestRawFunctions": [
         {
           "name": "_M0FP36mizchi6sqlike4full28select__relation__in_2einner",
-          "bytes": 26916
+          "bytes": 26502
         },
         {
           "name": "_M0FPC28encoding4utf821utf8__find__malformed",
@@ -377,11 +377,7 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full30resolve__result__names_2einner",
-          "bytes": 17169
-        },
-        {
-          "name": "_M0FP36mizchi6sqlike4full22constant__term_2einner",
-          "bytes": 15227
+          "bytes": 17150
         },
         {
           "name": "_M0FPC28internal7strconv15parse__inf__nan",
@@ -396,16 +392,8 @@
           "bytes": 11521
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full21aggregate__references",
-          "bytes": 10802
-        },
-        {
           "name": "_M0FP36mizchi6sqlike4full19function__collation",
           "bytes": 10243
-        },
-        {
-          "name": "_M0FP36mizchi6sqlike4full19propagated__columns",
-          "bytes": 10236
         },
         {
           "name": "_M0FP36mizchi6sqlike4full29validate__store__rows_2einner",
@@ -440,10 +428,6 @@
           "bytes": 8573
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full25reject__outer__aggregates",
-          "bytes": 8497
-        },
-        {
           "name": "_M0IP36mizchi6sqlike4full4ExprPC14json6ToJson8to__json",
           "bytes": 8022
         },
@@ -456,12 +440,28 @@
           "bytes": 7661
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full26resolved__expression__json",
-          "bytes": 7555
+          "name": "_M0FPC28internal7strconv26parse__decimal__from__view",
+          "bytes": 7380
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full17order__references",
-          "bytes": 7395
+          "name": "_M0FP36mizchi6sqlike4full11index__keys",
+          "bytes": 7307
+        },
+        {
+          "name": "_M0FP36mizchi6sqlike4full18sqlite__real__text",
+          "bytes": 7068
+        },
+        {
+          "name": "_M0MPC14json12ParseContext17lex__string__slow",
+          "bytes": 7034
+        },
+        {
+          "name": "_M0MPC14char4Char13is__printable",
+          "bytes": 6967
+        },
+        {
+          "name": "_M0FP36mizchi6sqlike4full26prepare__compiled__program",
+          "bytes": 6709
         }
       ]
     },
@@ -626,20 +626,20 @@
         ]
       },
       "engine": {
-        "bytes": 435863,
-        "brotli": 85619,
-        "sha256": "ad5ba1dd2e1127d1a6e68a53ddfa13b433ae6d6c5753da7889be9bdc627557cc"
+        "bytes": 423866,
+        "brotli": 83827,
+        "sha256": "4b9d7df19053d41fe343cde1ba5b07e4e5e040af312284df8b30fe489cd9f8fe"
       },
       "hostBundle": {
-        "bytes": 438075,
-        "brotli": 86411,
-        "sha256": "8b9c282e66992859ef7a2618d26a10e42072fa2c2832c50be5919810b415ff97"
+        "bytes": 426078,
+        "brotli": 84663,
+        "sha256": "2770bf10a2bd632ff36849306a41d2be1bc7f1a683611cee50f69d4e2c7d29fe"
       },
-      "rawBytes": 1706757,
+      "rawBytes": 1650530,
       "rawGroups": {
         "mizchi6sqlike": {
-          "functions": 899,
-          "bytes": 1000168
+          "functions": 895,
+          "bytes": 958182
         },
         "utf8": {
           "functions": 9,
@@ -650,38 +650,38 @@
           "bytes": 91206
         },
         "json": {
-          "functions": 490,
-          "bytes": 336037
+          "functions": 474,
+          "bytes": 318956
         },
         "other": {
-          "functions": 362,
-          "bytes": 149145
+          "functions": 365,
+          "bytes": 152023
         }
       },
       "largestRawFunctions": [
         {
           "name": "_M0FP36mizchi6sqlike4full28select__relation__in_2einner",
-          "bytes": 31669
+          "bytes": 31243
         },
         {
           "name": "_M0FP36mizchi6sqlike4full12insert__rows",
-          "bytes": 30957
+          "bytes": 30919
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full12insert__rowsN11insert__oneS14089",
-          "bytes": 23680
+          "name": "_M0FP36mizchi6sqlike4full12insert__rowsN11insert__oneS13415",
+          "bytes": 23661
         },
         {
           "name": "_M0FPC28encoding4utf821utf8__find__malformed",
           "bytes": 22329
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full15prepared__names",
-          "bytes": 18644
+          "name": "_M0FP36mizchi6sqlike4full15execute__update",
+          "bytes": 19190
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full15execute__update",
-          "bytes": 18300
+          "name": "_M0FP36mizchi6sqlike4full15prepared__names",
+          "bytes": 18549
         },
         {
           "name": "_M0FPC28internal7strconv17check__underscore",
@@ -689,7 +689,7 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full30resolve__result__names_2einner",
-          "bytes": 17175
+          "bytes": 17156
         },
         {
           "name": "_M0FP36mizchi6sqlike4full22constant__term_2einner",
@@ -697,7 +697,7 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full32execute__data__statement_2einner",
-          "bytes": 14579
+          "bytes": 14560
         },
         {
           "name": "_M0FPC28internal7strconv15parse__inf__nan",
@@ -712,8 +712,8 @@
           "bytes": 11521
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full21aggregate__references",
-          "bytes": 10821
+          "name": "_M0FP36mizchi6sqlike4full23prepare__update_2einner",
+          "bytes": 10945
         },
         {
           "name": "_M0FP36mizchi6sqlike4full25read__primary__directions",
@@ -732,10 +732,6 @@
           "bytes": 10177
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full23prepare__update_2einner",
-          "bytes": 9980
-        },
-        {
           "name": "_M0FP36mizchi6sqlike4full21find__index__conflict",
           "bytes": 9814
         },
@@ -745,7 +741,7 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full19substitute__aliases",
-          "bytes": 9540
+          "bytes": 9526
         },
         {
           "name": "_M0FPC28internal7strconv20parse__int64_2einner",
@@ -758,6 +754,10 @@
         {
           "name": "_M0MPC14json12ParseContext10lex__value",
           "bytes": 8932
+        },
+        {
+          "name": "_M0IP36mizchi6sqlike4full10StoreImagePC14json8FromJson10from__json",
+          "bytes": 8712
         }
       ]
     },
@@ -939,20 +939,20 @@
         ]
       },
       "engine": {
-        "bytes": 465450,
-        "brotli": 90364,
-        "sha256": "9b2d6fbbec25b226b5dd85b5f32de82c8a60106ec1d1c61bb1e3bfe37695fd0a"
+        "bytes": 453634,
+        "brotli": 88752,
+        "sha256": "fd8089c2625d195cba31272f5c13055d59360e626ce2979cd126f1891c9ef5bd"
       },
       "hostBundle": {
-        "bytes": 467660,
-        "brotli": 91251,
-        "sha256": "ad900a8ec1b93388aa06ae56e52e0591879d0e9164164aad535d84182c92cd21"
+        "bytes": 455844,
+        "brotli": 89432,
+        "sha256": "a0e25c3989863ef293bba33bc20be941ff49670e06abeb316f3d9b51add1da07"
       },
-      "rawBytes": 1847692,
+      "rawBytes": 1792031,
       "rawGroups": {
         "mizchi6sqlike": {
-          "functions": 923,
-          "bytes": 1081498
+          "functions": 922,
+          "bytes": 1042188
         },
         "utf8": {
           "functions": 9,
@@ -963,12 +963,12 @@
           "bytes": 91206
         },
         "json": {
-          "functions": 492,
-          "bytes": 340355
+          "functions": 475,
+          "bytes": 322179
         },
         "other": {
-          "functions": 436,
-          "bytes": 203095
+          "functions": 438,
+          "bytes": 204969
         }
       },
       "largestRawFunctions": [
@@ -978,27 +978,27 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full28select__relation__in_2einner",
-          "bytes": 31669
+          "bytes": 31243
         },
         {
           "name": "_M0FP36mizchi6sqlike4full12insert__rows",
-          "bytes": 30990
+          "bytes": 30952
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full12insert__rowsN11insert__oneS15401",
-          "bytes": 23713
+          "name": "_M0FP36mizchi6sqlike4full12insert__rowsN11insert__oneS14727",
+          "bytes": 23694
         },
         {
           "name": "_M0FPC28encoding4utf821utf8__find__malformed",
           "bytes": 22329
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full15prepared__names",
-          "bytes": 18776
+          "name": "_M0FP36mizchi6sqlike4full15execute__update",
+          "bytes": 19223
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full15execute__update",
-          "bytes": 18333
+          "name": "_M0FP36mizchi6sqlike4full15prepared__names",
+          "bytes": 18681
         },
         {
           "name": "_M0FPC28internal7strconv17check__underscore",
@@ -1006,7 +1006,7 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full30resolve__result__names_2einner",
-          "bytes": 17175
+          "bytes": 17156
         },
         {
           "name": "_M0FP36mizchi6sqlike4full22constant__term_2einner",
@@ -1014,7 +1014,7 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full32execute__data__statement_2einner",
-          "bytes": 14612
+          "bytes": 14593
         },
         {
           "name": "_M0FP36mizchi6sqlike4full21find__index__conflict",
@@ -1037,8 +1037,8 @@
           "bytes": 11521
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full21aggregate__references",
-          "bytes": 10821
+          "name": "_M0FP36mizchi6sqlike4full23prepare__update_2einner",
+          "bytes": 11011
         },
         {
           "name": "_M0FP36mizchi6sqlike4full25read__primary__directions",
@@ -1057,10 +1057,6 @@
           "bytes": 10177
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full23prepare__update_2einner",
-          "bytes": 10046
-        },
-        {
           "name": "_M0FP36mizchi6sqlike4full16bind__expression",
           "bytes": 9715
         },
@@ -1071,6 +1067,10 @@
         {
           "name": "_M0FPC28internal7strconv20parse__int64_2einner",
           "bytes": 9412
+        },
+        {
+          "name": "_M0FP36mizchi6sqlike4full19prepare__expression",
+          "bytes": 8953
         }
       ]
     },
@@ -1225,20 +1225,20 @@
         "parts": []
       },
       "engine": {
-        "bytes": 352140,
-        "brotli": 70248,
-        "sha256": "3077695c17a32f08981d665bc6a6f91647385d716f686eeb9fea1496069c6883"
+        "bytes": 331577,
+        "brotli": 66645,
+        "sha256": "926e4e54d978d03752fe8188645e800b12f0eecf1fdebf0d1dbb94374602996e"
       },
       "hostBundle": {
-        "bytes": 354325,
-        "brotli": 71098,
-        "sha256": "e8c0f305101c7650ab46c6c7c144cabad16012b2507b26a6291837f2d1185ee9"
+        "bytes": 333760,
+        "brotli": 67620,
+        "sha256": "0168c14967454d39cbf178ca9317aaf25eff704475d3f1446ea416767aee7eb2"
       },
-      "rawBytes": 1338207,
+      "rawBytes": 1239449,
       "rawGroups": {
         "mizchi6sqlike": {
-          "functions": 644,
-          "bytes": 625619
+          "functions": 617,
+          "bytes": 542449
         },
         "utf8": {
           "functions": 9,
@@ -1249,18 +1249,18 @@
           "bytes": 91206
         },
         "json": {
-          "functions": 469,
-          "bytes": 322616
+          "functions": 451,
+          "bytes": 305308
         },
         "other": {
           "functions": 404,
-          "bytes": 177590
+          "bytes": 180141
         }
       },
       "largestRawFunctions": [
         {
           "name": "_M0FP36mizchi6sqlike4full28select__relation__in_2einner",
-          "bytes": 26913
+          "bytes": 26499
         },
         {
           "name": "_M0FPC28encoding4utf821utf8__find__malformed",
@@ -1272,11 +1272,7 @@
         },
         {
           "name": "_M0FP36mizchi6sqlike4full30resolve__result__names_2einner",
-          "bytes": 17169
-        },
-        {
-          "name": "_M0FP36mizchi6sqlike4full22constant__term_2einner",
-          "bytes": 15229
+          "bytes": 17150
         },
         {
           "name": "_M0FP36mizchi6sqlike4full21find__index__conflict",
@@ -1295,16 +1291,8 @@
           "bytes": 11521
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full21aggregate__references",
-          "bytes": 10802
-        },
-        {
           "name": "_M0FP36mizchi6sqlike4full19function__collation",
           "bytes": 10240
-        },
-        {
-          "name": "_M0FP36mizchi6sqlike4full19propagated__columns",
-          "bytes": 10239
         },
         {
           "name": "_M0FP36mizchi6sqlike4full29validate__store__rows_2einner",
@@ -1335,10 +1323,6 @@
           "bytes": 8573
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full25reject__outer__aggregates",
-          "bytes": 8497
-        },
-        {
           "name": "_M0IP36mizchi6sqlike4full4ExprPC14json6ToJson8to__json",
           "bytes": 8022
         },
@@ -1351,12 +1335,28 @@
           "bytes": 7661
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full26resolved__expression__json",
-          "bytes": 7555
+          "name": "_M0FPC28internal7strconv26parse__decimal__from__view",
+          "bytes": 7380
         },
         {
-          "name": "_M0FP36mizchi6sqlike4full17order__references",
-          "bytes": 7395
+          "name": "_M0FP36mizchi6sqlike4full11index__keys",
+          "bytes": 7304
+        },
+        {
+          "name": "_M0FP36mizchi6sqlike4full18sqlite__real__text",
+          "bytes": 7068
+        },
+        {
+          "name": "_M0MPC14json12ParseContext17lex__string__slow",
+          "bytes": 7034
+        },
+        {
+          "name": "_M0MPC14char4Char13is__printable",
+          "bytes": 6967
+        },
+        {
+          "name": "_M0FP36mizchi6sqlike4full26prepare__compiled__program",
+          "bytes": 6709
         }
       ]
     }

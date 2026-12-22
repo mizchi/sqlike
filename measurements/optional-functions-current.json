@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "measuredAt": "2026-12-22T13:37:30.388Z",
+  "measuredAt": "2026-12-22T16:44:23.357Z",
   "node": "v24.22.2",
   "method": "Working static feature builds, identical binary execution API. Oxc client minification retaining public exports and annotations, with compact whitespace; absence checks use unminified source; gzip9/Brotli11. Individual removals retain every other execution feature; without-all-three removes only those three. notes-minimal also removes the other optional features except primaryKeyIndex. Host totals include every emitted chunk including IndexedDB; do not include schema/statements, SQLite exporter, LTX or networking. Wasm GC is release without wasm-opt and excludes host/glue. No timing claim.",
   "sourceHashes": {
@@ -27,7 +27,7 @@
     "packages/litestream/src/safety_test.mbt": "6f3f4eeba64ca1fb089c70d6f6a0f1c601197cc1bfd188700c42dba07967f97f",
     "packages/litestream/src/sql.mbt": "af1388fbf3ffa5629d87ccdfff2b452a270dbfd882fb489444bd1ee9a7896680",
     "packages/sqlike/moon.mod": "a76933524857f9f8c3ddafb0fdcf9a46fcc3b86d8ce03dce179b42adde4457be",
-    "packages/sqlike/src/aot/engine.mbt": "a5953439e3e6002d740038246fb18b11631acaa1698e5206adf2ef76d56b91ec",
+    "packages/sqlike/src/aot/engine.mbt": "32a453c7a0458faa445c7e7e21de2e09d11115b9b14bc03e676a380979128ecb",
     "packages/sqlike/src/aot/moon.pkg": "3f409d21e072cbfc6326d2345f13f620c1d14b1f104b4cbb2e8f9e6a39e00def",
     "packages/sqlike/src/compiler/compiler.mbt": "238f759b0b52c787ae991c6c704472cb79732f67818f164654aff9e9b362c046",
     "packages/sqlike/src/compiler/moon.pkg": "67f8aa9c0ad5655b057f6005ff1f1fc830519afb2076002456bf71b9b8e195f8",
@@ -35,7 +35,7 @@
     "packages/sqlike/src/defined-sqlite/moon.pkg": "5ff9c6d296335f429aed02079b56f04c032eca6267d0a227195f2dd6fb998548",
     "packages/sqlike/src/defined/defined.mbt": "56e66d335ca011c26995ee60d56bb8a43201337fd006fbf72ff3895741a9a47b",
     "packages/sqlike/src/defined/moon.pkg": "cbc37e3934e4ae4fc3dc7b9466de10e2e12aa90e8126fe5b0fe6ce325a9f659b",
-    "packages/sqlike/src/engine.mbt": "80110920b137edfad9ec9dc3486a4b41e26dbffce29585f29822df9ad158c7e9",
+    "packages/sqlike/src/engine.mbt": "06028af1bcd047289e937f651b6194de15236447f3fa350e2a3018338bd2e6f5",
     "packages/sqlike/src/experimental-aot-typed/aot.mbt": "d7a563a9391fb009b008c5ad7aff04d98a19c638e8e95ed85c8240f4db50d80f",
     "packages/sqlike/src/experimental-aot-typed/moon.pkg": "e6f68170c7f945e793bf941668789118e25d4c486830ba61cccfcb55df2a0c80",
     "packages/sqlike/src/experimental-typed/moon.pkg": "bd81be00351ab4af79a9ac8ce7565104d87e54aada87dcba02583492238ae936",
@@ -79,7 +79,7 @@
     "packages/sqlike/src/full/datetime.mbt": "bf7c6b6983cfc2fe0e17dc74c26de270c5414203d982a5bec53f2ebf33459d59",
     "packages/sqlike/src/full/delete_cache_wbtest.mbt": "e83f1556868e9eef124d00cfa528f60c5a4fd58a74c2fe2f582ec17b2efe304a",
     "packages/sqlike/src/full/evaluate.mbt": "bfa9c7512a9653e3e8f590c8ab2a2a5d39d9fbbe126de7f215e1f2a5f5c82498",
-    "packages/sqlike/src/full/execute.mbt": "9a1c81114027b6abb342b78c8784f5b899b9a84182656b5dbd3cd5ebc80093e6",
+    "packages/sqlike/src/full/execute.mbt": "658dad59eb7fd97f4d7556633cb6943300c5776822edcf8f18468e78a07e9533",
     "packages/sqlike/src/full/experimental_rows.mbt": "248afbc52749bbfde91ad8a59e06e5fb0f2019cb8449ac8070a11aafcc0167fc",
     "packages/sqlike/src/full/feature_config.mbt": "f9c27f8130dbe8ad2508fcb40f002952410c0d56b9640a579d072796c453b680",
     "packages/sqlike/src/full/feature_validation.mbt": "a109a78a0ca80b263485fcaa039a206abaa9f79ddd6bcae65489da62a00ffdc1",
@@ -120,24 +120,24 @@
     "packages/sqlike/src/full/math_rounding.mbt": "51eeeed48fdc28f2e8db9900dafdf26bf411296c1be8ba9a42a0c4ee2267ed8a",
     "packages/sqlike/src/full/migration.mbt": "0aa6605b1b74e668610ae1fb546d64404ea515e573169e731f0b8dfd22156fd6",
     "packages/sqlike/src/full/migration_sql.mbt": "cb9e8604ff9885ddc9c7a9604676eadf53d64d413c030b023f4107daac6290ee",
-    "packages/sqlike/src/full/model.mbt": "c9d2f4a80c9dd61fad70345118ee18722997c1ae6dcf6d8e4c44e5c1db19dc99",
+    "packages/sqlike/src/full/model.mbt": "90522382dd94caaa1085040ca33f302a11f267a1bdf0dcdf8194a22f2685aa0f",
     "packages/sqlike/src/full/moon.pkg": "3e4e3df727879a7ac719b97f101b88c2c5325a94c256ea7da91f3d2d7382557c",
-    "packages/sqlike/src/full/optimization_wbtest.mbt": "612f870958611e4f7c499e8fd0ea445c0e1181f629001afc157cd2970d819201",
+    "packages/sqlike/src/full/optimization_wbtest.mbt": "a1ad272d52b8602109c47e91be0b0445902bdacad31849c71e8e5fc94a476d6e",
     "packages/sqlike/src/full/optimizer_config.mbt": "6d48c31a353f558cbb538f7cb9cf2ebcae85d375e57c1526d0925cca65bd5983",
     "packages/sqlike/src/full/ordering.mbt": "4f70b041ade37d660feec636bafe8fced7265b1eeacc85897073c17e9ec65e47",
     "packages/sqlike/src/full/outer_reference.mbt": "5b6ea6b70adb6094e2569cca27d7a1a6433b084532b3d80bff2e19f3d9608f5f",
-    "packages/sqlike/src/full/output_policy.mbt": "e72184e359b913a044445ba70920cdfe8aaff1c577b4eaf53e9c1b48896a9441",
+    "packages/sqlike/src/full/output_policy.mbt": "45f72b842876585a54609bd214c848976ba123919db90a4d152d5ed560f5ad91",
     "packages/sqlike/src/full/parser.mbt": "a798818db3cc17ccd782c7526e94900c68a6a047626caea408b067110bc2b981",
     "packages/sqlike/src/full/persistence.mbt": "2a575a3686435091c7b9f88d4c25477c2b24626dd163e803c73eb6afdbfbdbb6",
     "packages/sqlike/src/full/persistence_edits.mbt": "5fd7866411361b1da3de3f7dcb110c5136193a6fc8032a6b0206e2dc8e57fc3e",
     "packages/sqlike/src/full/persistence_wbtest.mbt": "3d981dac002f117107f4b60a6397807dcaff5b8a15d45ec3b96388ca83be3344",
     "packages/sqlike/src/full/prepare.mbt": "bcaee333cee938afe1d57febe1f6698dd070a9261e59bc7e5567144615d5ed1b",
-    "packages/sqlike/src/full/prepared.mbt": "8337a9187d67e56cdc7ee02f77e48a14f61188bd5ff8eff6bb4fdef7bce2c625",
+    "packages/sqlike/src/full/prepared.mbt": "c6ce509ae3c11e92a524ffd741e4e288fc920010cfd88d2bffcdf38021a7a194",
     "packages/sqlike/src/full/prepared_selection_wbtest.mbt": "b4624c89bae3b7181f1444cd251556e054453bed98062bd5b6a19d151977c209",
     "packages/sqlike/src/full/prepared_update_wbtest.mbt": "04f0818b13d3ce4a1b291e8431082cad72efcbc85af516f77b4fdd26d730a191",
     "packages/sqlike/src/full/primary_index.mbt": "cfd15923254f35d60d3e8011327c4f3b00f57d61a0c6db79bacacca3c6fc6ae6",
     "packages/sqlike/src/full/program_compiler.mbt": "375c55b0a82a55b12309bfb57108705a63394f50002fa81158c049a32c4f23d8",
-    "packages/sqlike/src/full/query.mbt": "2e43531749283c663050bdcae479a36b7c0bdec511a1b3316a76e85f4b37bfec",
+    "packages/sqlike/src/full/query.mbt": "580e210aaffd4816603721678d2a0b6561f58511739d08b70363a53aca48ee5f",
     "packages/sqlike/src/full/query_plan.mbt": "939652f7bf35713741706437ac38393e213a65b6470a4d35e0951f965b7e3f4a",
     "packages/sqlike/src/full/random_source.mbt": "e235f431f20e85f303de39745f0647c36053694400dc962a4ccf2b0b348aff17",
     "packages/sqlike/src/full/random_statement.mbt": "b83843288b3612cc54ce9788f9adabb394974f174e8c5a56342f5d41990d177a",
@@ -172,14 +172,14 @@
     "packages/sqlike/src/full/transaction.mbt": "292c4ca81c1a586d7bf6f46b2dbdc010defdcf1e3550ba93588131073c1efa33",
     "packages/sqlike/src/full/trigger.mbt": "6f0f6061a7f2c26b574c209350bed2be39dc132d3b72c4bc4660bb1d74949acb",
     "packages/sqlike/src/full/trigger_wbtest.mbt": "54bd11584824c53d3d94ce5bb5baf36555bbb262850fbd026aea225c9812c49b",
-    "packages/sqlike/src/full/update.mbt": "5bc4fc9bd2ca984bea81d057a90f2195ae32e71063bfebe7cc1c0540ee5f0752",
-    "packages/sqlike/src/full/update_from.mbt": "2ffaaff610652f688a16f8bd529716662f6340b3d0890b81f71673fb9f9c6d3b",
+    "packages/sqlike/src/full/update.mbt": "4c57f4f6ecdde496ae3a175893c1af88c7f09141eed32bafe080e65d012cb973",
+    "packages/sqlike/src/full/update_from.mbt": "a81398cd5f4dd2f9b2222cd3f0a60606f32fc590ec9f96cb9d30ef3dc2cb595a",
     "packages/sqlike/src/full/update_from_wbtest.mbt": "a32b967615bafaa2834c5f1f3b4e8d0753c22707c005469b215d89aa1cd71fe7",
     "packages/sqlike/src/full/update_row.mbt": "0602db700d45a4383f77c6a03a56973b6bf03c44e1ce750cca10af1518d75b58",
     "packages/sqlike/src/full/update_storage_wbtest.mbt": "0350af6aba1aedfe05c3273470cae7b6610ed0738f1a97d8deb5544ce5c41467",
     "packages/sqlike/src/full/update_with.mbt": "e395f63893172da175519fa7b0e30541384cf6f271b4c073b84412c8bb020358",
     "packages/sqlike/src/full/value.mbt": "4b4c11140167604ae71da8a3238207ca4c6c5b4d615cdf8b84cec9df81b70c20",
-    "packages/sqlike/src/full/where_terms.mbt": "d2bb231ff7daf8dc072aa39b32a3cde233cfad484410c6e058374c1befe759e1",
+    "packages/sqlike/src/full/where_terms.mbt": "42c84c19f65ccb4fd33071b2988e27bc6cc7219d3ee091534e547771b1bf9ebf",
     "packages/sqlike/src/full/window.mbt": "d4d3d16cd7ea85fea669450fe13380080a704b11bad6257636a5c9996c94db72",
     "packages/sqlike/src/full/window_order_wbtest.mbt": "09e498f7861800e84a3994ca7fd9904d3025ba78bfa0994a2ca5a337d9adc26d",
     "packages/sqlike/src/lsm/lsm.mbt": "9e88824dc0b449e7c15209beb7e0dc8fdf34aab5e77c405bf1ef6d5040aad924",
@@ -217,26 +217,26 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 921247,
-        "gzip": 225299,
-        "brotli": 168873
+        "raw": 923694,
+        "gzip": 226049,
+        "brotli": 169351
       },
       "hostAndPersistence": {
-        "raw": 940368,
-        "gzip": 232214,
-        "brotli": 175116
+        "raw": 942811,
+        "gzip": 232962,
+        "brotli": 175392
       },
       "wasm": {
-        "raw": 821195,
-        "gzip": 332836,
-        "brotli": 252138
+        "raw": 822048,
+        "gzip": 333829,
+        "brotli": 252127
       },
       "absent": {
         "dateTime": false,
         "sqlJson": false,
         "windowFunctions": false
       },
-      "runtimeSHA256": "9dd85fd2e05bb77ac9024dadb93b4c27bdbae84800a9026adfbacacb4cb6b855",
+      "runtimeSHA256": "b07df679f3a2b52e276bb1e3936ee02140194cf4a783b989ad36a24e5b009584",
       "removedJS": {
         "raw": 0,
         "gzip": 0,
@@ -262,30 +262,30 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 919961,
-        "gzip": 224050,
-        "brotli": 167663
+        "raw": 922410,
+        "gzip": 224748,
+        "brotli": 168142
       },
       "hostAndPersistence": {
-        "raw": 939020,
-        "gzip": 230953,
-        "brotli": 173889
+        "raw": 941467,
+        "gzip": 231759,
+        "brotli": 174154
       },
       "wasm": {
-        "raw": 824942,
-        "gzip": 333097,
-        "brotli": 251194
+        "raw": 826352,
+        "gzip": 333993,
+        "brotli": 251922
       },
       "absent": {
         "dateTime": true,
         "sqlJson": false,
         "windowFunctions": false
       },
-      "runtimeSHA256": "37333ec39fba5b195bc4f40fa2b56fddaadbce4147aaf2460eba5afdc31bbb38",
+      "runtimeSHA256": "f9bae9dcb45ded77aae84e586b503009b0ebfca7f81062b9c69b0e749f9fa0d5",
       "removedJS": {
-        "raw": 1286,
-        "gzip": 1249,
-        "brotli": 1210
+        "raw": 1284,
+        "gzip": 1301,
+        "brotli": 1209
       }
     },
     {
@@ -307,30 +307,30 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 914684,
-        "gzip": 223153,
-        "brotli": 167418
+        "raw": 917131,
+        "gzip": 223981,
+        "brotli": 167862
       },
       "hostAndPersistence": {
-        "raw": 933784,
-        "gzip": 230239,
-        "brotli": 173494
+        "raw": 936229,
+        "gzip": 230961,
+        "brotli": 173838
       },
       "wasm": {
-        "raw": 815077,
-        "gzip": 330323,
-        "brotli": 249203
+        "raw": 816517,
+        "gzip": 331043,
+        "brotli": 249809
       },
       "absent": {
         "dateTime": false,
         "sqlJson": true,
         "windowFunctions": false
       },
-      "runtimeSHA256": "47c88b8a219a5a8c1597a0bbca0af1016b60cedc66fed1ce8b7b6d37cb066480",
+      "runtimeSHA256": "f6b1e028d0706eddff93e99930ce8933549cb99a20e80b93553092c8c2a84b99",
       "removedJS": {
         "raw": 6563,
-        "gzip": 2146,
-        "brotli": 1455
+        "gzip": 2068,
+        "brotli": 1489
       }
     },
     {
@@ -352,30 +352,30 @@
         "updateFrom"
       ],
       "js": {
-        "raw": 910789,
-        "gzip": 221323,
-        "brotli": 166083
+        "raw": 913240,
+        "gzip": 222129,
+        "brotli": 166618
       },
       "hostAndPersistence": {
-        "raw": 929875,
-        "gzip": 228389,
-        "brotli": 172189
+        "raw": 932322,
+        "gzip": 229107,
+        "brotli": 172483
       },
       "wasm": {
-        "raw": 809934,
-        "gzip": 327835,
-        "brotli": 248125
+        "raw": 814037,
+        "gzip": 329100,
+        "brotli": 248770
       },
       "absent": {
         "dateTime": false,
         "sqlJson": false,
         "windowFunctions": true
       },
-      "runtimeSHA256": "ddd5592a591684a2303786f7811fd7a592c98420fcfdef14c1356e394111efbc",
+      "runtimeSHA256": "462c6ed963c292b9229cc760aa84f642d3256e51ee8218ca5885717a3b9c9730",
       "removedJS": {
-        "raw": 10458,
-        "gzip": 3976,
-        "brotli": 2790
+        "raw": 10454,
+        "gzip": 3920,
+        "brotli": 2733
       }
     },
     {
@@ -395,30 +395,30 @@
         "updateFrom"
       ],
       "js": {
-        "raw": 878164,
-        "gzip": 213825,
-        "brotli": 160929
+        "raw": 880626,
+        "gzip": 214590,
+        "brotli": 161029
       },
       "hostAndPersistence": {
-        "raw": 897263,
-        "gzip": 220823,
-        "brotli": 166860
+        "raw": 899699,
+        "gzip": 221576,
+        "brotli": 167103
       },
       "wasm": {
-        "raw": 789889,
-        "gzip": 318805,
-        "brotli": 241466
+        "raw": 791297,
+        "gzip": 319526,
+        "brotli": 241623
       },
       "absent": {
         "dateTime": true,
         "sqlJson": true,
         "windowFunctions": true
       },
-      "runtimeSHA256": "7fef8652c998f47a392d763e793ec5467f9dbbb4e0fb6b8b788849b85c2e0e7a",
+      "runtimeSHA256": "4f5c7054a6d4962723cc8aa74b1d874c5f5943631a1a2c5f6f01a71641878ca6",
       "removedJS": {
-        "raw": 43083,
-        "gzip": 11474,
-        "brotli": 7944
+        "raw": 43068,
+        "gzip": 11459,
+        "brotli": 8322
       }
     },
     {
@@ -427,30 +427,30 @@
         "primaryKeyIndex"
       ],
       "js": {
-        "raw": 745034,
-        "gzip": 181837,
-        "brotli": 138708
+        "raw": 747444,
+        "gzip": 182548,
+        "brotli": 139365
       },
       "hostAndPersistence": {
-        "raw": 764091,
-        "gzip": 188792,
-        "brotli": 144736
+        "raw": 766503,
+        "gzip": 189493,
+        "brotli": 145613
       },
       "wasm": {
-        "raw": 672994,
-        "gzip": 272293,
-        "brotli": 208760
+        "raw": 675417,
+        "gzip": 272757,
+        "brotli": 210041
       },
       "absent": {
         "dateTime": true,
         "sqlJson": true,
         "windowFunctions": true
       },
-      "runtimeSHA256": "ba2eafb0ad8d4a67772437a9d9e1242a4bbe08627e5df4056f20f48c26a9383d",
+      "runtimeSHA256": "05ca4d92f69dfa1ea7b229a15f03dce73afc78d75f5d35166fce77fccad8ed26",
       "removedJS": {
-        "raw": 176213,
-        "gzip": 43462,
-        "brotli": 30165
+        "raw": 176250,
+        "gzip": 43501,
+        "brotli": 29986
       }
     }
   ],

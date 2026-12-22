@@ -77,14 +77,14 @@ SQLikeは0.3.0ソースで計測しています。通常SQLはJS / Wasmともful
 <!-- bundle-size:start -->
 | ビルド | minified・未圧縮 | Brotli |
 | --- | ---: | ---: |
-| SQLike 0.3.0 (source) / 通常SQL・full / JS | 1059.23 KiB | 193.36 KiB |
-| SQLike 0.3.0 (source) / 通常SQL・full / Wasm GC | 942.02 KiB | 288.42 KiB |
-| SQLike 0.3.0 (source) / 事前定義・全実行機能 / JS | 918.37 KiB | 170.96 KiB |
-| SQLike 0.3.0 (source) / 事前定義・全実行機能 / Wasm GC | 820.82 KiB | 252.41 KiB |
-| SQLike 0.3.0 (source) / 事前定義・JSON・日時・windowなし / JS | 876.40 KiB | 162.61 KiB |
-| SQLike 0.3.0 (source) / 事前定義・JSON・日時・windowなし / Wasm GC | 790.24 KiB | 241.98 KiB |
-| SQLike 0.3.0 (source) / 事前定義・主キー索引のみ / JS | 746.37 KiB | 141.56 KiB |
-| SQLike 0.3.0 (source) / 事前定義・主キー索引のみ / Wasm GC | 676.09 KiB | 210.04 KiB |
+| SQLike 0.3.0 (source) / 通常SQL・full / JS | 1061.62 KiB | 193.81 KiB |
+| SQLike 0.3.0 (source) / 通常SQL・full / Wasm GC | 943.42 KiB | 288.63 KiB |
+| SQLike 0.3.0 (source) / 事前定義・全実行機能 / JS | 920.76 KiB | 171.39 KiB |
+| SQLike 0.3.0 (source) / 事前定義・全実行機能 / Wasm GC | 821.65 KiB | 252.40 KiB |
+| SQLike 0.3.0 (source) / 事前定義・JSON・日時・windowなし / JS | 878.78 KiB | 163.39 KiB |
+| SQLike 0.3.0 (source) / 事前定義・JSON・日時・windowなし / Wasm GC | 791.62 KiB | 242.14 KiB |
+| SQLike 0.3.0 (source) / 事前定義・主キー索引のみ / JS | 748.72 KiB | 141.85 KiB |
+| SQLike 0.3.0 (source) / 事前定義・主キー索引のみ / Wasm GC | 678.45 KiB | 211.29 KiB |
 | sqlite-wasm 3.54.1-build1 | 1313.74 KiB | 462.33 KiB |
 | Turso 0.8.3 | 11709.66 KiB | 2675.96 KiB |
 <!-- bundle-size:end -->
@@ -119,18 +119,18 @@ schemaとクエリが固定されている場合、AOTと事前定義版ではca
 <!-- catalog-runtime-size:start -->
 | Catalog / モード | minified JS | JS Brotli | release Wasm | Wasm Brotli |
 | --- | ---: | ---: | ---: | ---: |
-| 読取専用 / AOT | 425.55 KiB | 81.88 KiB | 389.20 KiB | 123.66 KiB |
-| 読取専用 / defined | 418.76 KiB | 81.42 KiB | 380.09 KiB | 121.78 KiB |
-| GLOB + char / AOT | 397.84 KiB | 77.64 KiB | 367.51 KiB | 117.04 KiB |
-| GLOB + char / defined | 390.82 KiB | 77.13 KiB | 359.28 KiB | 115.27 KiB |
-| JSON生成 / AOT | 402.38 KiB | 78.26 KiB | 371.32 KiB | 117.81 KiB |
-| JSON生成 / defined | 395.36 KiB | 77.71 KiB | 362.04 KiB | 116.03 KiB |
-| 入れ子JSON / AOT | 407.44 KiB | 79.00 KiB | 375.68 KiB | 119.08 KiB |
-| 入れ子JSON / defined | 400.43 KiB | 78.42 KiB | 366.40 KiB | 117.45 KiB |
-| 再帰CTE＋JSON集約 / AOT | 479.55 KiB | 91.01 KiB | 439.42 KiB | 137.81 KiB |
-| 再帰CTE＋JSON集約 / defined | 472.66 KiB | 90.57 KiB | 430.20 KiB | 136.23 KiB |
-| Notes CRUD / AOT | 519.18 KiB | 98.37 KiB | 473.00 KiB | 148.71 KiB |
-| Notes CRUD / defined | 508.96 KiB | 97.73 KiB | 461.13 KiB | 146.23 KiB |
+| 読取専用 / AOT | 414.56 KiB | 80.16 KiB | 376.42 KiB | 120.17 KiB |
+| 読取専用 / defined | 400.46 KiB | 78.42 KiB | 360.73 KiB | 116.42 KiB |
+| GLOB + char / AOT | 379.91 KiB | 74.25 KiB | 350.29 KiB | 111.69 KiB |
+| GLOB + char / defined | 365.59 KiB | 72.65 KiB | 334.22 KiB | 107.59 KiB |
+| JSON生成 / AOT | 384.45 KiB | 74.96 KiB | 353.04 KiB | 112.65 KiB |
+| JSON生成 / defined | 370.13 KiB | 73.24 KiB | 336.98 KiB | 108.55 KiB |
+| 入れ子JSON / AOT | 389.52 KiB | 75.71 KiB | 357.40 KiB | 113.79 KiB |
+| 入れ子JSON / defined | 375.20 KiB | 74.02 KiB | 341.54 KiB | 109.98 KiB |
+| 再帰CTE＋JSON集約 / AOT | 480.50 KiB | 91.25 KiB | 439.26 KiB | 138.22 KiB |
+| 再帰CTE＋JSON集約 / defined | 473.62 KiB | 90.70 KiB | 430.13 KiB | 136.43 KiB |
+| Notes CRUD / AOT | 520.45 KiB | 98.81 KiB | 474.15 KiB | 149.19 KiB |
+| Notes CRUD / defined | 510.24 KiB | 98.02 KiB | 461.20 KiB | 146.93 KiB |
 <!-- catalog-runtime-size:end -->
 
 </details>
@@ -157,13 +157,13 @@ catalogは主キー検索、GLOB / char、JSON生成、入れ子JSON、再帰CTE
 <!-- sqlite-benchmark:start -->
 | 処理 | SQLike JS・通常SQL | SQLike Wasm GC・通常SQL | SQLite WASM・通常SQL | SQLite WASM・prepared |
 | --- | ---: | ---: | ---: | ---: |
-| 主キーで1行検索 | 114.35 | 33.92 | 11.40 | 3.67 |
-| 存在しない主キーの検索 | 137.04 | 29.05 | 7.40 | 1.17 |
-| 二次索引の範囲検索・10行 | 218.37 | 41.77 | 39.82 | 29.68 |
-| ORDER BY id LIMIT 10 | 198.49 | 30.66 | 36.01 | 26.83 |
-| sum(n), count(*) | 332.77 | 101.05 | 228.90 | 218.50 |
-| 全5,000行取得 | 4,041.67 | 4,707.69 | 11,920.00 | 11,940.00 |
-| 索引列の更新＋範囲10行取得 | 414.04 | 57.56 | 53.71 | 34.56 |
+| 主キーで1行検索 | 28.42 | 19.95 | 9.75 | 3.18 |
+| 存在しない主キーの検索 | 22.78 | 17.44 | 6.32 | 1.19 |
+| 二次索引の範囲検索・10行 | 47.53 | 32.17 | 37.16 | 24.95 |
+| ORDER BY id LIMIT 10 | 33.28 | 20.28 | 28.47 | 22.76 |
+| sum(n), count(*) | 221.77 | 84.79 | 200.93 | 190.99 |
+| 全5,000行取得 | 4,216.67 | 4,550.00 | 11,280.00 | 11,400.00 |
+| 索引列の更新＋範囲10行取得 | 65.92 | 39.34 | 47.64 | 24.69 |
 <!-- sqlite-benchmark:end -->
 
 </details>

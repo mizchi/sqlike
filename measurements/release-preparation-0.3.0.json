@@ -1,6 +1,6 @@
 {
   "format": "sqlike-release-preparation@1",
-  "preparedAt": "2026-12-22T14:09:46+00:00",
+  "preparedAt": "2026-12-22T17:10:43+00:00",
   "version": "0.3.0",
   "scope": "Local release preparation on branch claude/stoic-cannon-mdvqd8. Not a publication record or final Linux CI result.",
   "source": {
@@ -23,10 +23,10 @@
     "p0Check": {
       "status": "passed",
       "moonbitTestsPerTarget": {
-        "js": 99,
-        "wasm-gc": 99
+        "js": 100,
+        "wasm-gc": 100
       },
-      "nodeTests": 1069,
+      "nodeTests": 1071,
       "chromiumTests": 73,
       "differentialCasesPerEnvironment": 601,
       "differentialResultsPerEnvironment": 3606,
@@ -64,7 +64,7 @@
       "kind": "npm",
       "name": "@mizchi/sqlike",
       "path": "generated/npm/mizchi-sqlike-0.3.0.tgz",
-      "sha256": "b1c5d270cb12096160e642c63621cf51eb3faf89df37a3264703143b3d3da8d1",
+      "sha256": "018e7f428d02459293b757663f0d03d5b7941e34b104c9eb5ed0d1e8c4ff27c3",
       "files": 261
     },
     {
@@ -78,7 +78,7 @@
       "kind": "mooncakes-package",
       "name": "mizchi/sqlike",
       "path": "_build/publish/mizchi-sqlike-0.3.0.zip",
-      "sha256": "632fe3a9579c9d33c9b296dd45fb802af4ca4d1a3d4f2369cf205ba0c66d4ef7",
+      "sha256": "b52d0481c4d209d68a2c1d6418743e5440ea787f7eb592ef29620568ad60f0a7",
       "files": 172
     },
     {
@@ -90,18 +90,18 @@
     }
   ],
   "reportHashes": {
-    "measurements/p0-completion.json": "605bae23dc85d758a2fd2e1ed2d1253c9d48977e107885205afef81eafb36dc5",
-    "measurements/aot-minimum-current.json": "3b92cbf3bcf50ef0da1ad41b6c429eb51fc955a5ba23b34e7d76748ce944622f",
-    "measurements/sqlike-crud-size-current.json": "3e6ab74a49341d19af857bd7ff99509e8c19bd7a78b0dc274bca3dc4a56ac2f3",
-    "measurements/sqlike-entrypoints-current.json": "958e7dc01dca8eabd38ddc35a788d4d68feb2a69a1941dcc16087e2fd620d444",
-    "measurements/sqlike-build-graph-proof.json": "8a75e1dba929d47128fefff7bd52e98868131c18d9e087e69b45e6e910d16e58",
-    "measurements/bundle-size-current.json": "6ab26e8980c2c27db94d24339d4f3f6607695f9618ec41bd62764745f61c93e5",
-    "measurements/sqlike-differential-node.json": "269b98f1d08f47e3852063e37f49c5e54d7d632ce9da1f59c36824d54d480d0a",
-    "measurements/sqlike-differential-chromium.json": "5b90e1e1b3aecad778fb3239e7a865d489d091b2f8e683226123adf4eedec32e"
+    "measurements/p0-completion.json": "7ec0dd245a90459a301ec1ea5c5770e01f7fbbe9b6542d39e51e05e183ebe09b",
+    "measurements/aot-minimum-current.json": "620f9dd4f681a3c06febf99a1a7e4ab842aed8339465eba78f364590bacf9cb1",
+    "measurements/sqlike-crud-size-current.json": "318dc3d46d818ef2d7d6632a7381c83a9ec7ac84f3cf65bf51fc0dae632ddf24",
+    "measurements/sqlike-entrypoints-current.json": "92f5a5dedaaf6c2faeab1e860218342055d47ce4b1b8cf6f0138e801ee26646e",
+    "measurements/sqlike-build-graph-proof.json": "4740c3c3b7903e82bc6418443dbe6c8c3087846825494c25835f5a3b160760f9",
+    "measurements/bundle-size-current.json": "3aa38cdfd860c90383073cb2c1269bac6f8b2838360a8bcb242a220892fa0898",
+    "measurements/sqlike-differential-node.json": "21d5f95e780965227bbc59dab7ce95076e0303939efadf5fb4e80fc962f5f897",
+    "measurements/sqlike-differential-chromium.json": "903e7d4871f6a91c46712590905448a82789b034aebefe90989d252773b776db"
   },
   "pending": [
     "Fresh Linux CI on the final release commit",
-    "Decision on the size and speed changes against 0.2.0",
+    "Decision on the size growth against 0.2.0",
     "just release-pack with the owner's Mooncakes login",
     "npm Trusted Publishing settings check",
     "Tag, npm OIDC and Mooncakes publication, registry consumers, provenance and GitHub Release"

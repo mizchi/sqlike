@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "measuredAt": "2026-12-22T13:17:27.568Z",
+  "measuredAt": "2026-12-22T16:25:02.232Z",
   "sourceHashes": {
     "package.json": "fbb5d073903bef2e2ee5eef3b2df615601fd908def0c989095bfcdc33ee1439f",
     "pnpm-lock.yaml": "d11cb034875237c8f86272a1568c139353c93bacf1744ed3762ef70f586fb532",
@@ -23,12 +23,12 @@
     {
       "engine": "after/js",
       "path": "_build/js/release/build/mizchi/litestream-example/runtime/runtime.js",
-      "sha256": "b08903afa3cf66543127eb8e3541aaa9e50f3642c8bf46bcef8a54e9bd42bdfa"
+      "sha256": "e72f28c6a9647c40e5a7ae2578a4d667f2adb90f1d29dd52cf35d612f7221964"
     },
     {
       "engine": "after/wasm",
       "path": "_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm",
-      "sha256": "c84f272c4ebda665bffc5e0e4a78686fab7821a3f4c0cd6bf5410a3dd5a096ce"
+      "sha256": "a192be388a007df009e83072f04deb6b0a35b449ea6641b3a42b6e66e812046b"
     }
   ],
   "programSHA256": "70f122a5df747eb393dafc70e087976d1bfa2bdd2923a2c657a02e0ab41b7516",
@@ -42,388 +42,402 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 3516,
-          "milliseconds": 7.065000000002328
+          "iterations": 7728,
+          "milliseconds": 10.325000000186265
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 394,
-          "milliseconds": 10.145000000018626
+          "iterations": 633,
+          "milliseconds": 8.764999999664724
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 746,
-          "milliseconds": 10.380000000004657
+          "iterations": 984,
+          "milliseconds": 17.924999999813735
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 394,
-          "milliseconds": 6.065000000002328
+          "iterations": 633,
+          "milliseconds": 7.009999999776483
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 746,
-          "milliseconds": 12.65500000002794
+          "iterations": 984,
+          "milliseconds": 12.980000000447035
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 3516,
-          "milliseconds": 4.165000000037253
+          "iterations": 7728,
+          "milliseconds": 7.75
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 746,
-          "milliseconds": 16.589999999967404
+          "iterations": 984,
+          "milliseconds": 13.75
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 3516,
-          "milliseconds": 3.9300000000512227
+          "iterations": 7728,
+          "milliseconds": 5.355000000447035
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 394,
-          "milliseconds": 6.230000000039581
+          "iterations": 633,
+          "milliseconds": 5.5
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 3516,
-          "milliseconds": 3.224999999976717
+          "iterations": 7728,
+          "milliseconds": 5.614999999292195
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 394,
-          "milliseconds": 6.289999999979045
+          "iterations": 633,
+          "milliseconds": 5.580000000074506
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 746,
-          "milliseconds": 10.974999999976717
+          "iterations": 984,
+          "milliseconds": 11.054999999701977
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 394,
-          "milliseconds": 4.779999999969732
+          "iterations": 633,
+          "milliseconds": 5.154999999329448
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 746,
-          "milliseconds": 9.565000000002328
+          "iterations": 984,
+          "milliseconds": 9.18999999947846
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 3516,
-          "milliseconds": 3.955000000016298
+          "iterations": 7728,
+          "milliseconds": 5.144999999552965
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 746,
-          "milliseconds": 10.884999999951106
+          "iterations": 984,
+          "milliseconds": 9.129999999888241
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 3516,
-          "milliseconds": 4.195000000006985
+          "iterations": 7728,
+          "milliseconds": 7.365000000223517
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 394,
-          "milliseconds": 5.994999999995343
+          "iterations": 633,
+          "milliseconds": 5.0499999998137355
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 3516,
-          "milliseconds": 3.1149999999906868
+          "iterations": 7728,
+          "milliseconds": 8.294999999925494
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 394,
-          "milliseconds": 5.025000000023283
+          "iterations": 633,
+          "milliseconds": 5.005000000819564
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 746,
-          "milliseconds": 7.900000000023283
+          "iterations": 984,
+          "milliseconds": 9.165000000037253
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 1.1248577929511656,
-          "minUs": 0.8859499431145298,
-          "maxUs": 2.0093856655296722
+          "medianUs": 0.9530279503394821,
+          "minUs": 0.6657608695073712,
+          "maxUs": 1.3360507246617837
         },
         {
           "kind": "update",
-          "medianUs": 15.393401015234335,
-          "minUs": 12.13197969535465,
-          "maxUs": 25.74873096451428
+          "medianUs": 8.688783570300158,
+          "minUs": 7.906793050267874,
+          "maxUs": 13.846761452866863
         },
         {
           "kind": "delete",
-          "medianUs": 14.591152814947863,
-          "minUs": 10.589812332470888,
-          "maxUs": 22.23860589807963
+          "medianUs": 11.234756097258106,
+          "minUs": 9.27845528443927,
+          "maxUs": 18.216463414444853
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 4479612,
-          "totalSize": 6291456,
+          "usedSize": 4445932,
+          "totalSize": 5242880,
           "embedderHeapUsedSize": 308672,
-          "backingStorageSize": 4496200
+          "backingStorageSize": 4507220
         },
         "retained": {
-          "usedSize": 4529656,
-          "totalSize": 5505024,
+          "usedSize": 4485868,
+          "totalSize": 5242880,
           "embedderHeapUsedSize": 308928,
-          "backingStorageSize": 4496200
+          "backingStorageSize": 4507220
         },
         "observedPeak": {
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 4479612,
-              "totalSize": 6291456,
+              "usedSize": 4445932,
+              "totalSize": 5242880,
               "embedderHeapUsedSize": 308672,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 2.084899999999834,
-              "usedSize": 5357108,
-              "totalSize": 6553600,
+              "milliseconds": 1.9558569999999236,
+              "usedSize": 4554980,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 8.146374999999807,
-              "usedSize": 4694416,
-              "totalSize": 6553600,
+              "milliseconds": 5.54841899999974,
+              "usedSize": 4565064,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 11.961035999999694,
-              "usedSize": 4713976,
-              "totalSize": 6553600,
+              "milliseconds": 9.454661999999644,
+              "usedSize": 4588008,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 15.958748000000014,
-              "usedSize": 4733492,
-              "totalSize": 6553600,
+              "milliseconds": 12.922076999999717,
+              "usedSize": 4600716,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 20.863834999999654,
-              "usedSize": 4767888,
-              "totalSize": 6553600,
+              "milliseconds": 16.54777899999999,
+              "usedSize": 4613128,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 25.36539999999968,
-              "usedSize": 4788556,
-              "totalSize": 6553600,
+              "milliseconds": 20.303237999999965,
+              "usedSize": 4627056,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 29.23706799999991,
-              "usedSize": 4814092,
-              "totalSize": 6815744,
+              "milliseconds": 23.77725799999962,
+              "usedSize": 4640428,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 34.87976600000002,
-              "usedSize": 4835716,
-              "totalSize": 6815744,
+              "milliseconds": 27.819162999999662,
+              "usedSize": 4641860,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 38.92273099999966,
-              "usedSize": 4835716,
-              "totalSize": 6815744,
+              "milliseconds": 31.450333999999657,
+              "usedSize": 4657540,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 42.74964199999977,
-              "usedSize": 4857496,
-              "totalSize": 6815744,
+              "milliseconds": 35.095304999999826,
+              "usedSize": 4670032,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 46.88176499999963,
-              "usedSize": 4898724,
-              "totalSize": 6815744,
+              "milliseconds": 39.57587999999987,
+              "usedSize": 4684780,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 50.538058999999976,
-              "usedSize": 4921620,
-              "totalSize": 6815744,
+              "milliseconds": 43.75255199999992,
+              "usedSize": 4704048,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 54.9550049999998,
-              "usedSize": 4942136,
-              "totalSize": 6815744,
+              "milliseconds": 47.9784209999998,
+              "usedSize": 4719724,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 58.74752499999977,
-              "usedSize": 4972628,
-              "totalSize": 6815744,
+              "milliseconds": 51.85308899999973,
+              "usedSize": 4732328,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 62.22645399999965,
-              "usedSize": 4994472,
-              "totalSize": 6815744,
+              "milliseconds": 55.271889999999985,
+              "usedSize": 5053288,
+              "totalSize": 5505024,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 68.19783599999982,
-              "usedSize": 5034432,
-              "totalSize": 6815744,
+              "milliseconds": 59.38858499999969,
+              "usedSize": 4768744,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 73.44563999999991,
-              "usedSize": 5057288,
-              "totalSize": 6815744,
+              "milliseconds": 63.479665999999725,
+              "usedSize": 4778548,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 77.33696399999963,
-              "usedSize": 5076944,
-              "totalSize": 6815744,
+              "milliseconds": 67.34373699999969,
+              "usedSize": 4792864,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 80.85861899999963,
-              "usedSize": 5097744,
-              "totalSize": 6815744,
+              "milliseconds": 71.15508199999977,
+              "usedSize": 4808624,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 84.64374799999996,
-              "usedSize": 5097744,
-              "totalSize": 6815744,
+              "milliseconds": 74.94282999999996,
+              "usedSize": 4821112,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 88.13613499999974,
-              "usedSize": 5119576,
-              "totalSize": 6815744,
+              "milliseconds": 78.48335799999995,
+              "usedSize": 4834888,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 91.99733399999968,
-              "usedSize": 5146176,
-              "totalSize": 7077888,
+              "milliseconds": 82.21169299999974,
+              "usedSize": 4847340,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 95.78948799999989,
-              "usedSize": 5186888,
-              "totalSize": 7077888,
+              "milliseconds": 85.83851199999981,
+              "usedSize": 4848288,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 99.39280999999983,
-              "usedSize": 5208668,
-              "totalSize": 7077888,
+              "milliseconds": 89.32886699999972,
+              "usedSize": 4860656,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 103.360592,
-              "usedSize": 5228004,
-              "totalSize": 7077888,
+              "milliseconds": 93.23740999999973,
+              "usedSize": 4884820,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 107.29296999999997,
-              "usedSize": 5247340,
-              "totalSize": 7077888,
+              "milliseconds": 97.006797,
+              "usedSize": 4898136,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 113.55460499999981,
-              "usedSize": 5266676,
-              "totalSize": 7077888,
+              "milliseconds": 100.51783399999977,
+              "usedSize": 4910448,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 117.32861000000003,
-              "usedSize": 5266676,
-              "totalSize": 7077888,
+              "milliseconds": 104.54352699999981,
+              "usedSize": 4922760,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 120.96337199999971,
-              "usedSize": 5339392,
-              "totalSize": 7077888,
+              "milliseconds": 108.14428699999962,
+              "usedSize": 4935072,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
             },
             {
-              "milliseconds": 124.40501499999982,
-              "usedSize": 5345208,
-              "totalSize": 7077888,
+              "milliseconds": 112.03408599999966,
+              "usedSize": 4936648,
+              "totalSize": 5767168,
               "embedderHeapUsedSize": 684504,
-              "backingStorageSize": 4496200
+              "backingStorageSize": 4507220
+            },
+            {
+              "milliseconds": 115.72986599999967,
+              "usedSize": 4995540,
+              "totalSize": 6029312,
+              "embedderHeapUsedSize": 684504,
+              "backingStorageSize": 4507220
+            },
+            {
+              "milliseconds": 119.03873299999987,
+              "usedSize": 4999340,
+              "totalSize": 6029312,
+              "embedderHeapUsedSize": 684504,
+              "backingStorageSize": 4507220
             }
           ],
           "peak": {
-            "usedSize": 5357108,
-            "backingStorageSize": 4496200,
-            "combinedBytes": 9853308
+            "usedSize": 5053288,
+            "backingStorageSize": 4507220,
+            "combinedBytes": 9560508
           }
         }
       },
@@ -437,160 +451,160 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 7585,
-          "milliseconds": 5.709999999962747
+          "iterations": 18116,
+          "milliseconds": 8.674999999813735
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 463,
-          "milliseconds": 11.830000000016298
+          "iterations": 1143,
+          "milliseconds": 13.080000000074506
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 567,
-          "milliseconds": 19.804999999993015
+          "iterations": 992,
+          "milliseconds": 12.074999999254942
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 463,
-          "milliseconds": 9.114999999990687
+          "iterations": 1143,
+          "milliseconds": 10.21999999973923
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 567,
-          "milliseconds": 10.865000000048894
+          "iterations": 992,
+          "milliseconds": 9.964999999850988
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 7585,
-          "milliseconds": 3.220000000030268
+          "iterations": 18116,
+          "milliseconds": 5.639999999664724
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 567,
-          "milliseconds": 7.9200000000419095
+          "iterations": 992,
+          "milliseconds": 8.294999999925494
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 7585,
-          "milliseconds": 3.279999999969732
+          "iterations": 18116,
+          "milliseconds": 6.134999999776483
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 463,
-          "milliseconds": 5.630000000004657
+          "iterations": 1143,
+          "milliseconds": 8.245000000111759
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 7585,
-          "milliseconds": 3.169999999983702
+          "iterations": 18116,
+          "milliseconds": 5.8500000005587935
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 463,
-          "milliseconds": 5.584999999962747
+          "iterations": 1143,
+          "milliseconds": 7.305000000633299
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 567,
-          "milliseconds": 12.775000000023283
+          "iterations": 992,
+          "milliseconds": 7.730000000447035
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 463,
-          "milliseconds": 5.875
+          "iterations": 1143,
+          "milliseconds": 6.955000000074506
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 567,
-          "milliseconds": 6.334999999962747
+          "iterations": 992,
+          "milliseconds": 7.900000000372529
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 7585,
-          "milliseconds": 3.1749999999883585
+          "iterations": 18116,
+          "milliseconds": 5.290000000037253
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 567,
-          "milliseconds": 6.154999999969732
+          "iterations": 992,
+          "milliseconds": 6.740000000223517
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 7585,
-          "milliseconds": 2.179999999993015
+          "iterations": 18116,
+          "milliseconds": 5.769999999552965
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 463,
-          "milliseconds": 5.224999999976717
+          "iterations": 1143,
+          "milliseconds": 6.15500000026077
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 7585,
-          "milliseconds": 2.5
+          "iterations": 18116,
+          "milliseconds": 5.959999999962747
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 463,
-          "milliseconds": 6.0799999999580905
+          "iterations": 1143,
+          "milliseconds": 5.934999999590218
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 567,
-          "milliseconds": 5.179999999993015
+          "iterations": 992,
+          "milliseconds": 7.4750000005587935
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 0.4185893210268106,
-          "minUs": 0.2874093605791714,
-          "maxUs": 0.7528015820649634
+          "medianUs": 0.322918966690152,
+          "minUs": 0.2920070655794465,
+          "maxUs": 0.47885846764262174
         },
         {
           "kind": "update",
-          "medianUs": 12.688984881209503,
-          "minUs": 11.285097192174335,
-          "maxUs": 25.550755939560037
+          "medianUs": 6.391076116039632,
+          "minUs": 5.192475940148922,
+          "maxUs": 11.443569553870958
         },
         {
           "kind": "delete",
-          "medianUs": 13.968253968327883,
-          "minUs": 9.135802469123483,
-          "maxUs": 34.929453262774274
+          "medianUs": 7.963709677794888,
+          "minUs": 6.794354838934997,
+          "maxUs": 12.172379031506997
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 1162660,
+          "usedSize": 1163440,
           "totalSize": 2097152,
           "embedderHeapUsedSize": 307224,
           "backingStorageSize": 2481
         },
         "retained": {
-          "usedSize": 1221280,
+          "usedSize": 1222060,
           "totalSize": 2097152,
           "embedderHeapUsedSize": 307352,
           "backingStorageSize": 2481
@@ -599,226 +613,226 @@
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 1162660,
+              "usedSize": 1163440,
               "totalSize": 2097152,
               "embedderHeapUsedSize": 307224,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 2.7870269999998527,
-              "usedSize": 1267584,
+              "milliseconds": 1.9445559999999205,
+              "usedSize": 1235408,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 6.780236999999943,
-              "usedSize": 1280896,
+              "milliseconds": 5.554569999999785,
+              "usedSize": 1244012,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 10.376194999999825,
-              "usedSize": 1294252,
+              "milliseconds": 9.277504999999564,
+              "usedSize": 1244012,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 13.744529000000057,
-              "usedSize": 1307564,
+              "milliseconds": 12.656231999999818,
+              "usedSize": 1252660,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 20.960607999999866,
-              "usedSize": 1320876,
+              "milliseconds": 16.6444019999999,
+              "usedSize": 1261264,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 25.030183999999736,
-              "usedSize": 1334188,
+              "milliseconds": 21.042105999999876,
+              "usedSize": 1269868,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 29.12736599999971,
-              "usedSize": 1347500,
+              "milliseconds": 24.70167999999967,
+              "usedSize": 1278472,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 34.04211699999996,
-              "usedSize": 1360812,
+              "milliseconds": 29.25660199999993,
+              "usedSize": 1287076,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 37.61473599999999,
-              "usedSize": 1374124,
+              "milliseconds": 32.82809199999974,
+              "usedSize": 1295680,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 40.89888599999995,
-              "usedSize": 1387436,
+              "milliseconds": 36.85691699999961,
+              "usedSize": 1304284,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 44.80217300000004,
-              "usedSize": 1400748,
+              "milliseconds": 40.44689799999969,
+              "usedSize": 1312888,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 48.32738999999992,
-              "usedSize": 1400748,
+              "milliseconds": 44.22192599999971,
+              "usedSize": 1321492,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 51.756390999999894,
-              "usedSize": 1414240,
+              "milliseconds": 47.86403599999994,
+              "usedSize": 1330276,
               "totalSize": 2359296,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 58.145936999999776,
-              "usedSize": 1440876,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 51.55055699999957,
+              "usedSize": 1330276,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 61.46899399999984,
-              "usedSize": 1454188,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 55.2233769999998,
+              "usedSize": 1338880,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 63.90030200000001,
-              "usedSize": 1454188,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 58.807034999999814,
+              "usedSize": 1356088,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 67.53341799999998,
-              "usedSize": 1467500,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 67.3792639999997,
+              "usedSize": 1356088,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 72.79864799999996,
-              "usedSize": 1480812,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 71.38160599999992,
+              "usedSize": 1364692,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 76.14789599999995,
-              "usedSize": 1494124,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 74.78470799999968,
+              "usedSize": 1373296,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 79.52831699999979,
-              "usedSize": 1507436,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 78.41455299999961,
+              "usedSize": 1381900,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 83.42285099999981,
-              "usedSize": 1520748,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 82.09515799999963,
+              "usedSize": 1390504,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 87.19958499999984,
-              "usedSize": 1534060,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 85.84381099999973,
+              "usedSize": 1399108,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 91.50807600000007,
-              "usedSize": 1534060,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 89.84960999999976,
+              "usedSize": 1407712,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 95.39811999999984,
-              "usedSize": 1547372,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 93.567274,
+              "usedSize": 1416316,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 98.94424499999968,
-              "usedSize": 1560684,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 97.36438699999962,
+              "usedSize": 1416316,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 102.3595449999998,
-              "usedSize": 1573996,
-              "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "milliseconds": 101.00373099999979,
+              "usedSize": 1424920,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 106.29460299999982,
-              "usedSize": 1587308,
+              "milliseconds": 104.59429099999988,
+              "usedSize": 1433572,
               "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 109.69871899999998,
-              "usedSize": 1600620,
+              "milliseconds": 108.3928549999996,
+              "usedSize": 1442176,
               "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 115.26806799999986,
-              "usedSize": 1601168,
+              "milliseconds": 112.02897899999971,
+              "usedSize": 1451328,
               "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 120.12769499999968,
-              "usedSize": 1601196,
+              "milliseconds": 115.38832199999979,
+              "usedSize": 1451356,
               "totalSize": 2621440,
-              "embedderHeapUsedSize": 694832,
+              "embedderHeapUsedSize": 694968,
               "backingStorageSize": 2481
             }
           ],
           "peak": {
-            "usedSize": 1601196,
+            "usedSize": 1451356,
             "backingStorageSize": 2481,
-            "combinedBytes": 1603677
+            "combinedBytes": 1453837
           }
         }
       },
@@ -832,409 +846,416 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 4278,
-          "milliseconds": 8.284999999974389
+          "iterations": 5612,
+          "milliseconds": 9.915000000037253
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 325,
-          "milliseconds": 7.880000000004657
+          "iterations": 746,
+          "milliseconds": 13.359999999403954
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 533,
-          "milliseconds": 12.179999999993015
+          "iterations": 723,
+          "milliseconds": 12.440000000409782
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 325,
-          "milliseconds": 4.400000000023283
+          "iterations": 746,
+          "milliseconds": 8.745000000111759
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 533,
-          "milliseconds": 9.929999999993015
+          "iterations": 723,
+          "milliseconds": 10.515000000596046
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 4278,
-          "milliseconds": 11.849999999976717
+          "iterations": 5612,
+          "milliseconds": 5.044999999925494
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 533,
-          "milliseconds": 7.494999999995343
+          "iterations": 723,
+          "milliseconds": 10.010000000707805
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 4278,
-          "milliseconds": 4.964999999967404
+          "iterations": 5612,
+          "milliseconds": 6.625
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 325,
-          "milliseconds": 4.429999999993015
+          "iterations": 746,
+          "milliseconds": 5.7000000001862645
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 4278,
-          "milliseconds": 4.39000000001397
+          "iterations": 5612,
+          "milliseconds": 5.965000000782311
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 325,
-          "milliseconds": 5.415000000037253
+          "iterations": 746,
+          "milliseconds": 5.705000000074506
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 533,
-          "milliseconds": 12.850000000034925
+          "iterations": 723,
+          "milliseconds": 8.3050000006333
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 325,
-          "milliseconds": 4.60999999998603
+          "iterations": 746,
+          "milliseconds": 7.540000000037253
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 533,
-          "milliseconds": 6.71999999997206
+          "iterations": 723,
+          "milliseconds": 7.535000000149012
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 4278,
-          "milliseconds": 5.309999999997672
+          "iterations": 5612,
+          "milliseconds": 5.5750000001862645
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 533,
-          "milliseconds": 7.89000000001397
+          "iterations": 723,
+          "milliseconds": 6.724999999627471
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 4278,
-          "milliseconds": 6.809999999997672
+          "iterations": 5612,
+          "milliseconds": 5.28000000026077
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 325,
-          "milliseconds": 5.134999999951106
+          "iterations": 746,
+          "milliseconds": 5.840000000782311
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 4278,
-          "milliseconds": 4.255000000004657
+          "iterations": 5612,
+          "milliseconds": 5.910000000149012
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 325,
-          "milliseconds": 4.144999999960419
+          "iterations": 746,
+          "milliseconds": 6.944999999366701
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 533,
-          "milliseconds": 10.559999999997672
+          "iterations": 723,
+          "milliseconds": 6.754999999888241
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 1.2412342215983336,
-          "minUs": 0.994623655915067,
-          "maxUs": 2.769985974749116
+          "medianUs": 1.0531004989574149,
+          "minUs": 0.898966500343103,
+          "maxUs": 1.7667498218170443
         },
         {
           "kind": "update",
-          "medianUs": 14.1846153845724,
-          "minUs": 12.753846153724366,
-          "maxUs": 24.246153846168173
+          "medianUs": 9.309651473681905,
+          "minUs": 7.640750670490971,
+          "maxUs": 17.908847184187604
         },
         {
           "kind": "delete",
-          "medianUs": 18.63039399623455,
-          "minUs": 12.607879924900676,
-          "maxUs": 24.108818011322562
+          "medianUs": 11.486860305163622,
+          "minUs": 9.301521437935644,
+          "maxUs": 17.206085754370378
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 4878176,
-          "totalSize": 6168576,
+          "usedSize": 4835216,
+          "totalSize": 5906432,
           "embedderHeapUsedSize": 308920,
-          "backingStorageSize": 4553800
+          "backingStorageSize": 4564820
         },
         "retained": {
-          "usedSize": 4951216,
-          "totalSize": 5382144,
+          "usedSize": 4896716,
+          "totalSize": 5644288,
           "embedderHeapUsedSize": 309176,
-          "backingStorageSize": 4553800
+          "backingStorageSize": 4564820
         },
         "observedPeak": {
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 4878176,
-              "totalSize": 6168576,
+              "usedSize": 4835216,
+              "totalSize": 5906432,
               "embedderHeapUsedSize": 308920,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 2.6605310000004465,
-              "usedSize": 5134692,
+              "milliseconds": 1.7557980000001407,
+              "usedSize": 4949656,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 5.875812000000224,
+              "usedSize": 5138652,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 9.220915000000332,
+              "usedSize": 4973404,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 12.658332000000428,
+              "usedSize": 4986416,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 16.319306000000324,
+              "usedSize": 4999048,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 19.82941000000028,
+              "usedSize": 5014072,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 23.06767600000012,
+              "usedSize": 5026788,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 26.57447400000001,
+              "usedSize": 5031380,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 30.006494000000203,
+              "usedSize": 5047256,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 33.848161000000346,
+              "usedSize": 5059896,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 37.34665500000028,
+              "usedSize": 5072428,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 40.78551400000015,
+              "usedSize": 5095632,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 44.413742000000184,
+              "usedSize": 5094880,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 47.92836100000022,
+              "usedSize": 5110732,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 51.212944000000334,
+              "usedSize": 5123484,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 54.670366000000286,
+              "usedSize": 5318944,
+              "totalSize": 6168576,
+              "embedderHeapUsedSize": 704232,
+              "backingStorageSize": 4564820
+            },
+            {
+              "milliseconds": 58.214428000000225,
+              "usedSize": 5163248,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 6.356335000000399,
-              "usedSize": 5065736,
+              "milliseconds": 62.036685000000034,
+              "usedSize": 5178048,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 9.622463000000607,
-              "usedSize": 5089972,
+              "milliseconds": 65.4918660000003,
+              "usedSize": 5192696,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 12.868014000000585,
-              "usedSize": 5109576,
+              "milliseconds": 69.12507000000005,
+              "usedSize": 5208572,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 16.48476600000049,
-              "usedSize": 5128968,
+              "milliseconds": 72.49415900000031,
+              "usedSize": 5221176,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 20.6383050000004,
-              "usedSize": 5163452,
+              "milliseconds": 75.90377400000034,
+              "usedSize": 5221176,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 24.439470000000256,
-              "usedSize": 5164328,
+              "milliseconds": 79.34435500000018,
+              "usedSize": 5235068,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 27.938630999999987,
-              "usedSize": 5186900,
+              "milliseconds": 82.91986000000043,
+              "usedSize": 5248584,
               "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 33.55300400000033,
-              "usedSize": 5210888,
-              "totalSize": 6692864,
+              "milliseconds": 86.3259420000004,
+              "usedSize": 5261068,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 37.21936100000039,
-              "usedSize": 5230252,
-              "totalSize": 6692864,
+              "milliseconds": 89.66317500000014,
+              "usedSize": 5273496,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 40.599348000000646,
-              "usedSize": 5251428,
-              "totalSize": 6692864,
+              "milliseconds": 93.172008,
+              "usedSize": 5285924,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 44.16496400000051,
-              "usedSize": 5279688,
-              "totalSize": 6692864,
+              "milliseconds": 97.0118150000003,
+              "usedSize": 5298352,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 47.69720000000052,
-              "usedSize": 5294336,
-              "totalSize": 6692864,
+              "milliseconds": 100.35677200000009,
+              "usedSize": 5311772,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 51.250819000000774,
-              "usedSize": 5327140,
-              "totalSize": 6692864,
+              "milliseconds": 103.48836400000027,
+              "usedSize": 5324176,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 56.756492000000435,
-              "usedSize": 5350124,
-              "totalSize": 6692864,
+              "milliseconds": 107.12915800000019,
+              "usedSize": 5336580,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 60.202736000000186,
-              "usedSize": 5386652,
-              "totalSize": 6692864,
+              "milliseconds": 110.32454800000005,
+              "usedSize": 5336580,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 63.50116700000035,
-              "usedSize": 5400836,
-              "totalSize": 6692864,
+              "milliseconds": 113.91940100000011,
+              "usedSize": 5394668,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             },
             {
-              "milliseconds": 66.76022600000033,
-              "usedSize": 5412724,
-              "totalSize": 6692864,
+              "milliseconds": 118.28281000000015,
+              "usedSize": 5398080,
+              "totalSize": 6430720,
               "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 70.12617099999989,
-              "usedSize": 5441176,
-              "totalSize": 6692864,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 73.22148199999992,
-              "usedSize": 5461432,
-              "totalSize": 6692864,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 76.43615099999988,
-              "usedSize": 5496656,
-              "totalSize": 6692864,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 80.1453390000006,
-              "usedSize": 5496656,
-              "totalSize": 6692864,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 83.5554030000003,
-              "usedSize": 5517324,
-              "totalSize": 6692864,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 86.9557620000005,
-              "usedSize": 5538832,
-              "totalSize": 6692864,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 92.41693100000066,
-              "usedSize": 5565536,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 96.00894300000073,
-              "usedSize": 5594596,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 99.40376100000049,
-              "usedSize": 5633564,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 102.53585999999996,
-              "usedSize": 5633564,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 107.60630900000069,
-              "usedSize": 5671908,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 111.72336700000051,
-              "usedSize": 5691080,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 118.38422400000036,
-              "usedSize": 5756648,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 121.52980300000036,
-              "usedSize": 5759740,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
-            },
-            {
-              "milliseconds": 126.31151300000056,
-              "usedSize": 5767780,
-              "totalSize": 6955008,
-              "embedderHeapUsedSize": 704232,
-              "backingStorageSize": 4553800
+              "backingStorageSize": 4564820
             }
           ],
           "peak": {
-            "usedSize": 5767780,
-            "backingStorageSize": 4553800,
-            "combinedBytes": 10321580
+            "usedSize": 5398080,
+            "backingStorageSize": 4564820,
+            "combinedBytes": 9962900
           }
         }
       },
@@ -1248,395 +1269,409 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 13144,
-          "milliseconds": 9.914999999979045
+          "iterations": 24706,
+          "milliseconds": 8.375
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 749,
-          "milliseconds": 13.119999999995343
+          "iterations": 1664,
+          "milliseconds": 10.809999999590218
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 636,
-          "milliseconds": 11.590000000025611
+          "iterations": 1106,
+          "milliseconds": 10.834999999962747
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 749,
-          "milliseconds": 11.34499999997206
+          "iterations": 1664,
+          "milliseconds": 11.375
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 636,
-          "milliseconds": 9.815000000002328
+          "iterations": 1106,
+          "milliseconds": 9.0699999993667
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 13144,
-          "milliseconds": 6.945000000006985
+          "iterations": 24706,
+          "milliseconds": 7.089999999850988
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 636,
-          "milliseconds": 9.399999999965075
+          "iterations": 1106,
+          "milliseconds": 9.709999999962747
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 13144,
-          "milliseconds": 8.239999999990687
+          "iterations": 24706,
+          "milliseconds": 6.21999999973923
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 749,
-          "milliseconds": 13.090000000025611
+          "iterations": 1664,
+          "milliseconds": 9.975000000558794
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 13144,
-          "milliseconds": 5.089999999967404
+          "iterations": 24706,
+          "milliseconds": 7.064999999478459
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 749,
-          "milliseconds": 8.385000000009313
+          "iterations": 1664,
+          "milliseconds": 8.525000000372529
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 636,
-          "milliseconds": 8.335000000020955
+          "iterations": 1106,
+          "milliseconds": 10.674999999813735
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 749,
-          "milliseconds": 7.90500000002794
+          "iterations": 1664,
+          "milliseconds": 8.179999999701977
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 636,
-          "milliseconds": 6.909999999974389
+          "iterations": 1106,
+          "milliseconds": 8.394999999552965
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 13144,
-          "milliseconds": 4.525000000023283
+          "iterations": 24706,
+          "milliseconds": 8.104999999515712
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 636,
-          "milliseconds": 5.635000000009313
+          "iterations": 1106,
+          "milliseconds": 7.554999999701977
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 13144,
-          "milliseconds": 4.215000000025611
+          "iterations": 24706,
+          "milliseconds": 7.080000000074506
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 749,
-          "milliseconds": 8.889999999955762
+          "iterations": 1664,
+          "milliseconds": 8.150000000372529
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 13144,
-          "milliseconds": 4.14000000001397
+          "iterations": 24706,
+          "milliseconds": 7.3250000001862645
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 749,
-          "milliseconds": 5.569999999948777
+          "iterations": 1664,
+          "milliseconds": 8.080000000074506
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 636,
-          "milliseconds": 5.894999999960419
+          "iterations": 1106,
+          "milliseconds": 7.565000000409782
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 0.3872489348727483,
-          "minUs": 0.31497261107836044,
-          "maxUs": 0.7543365794262816
+          "medianUs": 0.2869748239233785,
+          "minUs": 0.25176070589084554,
+          "maxUs": 0.33898648101675705
         },
         {
           "kind": "update",
-          "medianUs": 11.86915887844561,
-          "minUs": 7.436582109410917,
-          "maxUs": 17.51668891855186
+          "medianUs": 5.123197115608491,
+          "minUs": 4.855769230814006,
+          "maxUs": 6.8359375
         },
         {
           "kind": "delete",
-          "medianUs": 13.105345911982633,
-          "minUs": 8.860062893096405,
-          "maxUs": 18.22327044029184
+          "medianUs": 8.200723326733002,
+          "minUs": 6.830922242045187,
+          "maxUs": 9.79656419526469
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 1385300,
-          "totalSize": 2621440,
-          "embedderHeapUsedSize": 307744,
+          "usedSize": 1386112,
+          "totalSize": 2359296,
+          "embedderHeapUsedSize": 307496,
           "backingStorageSize": 2481
         },
         "retained": {
-          "usedSize": 1445712,
+          "usedSize": 1446524,
           "totalSize": 2359296,
-          "embedderHeapUsedSize": 307872,
+          "embedderHeapUsedSize": 307624,
           "backingStorageSize": 2481
         },
         "observedPeak": {
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 1385300,
+              "usedSize": 1386112,
+              "totalSize": 2359296,
+              "embedderHeapUsedSize": 307496,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 1.5528299999996307,
+              "usedSize": 1458668,
               "totalSize": 2621440,
-              "embedderHeapUsedSize": 307744,
+              "embedderHeapUsedSize": 695104,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 2.5948200000002544,
-              "usedSize": 1490532,
+              "milliseconds": 4.971013999999741,
+              "usedSize": 1467356,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 8.650303999999778,
+              "usedSize": 1467356,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 12.428466999999728,
+              "usedSize": 1476088,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 16.502026999999543,
+              "usedSize": 1484776,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 20.141929999999775,
+              "usedSize": 1493464,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 23.496804999999767,
+              "usedSize": 1502152,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 26.827814999999646,
+              "usedSize": 1510840,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 30.262863999999354,
+              "usedSize": 1510840,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 33.57251599999927,
+              "usedSize": 1519528,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 37.05368199999975,
+              "usedSize": 1528216,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 41.04644599999938,
+              "usedSize": 1536904,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 44.53686599999946,
+              "usedSize": 1545592,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 47.76476099999945,
+              "usedSize": 1554460,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 51.28666599999997,
+              "usedSize": 1554460,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 54.624791999999616,
+              "usedSize": 1563148,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 58.07530399999996,
+              "usedSize": 1571836,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 61.210212999999385,
+              "usedSize": 1580524,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 64.46246900000006,
+              "usedSize": 1580524,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 67.84252500000002,
+              "usedSize": 1589212,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 71.26149199999963,
+              "usedSize": 1597900,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 74.68421599999965,
+              "usedSize": 1606588,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 78.928269,
+              "usedSize": 1615276,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 82.30351599999995,
+              "usedSize": 1623964,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 85.59761299999991,
+              "usedSize": 1623964,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 89.29158800000005,
+              "usedSize": 1632652,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 92.69194199999947,
+              "usedSize": 1641340,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 95.91550299999926,
+              "usedSize": 1650028,
+              "totalSize": 2621440,
+              "embedderHeapUsedSize": 695104,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 99.201505,
+              "usedSize": 1658724,
               "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
+              "embedderHeapUsedSize": 695104,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 6.324870000000374,
-              "usedSize": 1503888,
+              "milliseconds": 102.4847009999994,
+              "usedSize": 1658724,
               "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
+              "embedderHeapUsedSize": 695104,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 9.975717999999688,
-              "usedSize": 1517288,
+              "milliseconds": 105.72033800000008,
+              "usedSize": 1667412,
               "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
+              "embedderHeapUsedSize": 695104,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 13.424866999999722,
-              "usedSize": 1517288,
+              "milliseconds": 109.50614099999984,
+              "usedSize": 1676648,
               "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
+              "embedderHeapUsedSize": 695104,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 17.325944000000163,
-              "usedSize": 1530644,
+              "milliseconds": 112.77624899999955,
+              "usedSize": 1676676,
               "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 21.35090300000047,
-              "usedSize": 1544000,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 25.42366899999979,
-              "usedSize": 1557356,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 29.54522999999972,
-              "usedSize": 1570712,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 33.04101300000002,
-              "usedSize": 1584068,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 36.5404580000004,
-              "usedSize": 1597424,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 40.44733199999973,
-              "usedSize": 1610780,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 45.69840199999999,
-              "usedSize": 1624136,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 49.121455000000424,
-              "usedSize": 1637672,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 52.465312999999696,
-              "usedSize": 1637672,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 55.800014000000374,
-              "usedSize": 1651028,
-              "totalSize": 2883584,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 59.50164800000039,
-              "usedSize": 1664392,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 63.603329000000485,
-              "usedSize": 1677748,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 67.16307099999995,
-              "usedSize": 1691104,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 70.93661100000008,
-              "usedSize": 1704460,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 74.35814600000049,
-              "usedSize": 1717816,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 78.06199800000013,
-              "usedSize": 1717816,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 81.61905699999988,
-              "usedSize": 1731172,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 85.26860800000031,
-              "usedSize": 1744528,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 89.37280600000031,
-              "usedSize": 1757884,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 93.56097200000022,
-              "usedSize": 1771240,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 96.88992299999973,
-              "usedSize": 1784596,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 100.31338899999992,
-              "usedSize": 1797952,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 103.95380099999966,
-              "usedSize": 1797952,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 107.47915000000012,
-              "usedSize": 1811308,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 111.01884599999994,
-              "usedSize": 1825212,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 114.88222099999984,
-              "usedSize": 1825240,
-              "totalSize": 3145728,
-              "embedderHeapUsedSize": 695352,
+              "embedderHeapUsedSize": 695104,
               "backingStorageSize": 2481
             }
           ],
           "peak": {
-            "usedSize": 1825240,
+            "usedSize": 1676676,
             "backingStorageSize": 2481,
-            "combinedBytes": 1827721
+            "combinedBytes": 1679157
           }
         }
       },
@@ -1650,395 +1685,409 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 6773,
-          "milliseconds": 16.165000000037253
+          "iterations": 9001,
+          "milliseconds": 14.325000000186265
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 650,
-          "milliseconds": 15.770000000018626
+          "iterations": 843,
+          "milliseconds": 10.595000000670552
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 741,
-          "milliseconds": 16.17000000004191
+          "iterations": 780,
+          "milliseconds": 12.355000000447035
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 650,
-          "milliseconds": 9.955000000016298
+          "iterations": 843,
+          "milliseconds": 8.134999999776483
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 741,
-          "milliseconds": 8.700000000011642
+          "iterations": 780,
+          "milliseconds": 8.5699999993667
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 6773,
-          "milliseconds": 8.494999999995343
+          "iterations": 9001,
+          "milliseconds": 8.410000000149012
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 741,
-          "milliseconds": 12.330000000016298
+          "iterations": 780,
+          "milliseconds": 8.730000000447035
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 6773,
-          "milliseconds": 7.070000000006985
+          "iterations": 9001,
+          "milliseconds": 8.075000000186265
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 650,
-          "milliseconds": 7.239999999990687
+          "iterations": 843,
+          "milliseconds": 8.434999999590218
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 6773,
-          "milliseconds": 5.820000000006985
+          "iterations": 9001,
+          "milliseconds": 8.070000000298023
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 650,
-          "milliseconds": 9.745000000053551
+          "iterations": 843,
+          "milliseconds": 6.71999999973923
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 741,
-          "milliseconds": 11.365000000048894
+          "iterations": 780,
+          "milliseconds": 9.490000000223517
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 650,
-          "milliseconds": 7.290000000037253
+          "iterations": 843,
+          "milliseconds": 6.355000000447035
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 741,
-          "milliseconds": 8.634999999951106
+          "iterations": 780,
+          "milliseconds": 7.894999999552965
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 6773,
-          "milliseconds": 6.7049999999580905
+          "iterations": 9001,
+          "milliseconds": 8.169999999925494
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 741,
-          "milliseconds": 8.01500000001397
+          "iterations": 780,
+          "milliseconds": 7.089999999850988
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 6773,
-          "milliseconds": 6.525000000023283
+          "iterations": 9001,
+          "milliseconds": 7.759999999776483
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 650,
-          "milliseconds": 7.0799999999580905
+          "iterations": 843,
+          "milliseconds": 13.674999999813735
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 6773,
-          "milliseconds": 5.539999999979045
+          "iterations": 9001,
+          "milliseconds": 7.254999999888241
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 650,
-          "milliseconds": 7.9500000000116415
+          "iterations": 843,
+          "milliseconds": 8.740000000223517
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 741,
-          "milliseconds": 11.715000000025611
+          "iterations": 780,
+          "milliseconds": 8.610000000335276
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 0.9899601358272686,
-          "minUs": 0.8179536394476665,
-          "maxUs": 2.3866824154787025
+          "medianUs": 0.8971225419604782,
+          "minUs": 0.8060215531483437,
+          "maxUs": 1.5914898344835313
         },
         {
           "kind": "update",
-          "medianUs": 12.230769230787141,
-          "minUs": 10.892307692243216,
-          "maxUs": 24.261538461567117
+          "medianUs": 10.005931197615917,
+          "minUs": 7.538552788193399,
+          "maxUs": 16.221826808794468
         },
         {
           "kind": "delete",
-          "medianUs": 15.33738191639527,
-          "minUs": 10.816464237535723,
-          "maxUs": 21.821862348234696
+          "medianUs": 11.03846153889138,
+          "minUs": 9.08974358955255,
+          "maxUs": 15.839743590316711
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 6457048,
-          "totalSize": 8040448,
+          "usedSize": 6409024,
+          "totalSize": 8302592,
           "embedderHeapUsedSize": 308872,
-          "backingStorageSize": 4809800
+          "backingStorageSize": 4820820
         },
         "retained": {
-          "usedSize": 6525708,
-          "totalSize": 7254016,
+          "usedSize": 6469536,
+          "totalSize": 6991872,
           "embedderHeapUsedSize": 309128,
-          "backingStorageSize": 4809800
+          "backingStorageSize": 4820820
         },
         "observedPeak": {
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 6457048,
-              "totalSize": 8040448,
+              "usedSize": 6409024,
+              "totalSize": 8302592,
               "embedderHeapUsedSize": 308872,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 4.755468999999721,
-              "usedSize": 6647068,
-              "totalSize": 8302592,
-              "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
-            },
-            {
-              "milliseconds": 10.75996699999996,
-              "usedSize": 6671584,
-              "totalSize": 8302592,
-              "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
-            },
-            {
-              "milliseconds": 14.630459999999402,
-              "usedSize": 6691476,
-              "totalSize": 8302592,
-              "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
-            },
-            {
-              "milliseconds": 18.775892999999996,
-              "usedSize": 6711324,
-              "totalSize": 8302592,
-              "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
-            },
-            {
-              "milliseconds": 22.37645799999973,
-              "usedSize": 6734844,
-              "totalSize": 8302592,
-              "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
-            },
-            {
-              "milliseconds": 25.734018000000106,
-              "usedSize": 6762812,
-              "totalSize": 8302592,
-              "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
-            },
-            {
-              "milliseconds": 29.869791000000077,
-              "usedSize": 6762812,
-              "totalSize": 8302592,
-              "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
-            },
-            {
-              "milliseconds": 33.196084999999584,
-              "usedSize": 6786884,
+              "milliseconds": 1.8386960000007093,
+              "usedSize": 6520680,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 37.977090999999746,
-              "usedSize": 6806536,
+              "milliseconds": 6.468958999999813,
+              "usedSize": 7225708,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 41.28591199999937,
-              "usedSize": 6828616,
+              "milliseconds": 9.986910999999964,
+              "usedSize": 6553148,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 46.631499000000076,
-              "usedSize": 6874612,
+              "milliseconds": 13.829275000000052,
+              "usedSize": 6566456,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 51.13412999999946,
-              "usedSize": 6901096,
+              "milliseconds": 17.74985199999992,
+              "usedSize": 6579368,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 55.26971599999979,
-              "usedSize": 6921328,
+              "milliseconds": 21.38213700000051,
+              "usedSize": 6599184,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 58.70154099999945,
-              "usedSize": 6955176,
+              "milliseconds": 24.62958500000059,
+              "usedSize": 6613612,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 65.22867799999949,
-              "usedSize": 6984276,
+              "milliseconds": 27.841034000000036,
+              "usedSize": 6616772,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 68.91052899999977,
-              "usedSize": 7010336,
+              "milliseconds": 31.30103599999984,
+              "usedSize": 6633036,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 72.2635909999999,
-              "usedSize": 7035448,
+              "milliseconds": 36.25604999999996,
+              "usedSize": 6645956,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 75.866309,
-              "usedSize": 7038540,
+              "milliseconds": 39.671730000000025,
+              "usedSize": 6661196,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 80.04726599999958,
-              "usedSize": 7058368,
+              "milliseconds": 43.264062000000195,
+              "usedSize": 6683272,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 83.63152199999968,
-              "usedSize": 7077908,
+              "milliseconds": 47.32421200000044,
+              "usedSize": 6697764,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 88.52955899999961,
-              "usedSize": 7101712,
+              "milliseconds": 50.476220999999896,
+              "usedSize": 6699708,
               "totalSize": 8564736,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 91.7948379999998,
-              "usedSize": 7128440,
+              "milliseconds": 53.808641000000534,
+              "usedSize": 6712740,
+              "totalSize": 8564736,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 57.46663400000034,
+              "usedSize": 6734916,
+              "totalSize": 8564736,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 61.214130000000296,
+              "usedSize": 6753160,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 95.0708880000002,
-              "usedSize": 7149048,
+              "milliseconds": 67.4382140000007,
+              "usedSize": 6771040,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 98.26724699999977,
-              "usedSize": 7157620,
+              "milliseconds": 70.83744900000056,
+              "usedSize": 6792632,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 101.57534399999986,
-              "usedSize": 7178324,
+              "milliseconds": 74.5530660000004,
+              "usedSize": 6805468,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 105.14007899999979,
-              "usedSize": 7197816,
+              "milliseconds": 77.96189200000026,
+              "usedSize": 6805468,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 108.41275799999949,
-              "usedSize": 7217308,
+              "milliseconds": 81.34154100000069,
+              "usedSize": 6821224,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 112.16217099999994,
-              "usedSize": 7217308,
+              "milliseconds": 84.72173900000053,
+              "usedSize": 6835116,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 115.61296200000015,
-              "usedSize": 7236800,
+              "milliseconds": 88.3135740000007,
+              "usedSize": 6847832,
               "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 119.59970599999997,
-              "usedSize": 7936984,
-              "totalSize": 9089024,
+              "milliseconds": 91.76612900000055,
+              "usedSize": 6860492,
+              "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
             },
             {
-              "milliseconds": 122.99645499999951,
-              "usedSize": 7308488,
-              "totalSize": 9089024,
+              "milliseconds": 95.64677200000006,
+              "usedSize": 6873152,
+              "totalSize": 8826880,
               "embedderHeapUsedSize": 700528,
-              "backingStorageSize": 4809800
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 99.1871369999999,
+              "usedSize": 6873152,
+              "totalSize": 8826880,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 102.64063299999998,
+              "usedSize": 6885812,
+              "totalSize": 8826880,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 106.1000810000005,
+              "usedSize": 6898472,
+              "totalSize": 8826880,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 109.74177400000008,
+              "usedSize": 6911132,
+              "totalSize": 8826880,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 113.65913100000034,
+              "usedSize": 7217140,
+              "totalSize": 8826880,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 117.62941200000023,
+              "usedSize": 6971540,
+              "totalSize": 8826880,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
+            },
+            {
+              "milliseconds": 121.36082799999986,
+              "usedSize": 6976292,
+              "totalSize": 8826880,
+              "embedderHeapUsedSize": 700528,
+              "backingStorageSize": 4820820
             }
           ],
           "peak": {
-            "usedSize": 7936984,
-            "backingStorageSize": 4809800,
-            "combinedBytes": 12746784
+            "usedSize": 7225708,
+            "backingStorageSize": 4820820,
+            "combinedBytes": 12046528
           }
         }
       },
@@ -2052,160 +2101,160 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 16586,
-          "milliseconds": 13.03000000002794
+          "iterations": 14325,
+          "milliseconds": 8.950000000186265
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 809,
-          "milliseconds": 9.970000000030268
+          "iterations": 884,
+          "milliseconds": 7.650000000372529
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 703,
-          "milliseconds": 12.804999999993015
+          "iterations": 1147,
+          "milliseconds": 13.324999999254942
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 809,
-          "milliseconds": 10.51500000001397
+          "iterations": 884,
+          "milliseconds": 8.384999999776483
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 703,
-          "milliseconds": 9.360000000044238
+          "iterations": 1147,
+          "milliseconds": 10.604999999515712
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 16586,
-          "milliseconds": 7.650000000023283
+          "iterations": 14325,
+          "milliseconds": 8.505000000819564
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 703,
-          "milliseconds": 7.179999999993015
+          "iterations": 1147,
+          "milliseconds": 12.989999999292195
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 16586,
-          "milliseconds": 7.994999999995343
+          "iterations": 14325,
+          "milliseconds": 7.845000000670552
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 809,
-          "milliseconds": 6.239999999990687
+          "iterations": 884,
+          "milliseconds": 5.740000000223517
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 16586,
-          "milliseconds": 7.279999999969732
+          "iterations": 14325,
+          "milliseconds": 8.699999999254942
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 809,
-          "milliseconds": 7.815000000002328
+          "iterations": 884,
+          "milliseconds": 5.269999999552965
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 703,
-          "milliseconds": 6.96999999997206
+          "iterations": 1147,
+          "milliseconds": 10.75
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 809,
-          "milliseconds": 7.965000000025611
+          "iterations": 884,
+          "milliseconds": 9.650000000372529
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 703,
-          "milliseconds": 6.705000000016298
+          "iterations": 1147,
+          "milliseconds": 8.709999999962747
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 16586,
-          "milliseconds": 7.175000000046566
+          "iterations": 14325,
+          "milliseconds": 7.4249999998137355
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 703,
-          "milliseconds": 5.940000000002328
+          "iterations": 1147,
+          "milliseconds": 8.434999999590218
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 16586,
-          "milliseconds": 6.864999999990687
+          "iterations": 14325,
+          "milliseconds": 8.269999999552965
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 809,
-          "milliseconds": 6.684999999997672
+          "iterations": 884,
+          "milliseconds": 5.430000000633299
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 16586,
-          "milliseconds": 7.494999999995343
+          "iterations": 14325,
+          "milliseconds": 8.639999999664724
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 809,
-          "milliseconds": 7.15500000002794
+          "iterations": 884,
+          "milliseconds": 4.660000000149012
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 703,
-          "milliseconds": 6.6749999999883585
+          "iterations": 1147,
+          "milliseconds": 10.59499999973923
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 0.4518871337269591,
-          "minUs": 0.413903291932394,
-          "maxUs": 0.7856023152072796
+          "medianUs": 0.5937172775441232,
+          "minUs": 0.5183246073168402,
+          "maxUs": 0.6247818499257427
         },
         {
           "kind": "update",
-          "medianUs": 9.660074165639466,
-          "minUs": 7.713226205180082,
-          "maxUs": 12.997527812130988
+          "medianUs": 6.4932126699361055,
+          "minUs": 5.271493212838249,
+          "maxUs": 10.916289593181594
         },
         {
           "kind": "delete",
-          "medianUs": 9.914651493559118,
-          "minUs": 8.449502133715972,
-          "maxUs": 18.214793741099594
+          "medianUs": 9.245858761565573,
+          "minUs": 7.353966869738638,
+          "maxUs": 11.617262423064465
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 2381204,
+          "usedSize": 2381984,
           "totalSize": 3145728,
           "embedderHeapUsedSize": 307744,
           "backingStorageSize": 2481
         },
         "retained": {
-          "usedSize": 2445472,
+          "usedSize": 2446252,
           "totalSize": 3407872,
           "embedderHeapUsedSize": 307872,
           "backingStorageSize": 2481
@@ -2214,219 +2263,233 @@
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 2381204,
+              "usedSize": 2381984,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 307744,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 1.554892000000109,
-              "usedSize": 2487528,
+              "milliseconds": 2.6624640000009094,
+              "usedSize": 2455632,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 4.804361000000426,
-              "usedSize": 2487528,
+              "milliseconds": 6.426311000001078,
+              "usedSize": 2464476,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 8.478471000000354,
-              "usedSize": 2501040,
+              "milliseconds": 9.848998999999822,
+              "usedSize": 2473364,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 12.00338499999998,
-              "usedSize": 2514596,
+              "milliseconds": 13.178343000001405,
+              "usedSize": 2473364,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 15.622692999999344,
-              "usedSize": 2528108,
+              "milliseconds": 16.92605100000037,
+              "usedSize": 2482208,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 19.54219700000067,
-              "usedSize": 2541620,
+              "milliseconds": 20.800650000001042,
+              "usedSize": 2491052,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 24.470633999999336,
-              "usedSize": 2555132,
+              "milliseconds": 24.3068570000014,
+              "usedSize": 2499896,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 28.103296999999657,
-              "usedSize": 2568644,
+              "milliseconds": 27.743986999999834,
+              "usedSize": 2508740,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 31.77525699999933,
-              "usedSize": 2582156,
+              "milliseconds": 31.497105000000374,
+              "usedSize": 2517584,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 35.19078900000022,
-              "usedSize": 2595668,
+              "milliseconds": 35.01052600000003,
+              "usedSize": 2526428,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 38.82186600000023,
-              "usedSize": 2595668,
+              "milliseconds": 38.61918400000104,
+              "usedSize": 2526428,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 42.53265499999907,
-              "usedSize": 2609180,
+              "milliseconds": 42.40963300000112,
+              "usedSize": 2535272,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 46.03731700000026,
-              "usedSize": 2622692,
+              "milliseconds": 46.06887800000004,
+              "usedSize": 2544116,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 49.57163600000058,
-              "usedSize": 2636384,
+              "milliseconds": 49.72018100000059,
+              "usedSize": 2553140,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 53.562426999998934,
-              "usedSize": 2649900,
+              "milliseconds": 53.253812000000835,
+              "usedSize": 2561984,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 57.181071000000884,
+              "usedSize": 2570828,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 61.009547999999995,
+              "usedSize": 2579672,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 64.75160500000129,
+              "usedSize": 2588516,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 68.18384700000024,
+              "usedSize": 2588516,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 72.19947800000045,
+              "usedSize": 2597360,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 75.753154,
+              "usedSize": 2606204,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 79.12457600000016,
+              "usedSize": 2615048,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 83.34535500000129,
+              "usedSize": 2623892,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 86.79871500000081,
+              "usedSize": 2632736,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 90.44922899999983,
+              "usedSize": 2641580,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 94.09567700000116,
+              "usedSize": 2641580,
+              "totalSize": 3407872,
+              "embedderHeapUsedSize": 701112,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 97.82858100000158,
+              "usedSize": 2650436,
               "totalSize": 3670016,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 58.008004999999685,
-              "usedSize": 2663412,
+              "milliseconds": 101.42813700000079,
+              "usedSize": 2659280,
               "totalSize": 3670016,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 62.6801830000004,
-              "usedSize": 2676924,
+              "milliseconds": 104.72668900000099,
+              "usedSize": 2668124,
               "totalSize": 3670016,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 66.88564899999983,
-              "usedSize": 2690436,
+              "milliseconds": 108.122440000001,
+              "usedSize": 2677516,
               "totalSize": 3670016,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 72.43706600000041,
-              "usedSize": 2703948,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 78.98843399999896,
-              "usedSize": 2717460,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 82.99387699999897,
-              "usedSize": 2730972,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 86.60168599999997,
-              "usedSize": 2744484,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 92.25602900000013,
-              "usedSize": 2771508,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 96.11194799999976,
-              "usedSize": 2771508,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 100.39127799999915,
-              "usedSize": 2785020,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 104.68052100000023,
-              "usedSize": 2798532,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 108.21751799999947,
-              "usedSize": 2812044,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 111.83591399999932,
-              "usedSize": 2825556,
-              "totalSize": 3670016,
-              "embedderHeapUsedSize": 701112,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 115.58325899999909,
-              "usedSize": 2825556,
+              "milliseconds": 112.3771050000014,
+              "usedSize": 2677544,
               "totalSize": 3670016,
               "embedderHeapUsedSize": 701112,
               "backingStorageSize": 2481
             }
           ],
           "peak": {
-            "usedSize": 2825556,
+            "usedSize": 2677544,
             "backingStorageSize": 2481,
-            "combinedBytes": 2828037
+            "combinedBytes": 2680025
           }
         }
       },
@@ -2440,409 +2503,416 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 8335,
-          "milliseconds": 21.010000000009313
+          "iterations": 9616,
+          "milliseconds": 19.28500000014901
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 474,
-          "milliseconds": 11.330000000016298
+          "iterations": 707,
+          "milliseconds": 11.120000000111759
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 745,
-          "milliseconds": 13.025000000023283
+          "iterations": 665,
+          "milliseconds": 8.159999999217689
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 474,
-          "milliseconds": 7.809999999997672
+          "iterations": 707,
+          "milliseconds": 11.879999999888241
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 745,
-          "milliseconds": 13.089999999967404
+          "iterations": 665,
+          "milliseconds": 9.080000000074506
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 8335,
-          "milliseconds": 9.325000000011642
+          "iterations": 9616,
+          "milliseconds": 12.080000000074506
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 745,
-          "milliseconds": 12.450000000011642
+          "iterations": 665,
+          "milliseconds": 7.660000000149012
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 8335,
-          "milliseconds": 8.674999999988358
+          "iterations": 9616,
+          "milliseconds": 10.355000000447035
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 474,
-          "milliseconds": 6.98499999998603
+          "iterations": 707,
+          "milliseconds": 7.044999999925494
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 8335,
-          "milliseconds": 8.364999999990687
+          "iterations": 9616,
+          "milliseconds": 9.75
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 474,
-          "milliseconds": 5.724999999976717
+          "iterations": 707,
+          "milliseconds": 6.879999999888241
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 745,
-          "milliseconds": 9.825000000011642
+          "iterations": 665,
+          "milliseconds": 8.535000000149012
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 474,
-          "milliseconds": 5.869999999995343
+          "iterations": 707,
+          "milliseconds": 5.519999999552965
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 745,
-          "milliseconds": 8.755000000004657
+          "iterations": 665,
+          "milliseconds": 8.649999999441206
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 8335,
-          "milliseconds": 10.494999999995343
+          "iterations": 9616,
+          "milliseconds": 10.209999999962747
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 745,
-          "milliseconds": 8.225000000034925
+          "iterations": 665,
+          "milliseconds": 8.729999999515712
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 8335,
-          "milliseconds": 9.205000000016298
+          "iterations": 9616,
+          "milliseconds": 10.1800000006333
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 474,
-          "milliseconds": 14.889999999955762
+          "iterations": 707,
+          "milliseconds": 6.010000000707805
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 8335,
-          "milliseconds": 8.89000000001397
+          "iterations": 9616,
+          "milliseconds": 11.214999999850988
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 474,
-          "milliseconds": 5.574999999953434
+          "iterations": 707,
+          "milliseconds": 6.705000000074506
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 745,
-          "milliseconds": 11.184999999997672
+          "iterations": 665,
+          "milliseconds": 8.275000000372529
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 1.1043791241771204,
-          "minUs": 1.003599280142854,
-          "maxUs": 2.5206958608289516
+          "medianUs": 1.0768510815772707,
+          "minUs": 1.0139351081530783,
+          "maxUs": 2.005511647270072
         },
         {
           "kind": "update",
-          "medianUs": 14.736286919801751,
-          "minUs": 11.761603375429186,
-          "maxUs": 31.41350210961131
+          "medianUs": 9.731258840011657,
+          "minUs": 7.807637906015509,
+          "maxUs": 16.80339462501873
         },
         {
           "kind": "delete",
-          "medianUs": 15.013422818788822,
-          "minUs": 11.040268456422718,
-          "maxUs": 17.570469798613964
+          "medianUs": 12.83458646638949,
+          "minUs": 11.51879699270528,
+          "maxUs": 13.654135338457904
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 6488764,
-          "totalSize": 7790592,
+          "usedSize": 6426736,
+          "totalSize": 7266304,
           "embedderHeapUsedSize": 308872,
-          "backingStorageSize": 4816200
+          "backingStorageSize": 4827220
         },
         "retained": {
-          "usedSize": 6557692,
+          "usedSize": 6486244,
           "totalSize": 7266304,
           "embedderHeapUsedSize": 309128,
-          "backingStorageSize": 4816200
+          "backingStorageSize": 4827220
         },
         "observedPeak": {
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 6488764,
-              "totalSize": 7790592,
+              "usedSize": 6426736,
+              "totalSize": 7266304,
               "embedderHeapUsedSize": 308872,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 1.6978999999992084,
-              "usedSize": 6760700,
-              "totalSize": 8052736,
+              "milliseconds": 1.6282719999999244,
+              "usedSize": 6475548,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 8.726936999999452,
-              "usedSize": 6704988,
-              "totalSize": 8052736,
+              "milliseconds": 5.733749000000898,
+              "usedSize": 6550496,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 14.822933999999805,
-              "usedSize": 6725192,
-              "totalSize": 8052736,
+              "milliseconds": 9.61327700000038,
+              "usedSize": 6569304,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 18.384565999998813,
-              "usedSize": 6725192,
-              "totalSize": 8052736,
+              "milliseconds": 13.478664000000208,
+              "usedSize": 6582548,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 22.0715909999999,
-              "usedSize": 6744872,
-              "totalSize": 8052736,
+              "milliseconds": 18.09026400000039,
+              "usedSize": 6595496,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 25.79843599999913,
-              "usedSize": 6785576,
-              "totalSize": 8052736,
+              "milliseconds": 22.042488999999478,
+              "usedSize": 6610836,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 29.345342999999048,
-              "usedSize": 6796204,
-              "totalSize": 8052736,
+              "milliseconds": 25.58350000000064,
+              "usedSize": 6623868,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 32.71781199999896,
-              "usedSize": 6819212,
-              "totalSize": 8314880,
+              "milliseconds": 30.033509000000777,
+              "usedSize": 6628460,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 38.190974999999526,
-              "usedSize": 6838696,
-              "totalSize": 8314880,
+              "milliseconds": 33.63226100000065,
+              "usedSize": 6644628,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 42.07462399999895,
-              "usedSize": 6858880,
-              "totalSize": 8314880,
+              "milliseconds": 37.5555860000004,
+              "usedSize": 6657560,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 45.378380999998626,
-              "usedSize": 6862044,
-              "totalSize": 8314880,
+              "milliseconds": 41.016263999999865,
+              "usedSize": 6670384,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 48.93581599999925,
-              "usedSize": 6904172,
-              "totalSize": 8314880,
+              "milliseconds": 44.42285300000003,
+              "usedSize": 6694888,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 52.83365699999922,
-              "usedSize": 6926908,
-              "totalSize": 8314880,
+              "milliseconds": 48.66216800000075,
+              "usedSize": 6708440,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 56.26629799999864,
-              "usedSize": 6946612,
-              "totalSize": 8314880,
+              "milliseconds": 52.53992199999993,
+              "usedSize": 6710384,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 61.86832299999878,
-              "usedSize": 6976956,
-              "totalSize": 8314880,
+              "milliseconds": 55.83421400000043,
+              "usedSize": 6723428,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 66.08109299999887,
-              "usedSize": 7007220,
-              "totalSize": 8314880,
+              "milliseconds": 59.30887400000029,
+              "usedSize": 6745616,
+              "totalSize": 7528448,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 69.62503399999878,
-              "usedSize": 7035160,
-              "totalSize": 8314880,
+              "milliseconds": 62.84873100000004,
+              "usedSize": 6763740,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 73.18269399999917,
-              "usedSize": 7035160,
-              "totalSize": 8314880,
+              "milliseconds": 66.2474430000002,
+              "usedSize": 6773544,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 76.44504899999993,
-              "usedSize": 7058688,
-              "totalSize": 8314880,
+              "milliseconds": 69.43651099999988,
+              "usedSize": 7130312,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 79.91320199999973,
-              "usedSize": 7078484,
-              "totalSize": 8314880,
+              "milliseconds": 72.95973700000104,
+              "usedSize": 6808188,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 83.3776629999993,
-              "usedSize": 7097920,
-              "totalSize": 8314880,
+              "milliseconds": 76.46497400000044,
+              "usedSize": 6821052,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 87.19103699999869,
-              "usedSize": 7120420,
-              "totalSize": 8314880,
+              "milliseconds": 80.13029900000038,
+              "usedSize": 6833772,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 90.9217549999994,
-              "usedSize": 7121368,
-              "totalSize": 8314880,
+              "milliseconds": 83.56878499999948,
+              "usedSize": 6836836,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 94.01327799999854,
-              "usedSize": 7148328,
-              "totalSize": 8577024,
+              "milliseconds": 87.07052699999986,
+              "usedSize": 6850504,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 97.28991799999858,
-              "usedSize": 7178952,
-              "totalSize": 8577024,
+              "milliseconds": 90.22433500000079,
+              "usedSize": 6863500,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 100.64912299999924,
-              "usedSize": 7199396,
-              "totalSize": 8577024,
+              "milliseconds": 93.66338200000064,
+              "usedSize": 6876188,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 104.24002800000017,
-              "usedSize": 7199396,
-              "totalSize": 8577024,
+              "milliseconds": 96.88032600000042,
+              "usedSize": 6876188,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 107.9355770000002,
-              "usedSize": 7218784,
-              "totalSize": 8577024,
+              "milliseconds": 100.34032500000103,
+              "usedSize": 6888876,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 111.59577199999876,
-              "usedSize": 7238172,
-              "totalSize": 8577024,
+              "milliseconds": 103.98588800000107,
+              "usedSize": 6901564,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 114.95374999999876,
-              "usedSize": 7257560,
-              "totalSize": 8577024,
+              "milliseconds": 107.48478500000056,
+              "usedSize": 6914252,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 118.31618199999866,
-              "usedSize": 7778000,
-              "totalSize": 8577024,
+              "milliseconds": 110.94806299999982,
+              "usedSize": 6926940,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 122.82177899999988,
-              "usedSize": 7330160,
-              "totalSize": 8577024,
+              "milliseconds": 114.72708899999998,
+              "usedSize": 7281940,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
             },
             {
-              "milliseconds": 125.41934299999957,
-              "usedSize": 7333504,
-              "totalSize": 8577024,
+              "milliseconds": 118.79796600000009,
+              "usedSize": 6997332,
+              "totalSize": 7790592,
               "embedderHeapUsedSize": 704184,
-              "backingStorageSize": 4816200
+              "backingStorageSize": 4827220
+            },
+            {
+              "milliseconds": 121.14439800000036,
+              "usedSize": 6990772,
+              "totalSize": 7790592,
+              "embedderHeapUsedSize": 704184,
+              "backingStorageSize": 4827220
             }
           ],
           "peak": {
-            "usedSize": 7778000,
-            "backingStorageSize": 4816200,
-            "combinedBytes": 12594200
+            "usedSize": 7281940,
+            "backingStorageSize": 4827220,
+            "combinedBytes": 12109160
           }
         }
       },
@@ -2856,160 +2926,160 @@
         {
           "kind": "clone",
           "run": 0,
-          "iterations": 16728,
-          "milliseconds": 15.034999999974389
+          "iterations": 11888,
+          "milliseconds": 9.804999999701977
         },
         {
           "kind": "update",
           "run": 0,
-          "iterations": 914,
-          "milliseconds": 9.505000000004657
+          "iterations": 1678,
+          "milliseconds": 11.144999999552965
         },
         {
           "kind": "delete",
           "run": 0,
-          "iterations": 727,
-          "milliseconds": 17.09000000002561
+          "iterations": 711,
+          "milliseconds": 12.299999999813735
         },
         {
           "kind": "update",
           "run": 1,
-          "iterations": 914,
-          "milliseconds": 15.104999999981374
+          "iterations": 1678,
+          "milliseconds": 11.580000000074506
         },
         {
           "kind": "delete",
           "run": 1,
-          "iterations": 727,
-          "milliseconds": 9.884999999951106
+          "iterations": 711,
+          "milliseconds": 6.65500000026077
         },
         {
           "kind": "clone",
           "run": 1,
-          "iterations": 16728,
-          "milliseconds": 8.309999999997672
+          "iterations": 11888,
+          "milliseconds": 7.8599999994039536
         },
         {
           "kind": "delete",
           "run": 2,
-          "iterations": 727,
-          "milliseconds": 7.684999999997672
+          "iterations": 711,
+          "milliseconds": 7.439999999478459
         },
         {
           "kind": "clone",
           "run": 2,
-          "iterations": 16728,
-          "milliseconds": 9.860000000044238
+          "iterations": 11888,
+          "milliseconds": 7.875
         },
         {
           "kind": "update",
           "run": 2,
-          "iterations": 914,
-          "milliseconds": 13.179999999993015
+          "iterations": 1678,
+          "milliseconds": 12.014999999664724
         },
         {
           "kind": "clone",
           "run": 3,
-          "iterations": 16728,
-          "milliseconds": 8.255000000004657
+          "iterations": 11888,
+          "milliseconds": 7.069999999366701
         },
         {
           "kind": "update",
           "run": 3,
-          "iterations": 914,
-          "milliseconds": 7.8549999999813735
+          "iterations": 1678,
+          "milliseconds": 9.919999999925494
         },
         {
           "kind": "delete",
           "run": 3,
-          "iterations": 727,
-          "milliseconds": 10.554999999993015
+          "iterations": 711,
+          "milliseconds": 5.644999999552965
         },
         {
           "kind": "update",
           "run": 4,
-          "iterations": 914,
-          "milliseconds": 14.65500000002794
+          "iterations": 1678,
+          "milliseconds": 9
         },
         {
           "kind": "delete",
           "run": 4,
-          "iterations": 727,
-          "milliseconds": 7.309999999997672
+          "iterations": 711,
+          "milliseconds": 5.9249999998137355
         },
         {
           "kind": "clone",
           "run": 4,
-          "iterations": 16728,
-          "milliseconds": 8.720000000030268
+          "iterations": 11888,
+          "milliseconds": 6.559999999590218
         },
         {
           "kind": "delete",
           "run": 5,
-          "iterations": 727,
-          "milliseconds": 13.955000000016298
+          "iterations": 711,
+          "milliseconds": 5.305000000633299
         },
         {
           "kind": "clone",
           "run": 5,
-          "iterations": 16728,
-          "milliseconds": 7.910000000032596
+          "iterations": 11888,
+          "milliseconds": 18.205000000074506
         },
         {
           "kind": "update",
           "run": 5,
-          "iterations": 914,
-          "milliseconds": 6.849999999976717
+          "iterations": 1678,
+          "milliseconds": 8.6800000006333
         },
         {
           "kind": "clone",
           "run": 6,
-          "iterations": 16728,
-          "milliseconds": 9.684999999997672
+          "iterations": 11888,
+          "milliseconds": 7.635000000707805
         },
         {
           "kind": "update",
           "run": 6,
-          "iterations": 914,
-          "milliseconds": 8.085000000020955
+          "iterations": 1678,
+          "milliseconds": 9.754999999888241
         },
         {
           "kind": "delete",
           "run": 6,
-          "iterations": 727,
-          "milliseconds": 6.51500000001397
+          "iterations": 711,
+          "milliseconds": 8.004999999888241
         }
       ],
       "summary": [
         {
           "kind": "clone",
-          "medianUs": 0.5212816834068787,
-          "minUs": 0.4728598756595287,
-          "maxUs": 0.8987924438052599
+          "medianUs": 0.6611709286174254,
+          "minUs": 0.5518169582427842,
+          "maxUs": 1.53137617766441
         },
         {
           "kind": "update",
-          "medianUs": 10.399343544862862,
-          "minUs": 7.494529540455926,
-          "maxUs": 16.5262582056689
+          "medianUs": 5.911799761576575,
+          "minUs": 5.172824791795769,
+          "maxUs": 7.160309892529633
         },
         {
           "kind": "delete",
-          "medianUs": 13.596973865132195,
-          "minUs": 8.961485557103122,
-          "maxUs": 23.507565337036603
+          "medianUs": 9.3600562591572,
+          "minUs": 7.461322082465963,
+          "maxUs": 17.299578058809754
         }
       ],
       "memory": {
         "versions": 32,
         "baseline": {
-          "usedSize": 2373200,
+          "usedSize": 2373948,
           "totalSize": 2883584,
           "embedderHeapUsedSize": 307744,
           "backingStorageSize": 2481
         },
         "retained": {
-          "usedSize": 2433740,
+          "usedSize": 2434488,
           "totalSize": 3145728,
           "embedderHeapUsedSize": 307872,
           "backingStorageSize": 2481
@@ -3018,233 +3088,226 @@
           "samples": [
             {
               "milliseconds": 0,
-              "usedSize": 2373200,
+              "usedSize": 2373948,
               "totalSize": 2883584,
               "embedderHeapUsedSize": 307744,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 1.679072000000815,
-              "usedSize": 2479440,
+              "milliseconds": 2.6592390000005253,
+              "usedSize": 2447512,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 5.2448180000010325,
-              "usedSize": 2492940,
+              "milliseconds": 6.262018000001262,
+              "usedSize": 2456344,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 9.026702999999543,
-              "usedSize": 2492940,
+              "milliseconds": 10.195073000000775,
+              "usedSize": 2465220,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 13.212451000001238,
-              "usedSize": 2506484,
+              "milliseconds": 13.018615000000864,
+              "usedSize": 2465220,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 16.777540000000954,
-              "usedSize": 2519984,
+              "milliseconds": 16.7913750000007,
+              "usedSize": 2474052,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 20.284966000001077,
-              "usedSize": 2533484,
+              "milliseconds": 20.43747700000131,
+              "usedSize": 2482884,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 24.130090000000564,
-              "usedSize": 2546984,
+              "milliseconds": 23.809398000001238,
+              "usedSize": 2491716,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 27.405737999999474,
-              "usedSize": 2560484,
+              "milliseconds": 27.45410500000071,
+              "usedSize": 2500548,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 30.72747999999956,
-              "usedSize": 2560484,
+              "milliseconds": 31.47796600000038,
+              "usedSize": 2509380,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 34.1208170000009,
-              "usedSize": 2573984,
+              "milliseconds": 35.02132400000119,
+              "usedSize": 2509380,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 38.00661899999977,
-              "usedSize": 2587484,
+              "milliseconds": 38.82179400000132,
+              "usedSize": 2518212,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 43.36499100000037,
-              "usedSize": 2600984,
+              "milliseconds": 42.24887099999978,
+              "usedSize": 2527044,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 47.91020700000081,
-              "usedSize": 2614484,
+              "milliseconds": 48.27951100000064,
+              "usedSize": 2544888,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 52.333058000000165,
-              "usedSize": 2628164,
+              "milliseconds": 52.00955900000008,
+              "usedSize": 2544888,
               "totalSize": 3145728,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 55.9765210000005,
-              "usedSize": 2641668,
+              "milliseconds": 56.1096120000002,
+              "usedSize": 2553720,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 59.611775999999736,
+              "usedSize": 2562552,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 64.59765700000025,
+              "usedSize": 2571384,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 70.69356400000106,
+              "usedSize": 2589048,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 75.28739400000086,
+              "usedSize": 2597880,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 78.75027299999965,
+              "usedSize": 2597880,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 82.56810700000096,
+              "usedSize": 2606712,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 86.40522799999962,
+              "usedSize": 2615544,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 90.16491700000006,
+              "usedSize": 2624376,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 93.59201899999971,
+              "usedSize": 2633208,
+              "totalSize": 3145728,
+              "embedderHeapUsedSize": 698040,
+              "backingStorageSize": 2481
+            },
+            {
+              "milliseconds": 97.27856500000053,
+              "usedSize": 2642056,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 59.28296399999999,
-              "usedSize": 2655168,
+              "milliseconds": 101.13034400000106,
+              "usedSize": 2650888,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 62.986401000000114,
-              "usedSize": 2668668,
+              "milliseconds": 104.67451400000027,
+              "usedSize": 2650888,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 66.12157699999989,
-              "usedSize": 2682168,
+              "milliseconds": 108.30843500000083,
+              "usedSize": 2659720,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 69.58662000000004,
-              "usedSize": 2695668,
+              "milliseconds": 111.73910799999976,
+              "usedSize": 2668552,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             },
             {
-              "milliseconds": 73.53823499999999,
-              "usedSize": 2695668,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 77.0537519999998,
-              "usedSize": 2709168,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 80.8523550000009,
-              "usedSize": 2722668,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 84.58584700000029,
-              "usedSize": 2736168,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 87.9004619999996,
-              "usedSize": 2749668,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 92.18306200000006,
-              "usedSize": 2763168,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 95.46090399999957,
-              "usedSize": 2776668,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 98.91512200000034,
-              "usedSize": 2776668,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 102.52084099999956,
-              "usedSize": 2790168,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 105.92247400000088,
-              "usedSize": 2803668,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 109.3079689999995,
-              "usedSize": 2817168,
-              "totalSize": 3407872,
-              "embedderHeapUsedSize": 698040,
-              "backingStorageSize": 2481
-            },
-            {
-              "milliseconds": 112.87834699999985,
-              "usedSize": 2817168,
+              "milliseconds": 115.84786200000053,
+              "usedSize": 2668552,
               "totalSize": 3407872,
               "embedderHeapUsedSize": 698040,
               "backingStorageSize": 2481
             }
           ],
           "peak": {
-            "usedSize": 2817168,
+            "usedSize": 2668552,
             "backingStorageSize": 2481,
-            "combinedBytes": 2819649
+            "combinedBytes": 2671033
           }
         }
       },

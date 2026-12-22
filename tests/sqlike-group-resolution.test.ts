@@ -587,12 +587,17 @@ test("a cached statement resolves its result names once and reads them again", (
       db.run(q);
     }
     const queries = [...numbers, ...aliases, ...keys, ...subqueries, ...outerAggregates, ...subqueryNames];
-    for (let round = 0; round < 3; round++) {
-      for (const sql of queries) assert.deepEqual(db.values(sql), nativeValues(native, sql), `${sql} (run ${round + 1})`);
+    assert.ok(queries.length > 64, "the list outgrows the cache");
+    for (let round = 0; round < 2; round++) {
+      // The list evicts each entry before its next round, so each statement
+      // runs twice in a row: the second run reads the plan the first cached.
+      for (const sql of queries)
+        for (const run of [1, 2])
+          assert.deepEqual(db.values(sql), nativeValues(native, sql), `${sql} (round ${round + 1}, run ${run})`);
       // A schema change makes every cached statement prepare again. An index
       // on t would change the order of some rows (an index order SQLike does
       // not follow), so the change is a new table.
-      if (round === 1) {
+      if (round === 0) {
         native.raw.exec("CREATE TABLE z(a)");
         db.run("CREATE TABLE z(a)");
       }

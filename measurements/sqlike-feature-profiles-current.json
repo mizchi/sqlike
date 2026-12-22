@@ -21,7 +21,7 @@
     "packages/litestream/src/safety_test.mbt": "6f3f4eeba64ca1fb089c70d6f6a0f1c601197cc1bfd188700c42dba07967f97f",
     "packages/litestream/src/sql.mbt": "af1388fbf3ffa5629d87ccdfff2b452a270dbfd882fb489444bd1ee9a7896680",
     "packages/sqlike/moon.mod": "a76933524857f9f8c3ddafb0fdcf9a46fcc3b86d8ce03dce179b42adde4457be",
-    "packages/sqlike/src/aot/engine.mbt": "a5953439e3e6002d740038246fb18b11631acaa1698e5206adf2ef76d56b91ec",
+    "packages/sqlike/src/aot/engine.mbt": "32a453c7a0458faa445c7e7e21de2e09d11115b9b14bc03e676a380979128ecb",
     "packages/sqlike/src/aot/moon.pkg": "3f409d21e072cbfc6326d2345f13f620c1d14b1f104b4cbb2e8f9e6a39e00def",
     "packages/sqlike/src/compiler/compiler.mbt": "238f759b0b52c787ae991c6c704472cb79732f67818f164654aff9e9b362c046",
     "packages/sqlike/src/compiler/moon.pkg": "67f8aa9c0ad5655b057f6005ff1f1fc830519afb2076002456bf71b9b8e195f8",
@@ -29,7 +29,7 @@
     "packages/sqlike/src/defined-sqlite/moon.pkg": "5ff9c6d296335f429aed02079b56f04c032eca6267d0a227195f2dd6fb998548",
     "packages/sqlike/src/defined/defined.mbt": "56e66d335ca011c26995ee60d56bb8a43201337fd006fbf72ff3895741a9a47b",
     "packages/sqlike/src/defined/moon.pkg": "cbc37e3934e4ae4fc3dc7b9466de10e2e12aa90e8126fe5b0fe6ce325a9f659b",
-    "packages/sqlike/src/engine.mbt": "80110920b137edfad9ec9dc3486a4b41e26dbffce29585f29822df9ad158c7e9",
+    "packages/sqlike/src/engine.mbt": "06028af1bcd047289e937f651b6194de15236447f3fa350e2a3018338bd2e6f5",
     "packages/sqlike/src/experimental-aot-typed/aot.mbt": "d7a563a9391fb009b008c5ad7aff04d98a19c638e8e95ed85c8240f4db50d80f",
     "packages/sqlike/src/experimental-aot-typed/moon.pkg": "e6f68170c7f945e793bf941668789118e25d4c486830ba61cccfcb55df2a0c80",
     "packages/sqlike/src/experimental-typed/moon.pkg": "bd81be00351ab4af79a9ac8ce7565104d87e54aada87dcba02583492238ae936",
@@ -73,7 +73,7 @@
     "packages/sqlike/src/full/datetime.mbt": "bf7c6b6983cfc2fe0e17dc74c26de270c5414203d982a5bec53f2ebf33459d59",
     "packages/sqlike/src/full/delete_cache_wbtest.mbt": "e83f1556868e9eef124d00cfa528f60c5a4fd58a74c2fe2f582ec17b2efe304a",
     "packages/sqlike/src/full/evaluate.mbt": "bfa9c7512a9653e3e8f590c8ab2a2a5d39d9fbbe126de7f215e1f2a5f5c82498",
-    "packages/sqlike/src/full/execute.mbt": "9a1c81114027b6abb342b78c8784f5b899b9a84182656b5dbd3cd5ebc80093e6",
+    "packages/sqlike/src/full/execute.mbt": "658dad59eb7fd97f4d7556633cb6943300c5776822edcf8f18468e78a07e9533",
     "packages/sqlike/src/full/experimental_rows.mbt": "248afbc52749bbfde91ad8a59e06e5fb0f2019cb8449ac8070a11aafcc0167fc",
     "packages/sqlike/src/full/feature_config.mbt": "f9c27f8130dbe8ad2508fcb40f002952410c0d56b9640a579d072796c453b680",
     "packages/sqlike/src/full/feature_validation.mbt": "a109a78a0ca80b263485fcaa039a206abaa9f79ddd6bcae65489da62a00ffdc1",
@@ -114,24 +114,24 @@
     "packages/sqlike/src/full/math_rounding.mbt": "51eeeed48fdc28f2e8db9900dafdf26bf411296c1be8ba9a42a0c4ee2267ed8a",
     "packages/sqlike/src/full/migration.mbt": "0aa6605b1b74e668610ae1fb546d64404ea515e573169e731f0b8dfd22156fd6",
     "packages/sqlike/src/full/migration_sql.mbt": "cb9e8604ff9885ddc9c7a9604676eadf53d64d413c030b023f4107daac6290ee",
-    "packages/sqlike/src/full/model.mbt": "c9d2f4a80c9dd61fad70345118ee18722997c1ae6dcf6d8e4c44e5c1db19dc99",
+    "packages/sqlike/src/full/model.mbt": "90522382dd94caaa1085040ca33f302a11f267a1bdf0dcdf8194a22f2685aa0f",
     "packages/sqlike/src/full/moon.pkg": "3e4e3df727879a7ac719b97f101b88c2c5325a94c256ea7da91f3d2d7382557c",
-    "packages/sqlike/src/full/optimization_wbtest.mbt": "612f870958611e4f7c499e8fd0ea445c0e1181f629001afc157cd2970d819201",
+    "packages/sqlike/src/full/optimization_wbtest.mbt": "a1ad272d52b8602109c47e91be0b0445902bdacad31849c71e8e5fc94a476d6e",
     "packages/sqlike/src/full/optimizer_config.mbt": "6d48c31a353f558cbb538f7cb9cf2ebcae85d375e57c1526d0925cca65bd5983",
     "packages/sqlike/src/full/ordering.mbt": "4f70b041ade37d660feec636bafe8fced7265b1eeacc85897073c17e9ec65e47",
     "packages/sqlike/src/full/outer_reference.mbt": "5b6ea6b70adb6094e2569cca27d7a1a6433b084532b3d80bff2e19f3d9608f5f",
-    "packages/sqlike/src/full/output_policy.mbt": "e72184e359b913a044445ba70920cdfe8aaff1c577b4eaf53e9c1b48896a9441",
+    "packages/sqlike/src/full/output_policy.mbt": "45f72b842876585a54609bd214c848976ba123919db90a4d152d5ed560f5ad91",
     "packages/sqlike/src/full/parser.mbt": "a798818db3cc17ccd782c7526e94900c68a6a047626caea408b067110bc2b981",
     "packages/sqlike/src/full/persistence.mbt": "2a575a3686435091c7b9f88d4c25477c2b24626dd163e803c73eb6afdbfbdbb6",
     "packages/sqlike/src/full/persistence_edits.mbt": "5fd7866411361b1da3de3f7dcb110c5136193a6fc8032a6b0206e2dc8e57fc3e",
     "packages/sqlike/src/full/persistence_wbtest.mbt": "3d981dac002f117107f4b60a6397807dcaff5b8a15d45ec3b96388ca83be3344",
     "packages/sqlike/src/full/prepare.mbt": "bcaee333cee938afe1d57febe1f6698dd070a9261e59bc7e5567144615d5ed1b",
-    "packages/sqlike/src/full/prepared.mbt": "8337a9187d67e56cdc7ee02f77e48a14f61188bd5ff8eff6bb4fdef7bce2c625",
+    "packages/sqlike/src/full/prepared.mbt": "c6ce509ae3c11e92a524ffd741e4e288fc920010cfd88d2bffcdf38021a7a194",
     "packages/sqlike/src/full/prepared_selection_wbtest.mbt": "b4624c89bae3b7181f1444cd251556e054453bed98062bd5b6a19d151977c209",
     "packages/sqlike/src/full/prepared_update_wbtest.mbt": "04f0818b13d3ce4a1b291e8431082cad72efcbc85af516f77b4fdd26d730a191",
     "packages/sqlike/src/full/primary_index.mbt": "cfd15923254f35d60d3e8011327c4f3b00f57d61a0c6db79bacacca3c6fc6ae6",
     "packages/sqlike/src/full/program_compiler.mbt": "375c55b0a82a55b12309bfb57108705a63394f50002fa81158c049a32c4f23d8",
-    "packages/sqlike/src/full/query.mbt": "2e43531749283c663050bdcae479a36b7c0bdec511a1b3316a76e85f4b37bfec",
+    "packages/sqlike/src/full/query.mbt": "580e210aaffd4816603721678d2a0b6561f58511739d08b70363a53aca48ee5f",
     "packages/sqlike/src/full/query_plan.mbt": "939652f7bf35713741706437ac38393e213a65b6470a4d35e0951f965b7e3f4a",
     "packages/sqlike/src/full/random_source.mbt": "e235f431f20e85f303de39745f0647c36053694400dc962a4ccf2b0b348aff17",
     "packages/sqlike/src/full/random_statement.mbt": "b83843288b3612cc54ce9788f9adabb394974f174e8c5a56342f5d41990d177a",
@@ -166,14 +166,14 @@
     "packages/sqlike/src/full/transaction.mbt": "292c4ca81c1a586d7bf6f46b2dbdc010defdcf1e3550ba93588131073c1efa33",
     "packages/sqlike/src/full/trigger.mbt": "6f0f6061a7f2c26b574c209350bed2be39dc132d3b72c4bc4660bb1d74949acb",
     "packages/sqlike/src/full/trigger_wbtest.mbt": "54bd11584824c53d3d94ce5bb5baf36555bbb262850fbd026aea225c9812c49b",
-    "packages/sqlike/src/full/update.mbt": "5bc4fc9bd2ca984bea81d057a90f2195ae32e71063bfebe7cc1c0540ee5f0752",
-    "packages/sqlike/src/full/update_from.mbt": "2ffaaff610652f688a16f8bd529716662f6340b3d0890b81f71673fb9f9c6d3b",
+    "packages/sqlike/src/full/update.mbt": "4c57f4f6ecdde496ae3a175893c1af88c7f09141eed32bafe080e65d012cb973",
+    "packages/sqlike/src/full/update_from.mbt": "a81398cd5f4dd2f9b2222cd3f0a60606f32fc590ec9f96cb9d30ef3dc2cb595a",
     "packages/sqlike/src/full/update_from_wbtest.mbt": "a32b967615bafaa2834c5f1f3b4e8d0753c22707c005469b215d89aa1cd71fe7",
     "packages/sqlike/src/full/update_row.mbt": "0602db700d45a4383f77c6a03a56973b6bf03c44e1ce750cca10af1518d75b58",
     "packages/sqlike/src/full/update_storage_wbtest.mbt": "0350af6aba1aedfe05c3273470cae7b6610ed0738f1a97d8deb5544ce5c41467",
     "packages/sqlike/src/full/update_with.mbt": "e395f63893172da175519fa7b0e30541384cf6f271b4c073b84412c8bb020358",
     "packages/sqlike/src/full/value.mbt": "4b4c11140167604ae71da8a3238207ca4c6c5b4d615cdf8b84cec9df81b70c20",
-    "packages/sqlike/src/full/where_terms.mbt": "d2bb231ff7daf8dc072aa39b32a3cde233cfad484410c6e058374c1befe759e1",
+    "packages/sqlike/src/full/where_terms.mbt": "42c84c19f65ccb4fd33071b2988e27bc6cc7219d3ee091534e547771b1bf9ebf",
     "packages/sqlike/src/full/window.mbt": "d4d3d16cd7ea85fea669450fe13380080a704b11bad6257636a5c9996c94db72",
     "packages/sqlike/src/full/window_order_wbtest.mbt": "09e498f7861800e84a3994ca7fd9904d3025ba78bfa0994a2ca5a337d9adc26d",
     "packages/sqlike/src/lsm/lsm.mbt": "9e88824dc0b449e7c15209beb7e0dc8fdf34aab5e77c405bf1ef6d5040aad924",
@@ -187,7 +187,7 @@
     "scripts/oxc-runtime.ts": "24406b458799bdb150e1a986353c7d965d57964e60067f1a421e1cc010e57fce",
     "src/sqlike-features.ts": "1441549cfbf3cbae0283bcb61ea87995e672242039cf9a9dfb9d8faaa7524dd1"
   },
-  "measuredAt": "2026-12-22T13:35:14.217Z",
+  "measuredAt": "2026-12-22T16:41:53.033Z",
   "node": "v24.22.2",
   "method": "Moon release static feature specialization; isolated builds. JS ESM all entry exports retained, Oxc client minification with compact whitespace and annotations preserved; absence checks use unminified source; gzip9/Brotli11. Wasm GC release without wasm-opt. Engine only: excludes host adapter, catalog and persistence. AOT excludes SQL parser. Minimal excludes optional JSON/date/window implementations; ordinary aggregates, CTE and secondary indexes remain in core.",
   "results": [
@@ -196,14 +196,14 @@
       "name": "minimal",
       "features": [],
       "js": {
-        "raw": 737233,
-        "gzip": 179503,
-        "brotli": 136722
+        "raw": 739649,
+        "gzip": 180203,
+        "brotli": 137150
       },
       "wasm": {
-        "raw": 668376,
-        "gzip": 269777,
-        "brotli": 206765
+        "raw": 669721,
+        "gzip": 270064,
+        "brotli": 207118
       },
       "absent": {
         "triggerImplementation": true,
@@ -223,14 +223,14 @@
         "rightFullJoin"
       ],
       "js": {
-        "raw": 742310,
-        "gzip": 180861,
-        "brotli": 137525
+        "raw": 744722,
+        "gzip": 181626,
+        "brotli": 138013
       },
       "wasm": {
-        "raw": 673627,
-        "gzip": 271616,
-        "brotli": 207903
+        "raw": 673899,
+        "gzip": 272033,
+        "brotli": 208816
       },
       "absent": {
         "triggerImplementation": true,
@@ -250,14 +250,14 @@
         "strictTables"
       ],
       "js": {
-        "raw": 738148,
-        "gzip": 179783,
-        "brotli": 136708
+        "raw": 740564,
+        "gzip": 180492,
+        "brotli": 137333
       },
       "wasm": {
-        "raw": 666093,
-        "gzip": 269388,
-        "brotli": 206822
+        "raw": 670586,
+        "gzip": 270422,
+        "brotli": 207624
       },
       "absent": {
         "triggerImplementation": true,
@@ -277,14 +277,14 @@
         "primaryKeyIndex"
       ],
       "js": {
-        "raw": 757616,
-        "gzip": 183728,
-        "brotli": 139642
+        "raw": 760028,
+        "gzip": 184560,
+        "brotli": 140317
       },
       "wasm": {
-        "raw": 686641,
-        "gzip": 276070,
-        "brotli": 211495
+        "raw": 687986,
+        "gzip": 276543,
+        "brotli": 212097
       },
       "absent": {
         "triggerImplementation": true,
@@ -304,14 +304,14 @@
         "triggers"
       ],
       "js": {
-        "raw": 745293,
-        "gzip": 181584,
-        "brotli": 138166
+        "raw": 747709,
+        "gzip": 182310,
+        "brotli": 138512
       },
       "wasm": {
-        "raw": 675557,
-        "gzip": 272123,
-        "brotli": 208483
+        "raw": 676971,
+        "gzip": 272474,
+        "brotli": 209384
       },
       "absent": {
         "triggerImplementation": false,
@@ -331,14 +331,14 @@
         "foreignKeys"
       ],
       "js": {
-        "raw": 752536,
-        "gzip": 183502,
-        "brotli": 139511
+        "raw": 754952,
+        "gzip": 184222,
+        "brotli": 139931
       },
       "wasm": {
-        "raw": 683446,
-        "gzip": 274863,
-        "brotli": 210764
+        "raw": 684700,
+        "gzip": 275891,
+        "brotli": 211239
       },
       "absent": {
         "triggerImplementation": true,
@@ -358,14 +358,14 @@
         "sqlJson"
       ],
       "js": {
-        "raw": 762912,
-        "gzip": 185178,
-        "brotli": 140660
+        "raw": 765324,
+        "gzip": 185880,
+        "brotli": 141284
       },
       "wasm": {
-        "raw": 688816,
-        "gzip": 277529,
-        "brotli": 213069
+        "raw": 691614,
+        "gzip": 278833,
+        "brotli": 213536
       },
       "absent": {
         "triggerImplementation": true,
@@ -385,14 +385,14 @@
         "dateTime"
       ],
       "js": {
-        "raw": 750991,
-        "gzip": 182928,
-        "brotli": 139113
+        "raw": 753403,
+        "gzip": 183690,
+        "brotli": 139552
       },
       "wasm": {
-        "raw": 674937,
-        "gzip": 272337,
-        "brotli": 209029
+        "raw": 675001,
+        "gzip": 273152,
+        "brotli": 210171
       },
       "absent": {
         "triggerImplementation": true,
@@ -412,14 +412,14 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 762349,
-        "gzip": 185681,
-        "brotli": 141012
+        "raw": 764762,
+        "gzip": 186412,
+        "brotli": 141548
       },
       "wasm": {
-        "raw": 687818,
-        "gzip": 278390,
-        "brotli": 212776
+        "raw": 689556,
+        "gzip": 279246,
+        "brotli": 213893
       },
       "absent": {
         "triggerImplementation": true,
@@ -439,14 +439,14 @@
         "schemaMetadata"
       ],
       "js": {
-        "raw": 742232,
-        "gzip": 180711,
-        "brotli": 137480
+        "raw": 744648,
+        "gzip": 181490,
+        "brotli": 137962
       },
       "wasm": {
-        "raw": 672712,
-        "gzip": 271162,
-        "brotli": 207628
+        "raw": 674057,
+        "gzip": 271559,
+        "brotli": 208581
       },
       "absent": {
         "triggerImplementation": true,
@@ -466,14 +466,14 @@
         "aggregateFilter"
       ],
       "js": {
-        "raw": 738406,
-        "gzip": 179785,
-        "brotli": 136835
+        "raw": 740822,
+        "gzip": 180470,
+        "brotli": 137262
       },
       "wasm": {
-        "raw": 669188,
-        "gzip": 270001,
-        "brotli": 206926
+        "raw": 670533,
+        "gzip": 270359,
+        "brotli": 207262
       },
       "absent": {
         "triggerImplementation": true,
@@ -493,14 +493,14 @@
         "aggregateOrderBy"
       ],
       "js": {
-        "raw": 746239,
-        "gzip": 181408,
-        "brotli": 138095
+        "raw": 748655,
+        "gzip": 182220,
+        "brotli": 138424
       },
       "wasm": {
-        "raw": 678852,
-        "gzip": 272869,
-        "brotli": 209335
+        "raw": 680232,
+        "gzip": 273753,
+        "brotli": 210179
       },
       "absent": {
         "triggerImplementation": true,
@@ -520,14 +520,14 @@
         "rowValues"
       ],
       "js": {
-        "raw": 761590,
-        "gzip": 184949,
-        "brotli": 140444
+        "raw": 764006,
+        "gzip": 185703,
+        "brotli": 141011
       },
       "wasm": {
-        "raw": 689384,
-        "gzip": 278504,
-        "brotli": 212804
+        "raw": 690394,
+        "gzip": 279510,
+        "brotli": 213433
       },
       "absent": {
         "triggerImplementation": true,
@@ -547,14 +547,14 @@
         "updateFrom"
       ],
       "js": {
-        "raw": 760926,
-        "gzip": 185321,
-        "brotli": 140630
+        "raw": 763364,
+        "gzip": 186084,
+        "brotli": 141379
       },
       "wasm": {
-        "raw": 689025,
-        "gzip": 278259,
-        "brotli": 212724
+        "raw": 690375,
+        "gzip": 278931,
+        "brotli": 213109
       },
       "absent": {
         "triggerImplementation": true,
@@ -574,14 +574,14 @@
         "generatedColumns"
       ],
       "js": {
-        "raw": 745253,
-        "gzip": 181630,
-        "brotli": 138043
+        "raw": 747669,
+        "gzip": 182327,
+        "brotli": 138502
       },
       "wasm": {
-        "raw": 673711,
-        "gzip": 271464,
-        "brotli": 207936
+        "raw": 675056,
+        "gzip": 271830,
+        "brotli": 208314
       },
       "absent": {
         "triggerImplementation": true,
@@ -601,14 +601,14 @@
         "jsonTableFunctions"
       ],
       "js": {
-        "raw": 771361,
-        "gzip": 187142,
-        "brotli": 142042
+        "raw": 773770,
+        "gzip": 187913,
+        "brotli": 142731
       },
       "wasm": {
-        "raw": 696381,
-        "gzip": 280231,
-        "brotli": 214278
+        "raw": 697315,
+        "gzip": 281438,
+        "brotli": 214779
       },
       "absent": {
         "triggerImplementation": true,
@@ -642,14 +642,14 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 937069,
-        "gzip": 227643,
-        "brotli": 170293
+        "raw": 939540,
+        "gzip": 228342,
+        "brotli": 170682
       },
       "wasm": {
-        "raw": 836890,
-        "gzip": 337009,
-        "brotli": 255082
+        "raw": 839527,
+        "gzip": 338269,
+        "brotli": 255874
       },
       "absent": {
         "triggerImplementation": false,
@@ -685,14 +685,14 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 1032803,
-        "gzip": 249742,
-        "brotli": 186602
+        "raw": 1035270,
+        "gzip": 250500,
+        "brotli": 187026
       },
       "wasm": {
-        "raw": 912774,
-        "gzip": 366294,
-        "brotli": 277116
+        "raw": 914163,
+        "gzip": 366728,
+        "brotli": 277700
       },
       "absent": {
         "triggerImplementation": false,
@@ -710,14 +710,14 @@
       "name": "minimal",
       "features": [],
       "js": {
-        "raw": 823068,
-        "gzip": 203071,
-        "brotli": 153709
+        "raw": 825486,
+        "gzip": 203875,
+        "brotli": 154184
       },
       "wasm": {
-        "raw": 741260,
-        "gzip": 302081,
-        "brotli": 230519
+        "raw": 742604,
+        "gzip": 302583,
+        "brotli": 230972
       },
       "absent": {
         "triggerImplementation": true,
@@ -737,14 +737,14 @@
         "rightFullJoin"
       ],
       "js": {
-        "raw": 828146,
-        "gzip": 204471,
-        "brotli": 154427
+        "raw": 830560,
+        "gzip": 205278,
+        "brotli": 155102
       },
       "wasm": {
-        "raw": 746511,
-        "gzip": 304381,
-        "brotli": 231937
+        "raw": 744510,
+        "gzip": 304427,
+        "brotli": 232507
       },
       "absent": {
         "triggerImplementation": true,
@@ -764,14 +764,14 @@
         "strictTables"
       ],
       "js": {
-        "raw": 824161,
-        "gzip": 203370,
-        "brotli": 153804
+        "raw": 826579,
+        "gzip": 204181,
+        "brotli": 154193
       },
       "wasm": {
-        "raw": 742296,
-        "gzip": 302327,
-        "brotli": 230702
+        "raw": 739866,
+        "gzip": 302526,
+        "brotli": 231220
       },
       "absent": {
         "triggerImplementation": true,
@@ -791,14 +791,14 @@
         "primaryKeyIndex"
       ],
       "js": {
-        "raw": 843448,
-        "gzip": 207211,
-        "brotli": 156748
+        "raw": 845862,
+        "gzip": 208003,
+        "brotli": 157139
       },
       "wasm": {
-        "raw": 759523,
-        "gzip": 308891,
-        "brotli": 235189
+        "raw": 760867,
+        "gzip": 309439,
+        "brotli": 236214
       },
       "absent": {
         "triggerImplementation": true,
@@ -818,14 +818,14 @@
         "triggers"
       ],
       "js": {
-        "raw": 839838,
-        "gzip": 206726,
-        "brotli": 156136
+        "raw": 842256,
+        "gzip": 207419,
+        "brotli": 156658
       },
       "wasm": {
-        "raw": 755104,
-        "gzip": 307656,
-        "brotli": 234150
+        "raw": 756484,
+        "gzip": 308004,
+        "brotli": 234931
       },
       "absent": {
         "triggerImplementation": false,
@@ -845,14 +845,14 @@
         "foreignKeys"
       ],
       "js": {
-        "raw": 839544,
-        "gzip": 207269,
-        "brotli": 156580
+        "raw": 841962,
+        "gzip": 208052,
+        "brotli": 157077
       },
       "wasm": {
-        "raw": 757534,
-        "gzip": 308332,
-        "brotli": 235081
+        "raw": 758878,
+        "gzip": 308749,
+        "brotli": 235592
       },
       "absent": {
         "triggerImplementation": true,
@@ -872,14 +872,14 @@
         "sqlJson"
       ],
       "js": {
-        "raw": 848378,
-        "gzip": 208563,
-        "brotli": 157675
+        "raw": 850792,
+        "gzip": 209342,
+        "brotli": 157915
       },
       "wasm": {
-        "raw": 763222,
-        "gzip": 310663,
-        "brotli": 236482
+        "raw": 764539,
+        "gzip": 311295,
+        "brotli": 237090
       },
       "absent": {
         "triggerImplementation": true,
@@ -899,14 +899,14 @@
         "dateTime"
       ],
       "js": {
-        "raw": 836799,
-        "gzip": 206535,
-        "brotli": 156302
+        "raw": 839213,
+        "gzip": 207298,
+        "brotli": 156577
       },
       "wasm": {
-        "raw": 747814,
-        "gzip": 305568,
-        "brotli": 232774
+        "raw": 749158,
+        "gzip": 306123,
+        "brotli": 233447
       },
       "absent": {
         "triggerImplementation": true,
@@ -926,14 +926,14 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 854009,
-        "gzip": 210691,
-        "brotli": 158639
+        "raw": 856424,
+        "gzip": 211351,
+        "brotli": 159290
       },
       "wasm": {
-        "raw": 765762,
-        "gzip": 313075,
-        "brotli": 238402
+        "raw": 766820,
+        "gzip": 313509,
+        "brotli": 238549
       },
       "absent": {
         "triggerImplementation": true,
@@ -953,14 +953,14 @@
         "schemaMetadata"
       ],
       "js": {
-        "raw": 828067,
-        "gzip": 204300,
-        "brotli": 154708
+        "raw": 830485,
+        "gzip": 205102,
+        "brotli": 155078
       },
       "wasm": {
-        "raw": 745639,
-        "gzip": 303810,
-        "brotli": 231710
+        "raw": 744380,
+        "gzip": 304608,
+        "brotli": 232327
       },
       "absent": {
         "triggerImplementation": true,
@@ -980,14 +980,14 @@
         "aggregateFilter"
       ],
       "js": {
-        "raw": 824241,
-        "gzip": 203292,
-        "brotli": 153781
+        "raw": 826659,
+        "gzip": 204072,
+        "brotli": 154338
       },
       "wasm": {
-        "raw": 742072,
-        "gzip": 302247,
-        "brotli": 230578
+        "raw": 743416,
+        "gzip": 302887,
+        "brotli": 231304
       },
       "absent": {
         "triggerImplementation": true,
@@ -1007,14 +1007,14 @@
         "aggregateOrderBy"
       ],
       "js": {
-        "raw": 831986,
-        "gzip": 205015,
-        "brotli": 154842
+        "raw": 834404,
+        "gzip": 205801,
+        "brotli": 155354
       },
       "wasm": {
-        "raw": 747603,
-        "gzip": 305372,
-        "brotli": 232890
+        "raw": 752999,
+        "gzip": 306487,
+        "brotli": 233458
       },
       "absent": {
         "triggerImplementation": true,
@@ -1034,14 +1034,14 @@
         "rowValues"
       ],
       "js": {
-        "raw": 847350,
-        "gzip": 208585,
-        "brotli": 157343
+        "raw": 849768,
+        "gzip": 209154,
+        "brotli": 157709
       },
       "wasm": {
-        "raw": 762186,
-        "gzip": 311071,
-        "brotli": 236471
+        "raw": 763508,
+        "gzip": 311752,
+        "brotli": 237149
       },
       "absent": {
         "triggerImplementation": true,
@@ -1061,14 +1061,14 @@
         "updateFrom"
       ],
       "js": {
-        "raw": 846899,
-        "gzip": 208722,
-        "brotli": 157497
+        "raw": 849338,
+        "gzip": 209473,
+        "brotli": 158036
       },
       "wasm": {
-        "raw": 762174,
-        "gzip": 310876,
-        "brotli": 236330
+        "raw": 760391,
+        "gzip": 311395,
+        "brotli": 236931
       },
       "absent": {
         "triggerImplementation": true,
@@ -1088,14 +1088,14 @@
         "generatedColumns"
       ],
       "js": {
-        "raw": 831951,
-        "gzip": 205250,
-        "brotli": 155076
+        "raw": 834369,
+        "gzip": 206066,
+        "brotli": 155631
       },
       "wasm": {
-        "raw": 746955,
-        "gzip": 304604,
-        "brotli": 232099
+        "raw": 748377,
+        "gzip": 305030,
+        "brotli": 232455
       },
       "absent": {
         "triggerImplementation": true,
@@ -1115,14 +1115,14 @@
         "jsonTableFunctions"
       ],
       "js": {
-        "raw": 857264,
-        "gzip": 210893,
-        "brotli": 159117
+        "raw": 859704,
+        "gzip": 211688,
+        "brotli": 159538
       },
       "wasm": {
-        "raw": 765574,
-        "gzip": 312906,
-        "brotli": 238247
+        "raw": 770265,
+        "gzip": 313670,
+        "brotli": 238707
       },
       "absent": {
         "triggerImplementation": true,
@@ -1156,14 +1156,14 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 1040203,
-        "gzip": 254940,
-        "brotli": 189098
+        "raw": 1042650,
+        "gzip": 255725,
+        "brotli": 189482
       },
       "wasm": {
-        "raw": 925318,
-        "gzip": 375348,
-        "brotli": 282723
+        "raw": 926707,
+        "gzip": 376104,
+        "brotli": 283074
       },
       "absent": {
         "triggerImplementation": false,
@@ -1198,14 +1198,14 @@
         "windowFunctions"
       ],
       "js": {
-        "raw": 1045008,
-        "gzip": 256293,
-        "brotli": 190077
+        "raw": 1047418,
+        "gzip": 257084,
+        "brotli": 190675
       },
       "wasm": {
-        "raw": 929078,
-        "gzip": 377124,
-        "brotli": 283956
+        "raw": 930467,
+        "gzip": 377894,
+        "brotli": 284155
       },
       "absent": {
         "triggerImplementation": false,
