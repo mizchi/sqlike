@@ -169,6 +169,11 @@ test("a non-correlated subquery computes random() once per statement, as SQLite 
       "SELECT count(DISTINCT r),min(length(r)) FROM t",
       "UPDATE t SET r=(SELECT random()+u.v) FROM u WHERE t.id=u.v",
       "SELECT count(DISTINCT r) FROM t",
+      // A FROM column in a nested ON leaves the inner subquery independent.
+      "UPDATE t SET r=(SELECT (SELECT random()) FROM d AS a JOIN d AS b ON a.id=b.id AND u.v>0 WHERE a.id=1) FROM u WHERE t.id=u.v",
+      "SELECT count(DISTINCT r),count(*) FROM t",
+      "UPDATE t SET r=(SELECT random()+u.v FROM d AS a JOIN d AS b ON a.id=b.id AND u.v>0 WHERE a.id=1) FROM u WHERE t.id=u.v",
+      "SELECT count(DISTINCT r) FROM t",
     ],
     schema,
     seed,
@@ -211,6 +216,10 @@ test("output sorted by a random() result column is sorted, as in SQLite", async 
     "SELECT randomblob(4) AS b FROM t ORDER BY 1 DESC",
     "SELECT r FROM (SELECT random() AS r FROM t) ORDER BY r",
     "SELECT id,random() FROM t ORDER BY 2",
+    // A bare ORDER BY name is the result column a `q.*` brings.
+    "SELECT s.* FROM (SELECT id,random() AS r FROM t) AS s ORDER BY r",
+    "SELECT c.*,s.* FROM (SELECT 1 AS k) AS c,(SELECT random() AS r FROM t) AS s ORDER BY r",
+    "SELECT s.* FROM (SELECT random() AS r FROM t) AS s,(SELECT random() AS r) AS w ORDER BY r",
   ];
   const sorted = (values: Value[][]) => {
     const keys = values.map((row) => row[row.length - 1]!);
@@ -268,6 +277,8 @@ test("statements where SQLite may compute a random() column again are rejected a
     "SELECT r AS x,r+1 AS y FROM (SELECT random() AS r FROM t) GROUP BY x",
     // A `q.*` does not bring the columns of another FROM item.
     "SELECT a.*,b.r+0 AS z FROM (SELECT 1 AS k) AS a,(SELECT random() AS r FROM t) AS b ORDER BY b.r",
+    // The FROM item's ORDER BY moves out with the column its `q.*` brings.
+    "SELECT * FROM (SELECT s.* FROM (SELECT random() AS r FROM t) AS s ORDER BY r)",
   ];
   for (const [name, r] of runtimes) {
     const db = r.database_open();
@@ -400,23 +411,76 @@ test("a keyed runtime follows SQLite's generator, and an unkeyed one rejects ran
   }
 });
 
-test("hosts key a runtime before they restore an image, once for every connection to it", async () => {
-  // Restoring checks the rows against CHECK constraints, which may call random().
-  const checked = ["CREATE TABLE c(a CHECK(random() IS NOT NULL))", "INSERT INTO c VALUES(1)"];
+test("a CHECK constraint that calls random() is refused, since SQLike checks stored rows again", () => {
+  const refused = [
+    "CREATE TABLE c(a CHECK(random() IS NOT NULL))",
+    "CREATE TABLE c(a,CHECK(a>0 OR length(randomblob(2))=2))",
+    "ALTER TABLE t ADD COLUMN c CHECK(random()<>0)",
+  ];
+  const message = /unsupported random(blob)?\(\) in a CHECK: SQLike checks stored rows again when it restores them/;
+  const dir = mkdtempSync(join(tmpdir(), "sqlike-random-check-"));
+  try {
+    const path = join(dir, "c.sqlite");
+    const file = new NodeDatabase(path);
+    file.raw.exec("PRAGMA journal_mode=DELETE; CREATE TABLE c(a CHECK(random() IS NOT NULL)); INSERT INTO c VALUES(1);");
+    file.close();
+    const sqliteFile = readFileSync(path).toString("base64");
+    for (const [name, r] of runtimes) {
+      const db = r.database_open();
+      for (const sql of [...schema, ...seed]) run(r, db, sql);
+      const before = r.database_dump(db);
+      for (const sql of refused) {
+        assert.throws(() => run(r, db, sql), message, `${name}: ${sql}`);
+        assert.equal(r.database_dump(db), before, `${name}: ${sql}`);
+      }
+      // A SQLite file or an image that holds one is refused before anything changes.
+      assert.match(JSON.parse(r.database_import_sqlite_base64(db, sqliteFile)).error, message, name);
+      assert.equal(r.database_dump(db), before, name);
+      const source = r.database_open();
+      run(r, source, "CREATE TABLE c(a CHECK(abs(1) IS NOT NULL))");
+      run(r, source, "INSERT INTO c VALUES(1)");
+      const image = r
+        .database_dump(source)
+        .replace("abs(1)", "random()")
+        .replace('["Call","abs",[["Literal",["Integer","1"]]]]', '["Call","random",[]]');
+      assert.equal(image.includes("abs"), false, name);
+      assert.match(JSON.parse(r.database_restore(db, image)).error, message, name);
+      assert.equal(r.database_dump(db), before, name);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.throws(() => buildCatalog({ schema: [refused[0]!], queries: [] }), message);
+  // Native SQLite accepts them and never checks the stored rows again.
+  const native = new NodeDatabase(":memory:");
+  try {
+    for (const sql of [...schema, ...seed]) native.raw.exec(sql);
+    for (const sql of refused) {
+      native.raw.exec(sql);
+      if (sql.startsWith("CREATE")) native.raw.exec("DROP TABLE c");
+    }
+  } finally {
+    native.close();
+  }
+});
+
+test("hosts key a runtime before it reads an image, once for every connection to it", async () => {
   const source = js.database_open();
-  for (const sql of checked) run(js, source, sql);
-  const image = js.database_dump(source);
+  run(js, source, "CREATE TABLE c(a)");
+  run(js, source, "INSERT INTO c VALUES(1)");
   const unkeyed = await fullWasm();
-  assert.match(JSON.parse(unkeyed.database_restore(unkeyed.database_open(), image)).error, /needs a random seed/);
-  assert.deepEqual(new MoonDatabase(image, undefined, unkeyed).values("SELECT a FROM c"), [[1n]]);
+  assert.deepEqual(
+    new MoonDatabase(js.database_dump(source), undefined, unkeyed).values("SELECT a,typeof(random()) FROM c"),
+    [[1n, "integer"]],
+  );
   const freshAot = (await import(
     new URL("../_build/js/release/build/mizchi/sqlike/experimental-aot-typed/experimental-aot-typed.js?unseeded", import.meta.url).href
   )) as typeof nativeAot;
   const catalog = buildCatalog({
-    schema: [checked[0]!],
+    schema: ["CREATE TABLE c(a)"],
     queries: [
-      { name: "q", sql: "SELECT a FROM c" },
-      { name: "insert", sql: checked[1]! },
+      { name: "q", sql: "SELECT a,typeof(random()) FROM c" },
+      { name: "insert", sql: "INSERT INTO c VALUES(1)" },
     ],
   });
   const writer = openNativeCompiled(nativeAot, catalog.artifact, "", { clock: () => 0 });
@@ -425,8 +489,9 @@ test("hosts key a runtime before they restore an image, once for every connectio
   writer.close();
   const compiled = openNativeCompiled(freshAot, catalog.artifact, aotImage, { clock: () => 0 });
   try {
-    assert.deepEqual(compiled.values("q", []), [[1n]]);
+    assert.deepEqual(compiled.values("q", []), [[1n, "integer"]]);
     compiled.restore(aotImage);
+    assert.deepEqual(compiled.values("q", []), [[1n, "integer"]]);
   } finally {
     compiled.close();
   }

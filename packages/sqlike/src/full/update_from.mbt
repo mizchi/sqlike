@@ -363,13 +363,14 @@ fn execute_update_from(
         }
       }
     }
-    // Every assignment is computed before the first write.
+    // Every assignment is computed before the first write. Its subqueries
+    // resolve names against the joined target and FROM row.
     if setters.any(e => expression_random(store, e, 0)) {
       let frames = store.triggers.frames
       let once = data_statement_frames(
         store,
         params,
-        plan.layout,
+        from.target_layout + from.source_layout,
         setters,
         [],
         table.name,

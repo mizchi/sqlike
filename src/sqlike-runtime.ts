@@ -29,7 +29,7 @@ export function openCompiled<Handle>(
   artifact: string,
   image = "",
 ) {
-  // An image's CHECK constraints may call random() while it is opened.
+  // Keyed before the engine reads an image, as before every statement.
   seedRandom(runtime, runtime.aot_seed_random);
   let db = runtime.aot_open(artifact, image);
   checked(runtime.aot_info(db));

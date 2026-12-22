@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 312643b7466e8531e18bec798e306104100212b01bfaf685912c113776926767
+// Source SHA256: 9916143c3a634da439a6d0791c7d7559d55f98d868a8d1b29bbd4b6f58482f45
 
 // Source: aggregate_filter.mbt
 
@@ -10614,6 +10614,13 @@ fn validate_table_features(table : Table) -> Unit raise SqlError {
   }
   if !table.foreign_keys.is_empty() && !FEATURE_FOREIGN_KEYS {
     fail("feature disabled: foreignKeys")
+  }
+  if CAP_FUNCTION_RANDOM && random_check(table) is Some(name) {
+    fail(
+      "unsupported " +
+      name +
+      "() in a CHECK: SQLike checks stored rows again when it restores them",
+    )
   }
 }
 
@@ -30401,6 +30408,24 @@ fn random_visit(e : Expr, f : (Expr) -> Bool) -> Unit {
 }
 
 ///|
+/// The random() or randomblob() call in a CHECK constraint of `table`, if any.
+/// SQLike checks stored rows again when it restores an image or replays a
+/// delta, where a fresh draw could reject a row the constraint admitted, so
+/// such a constraint is refused (SQLite accepts it and never checks again).
+fn random_check(table : Table) -> String? {
+  let found : Ref[String?] = Ref(None)
+  for e in table.checks {
+    random_visit(e, x => {
+      if found.val is None && x is Call(name, _) && random_function(name) {
+        found.val = Some(name)
+      }
+      found.val is None
+    })
+  }
+  found.val
+}
+
+///|
 /// The subqueries `e` runs directly.
 fn random_subqueries(e : Expr) -> Array[Selection] {
   let out = []
@@ -30671,7 +30696,7 @@ fn random_columns(
         }
     }
   }
-  Named(random_sorted_columns(body, names))
+  Named(random_sorted_columns(body, names, sources))
 }
 
 ///|
@@ -30682,11 +30707,12 @@ fn random_columns(
 fn random_sorted_columns(
   body : Selection,
   names : Array[String],
+  sources : Array[(Source, RandomColumns)],
 ) -> Array[String] {
   guard !names.is_empty() && !body.orders.is_empty() else { return names }
   let out = names.copy()
   for o in body.orders {
-    match random_order_projection(body, o.expression) {
+    match random_order_projection(body, o.expression, sources) {
       Some(p) =>
         match (p.expression, o.expression) {
           (Star(_), Column(_, name)) =>
@@ -30849,7 +30875,12 @@ fn RandomReads::repeated(self : RandomReads) -> String? {
 /// The result column an ORDER BY term of `arm` names, as SQLite resolves it
 /// to one (sqlite3ResolveOrderGroupBy): a column number, an AS name, the same
 /// expression, or a column a `*` brings. The sorter then reads its value.
-fn random_order_projection(arm : Selection, term : Expr) -> Projection? {
+/// `sources` are the arm's FROM items with the columns that call random().
+fn random_order_projection(
+  arm : Selection,
+  term : Expr,
+  sources : Array[(Source, RandomColumns)],
+) -> Projection? {
   let stars = arm.projections.any(p => p.expression is Star(_))
   match term {
     Literal(Integer(k)) if k >= 1L && k <= arm.projections.length().to_int64() =>
@@ -30883,6 +30914,23 @@ fn random_order_projection(arm : Selection, term : Expr) -> Projection? {
         // A `q.*` brings the columns of `q` alone.
         Column(q, _) if star == "" ||
           (q != "" && identifier(q) == identifier(star)) => return Some(p)
+        // A bare name is a column `q.*` brings when `q` has a random() column
+        // of that name: an ORDER BY name matches a column a `*` brings by its
+        // name (resolveAsName) before any FROM column. Where the columns of
+        // `q` are not known, no other FROM item may have one of that name.
+        Column("", name) if sources.any(entry => {
+            random_qualifies(star, entry.0) &&
+            entry.1 is Named(names) &&
+            names.contains(identifier(name))
+          }) ||
+          (
+            sources.any(entry => {
+              random_qualifies(star, entry.0) && entry.1.weight(name) > 0
+            }) &&
+            !sources.any(entry => {
+              !random_qualifies(star, entry.0) && entry.1.weight(name) > 0
+            })
+          ) => return Some(p)
         _ => ()
       }
     }
@@ -30960,7 +31008,7 @@ fn check_random_arm(
     }
 
     for o in arm.orders {
-      guard random_order_projection(arm, o.expression) is Some(p) else {
+      guard random_order_projection(arm, o.expression, sources) is Some(p) else {
         continue
       }
       // Past a `*`, a column number may name any result column.
@@ -31003,7 +31051,7 @@ fn check_random_arm(
   // the result column then reads the group's or the sorter's value. A bare
   // GROUP BY name is a FROM column before it is an AS name.
   for e in arm.groups {
-    let named = match random_order_projection(arm, e) {
+    let named = match random_order_projection(arm, e, sources) {
       Some(p) =>
         match e {
           Column("", name) if p.explicit_label &&
@@ -31021,7 +31069,7 @@ fn check_random_arm(
   }
   reads.expression(arm.having)
   for o in arm.orders {
-    if windows || random_order_projection(arm, o.expression) is None {
+    if windows || random_order_projection(arm, o.expression, sources) is None {
       reads.expression(o.expression)
     }
   }
@@ -40458,13 +40506,14 @@ fn execute_update_from(
         }
       }
     }
-    // Every assignment is computed before the first write.
+    // Every assignment is computed before the first write. Its subqueries
+    // resolve names against the joined target and FROM row.
     if setters.any(e => expression_random(store, e, 0)) {
       let frames = store.triggers.frames
       let once = data_statement_frames(
         store,
         params,
-        plan.layout,
+        from.target_layout + from.source_layout,
         setters,
         [],
         table.name,

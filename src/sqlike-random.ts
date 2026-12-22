@@ -3,9 +3,10 @@
  * belongs to the runtime instance that owns the seed export, so the export
  * function is the key: wrappers that copy it (as each opened connection does)
  * share it, and a second key would restart the stream. Hosts seed before they
- * open or restore an image, whose CHECK constraints and defaults may call
- * random(), and again before each statement, since Workers refuse randomness
- * at module scope: a refusal leaves the runtime unkeyed for the next try. A
+ * open or restore an image and again before each statement, since Workers
+ * refuse randomness at module scope: a refusal leaves the runtime unkeyed for
+ * the next try. (Reading an image calls no random(): a CHECK constraint may
+ * not call it, and a DEFAULT runs only when a row is inserted.) A
  * runtime without the export (an older build) or a host without Web Crypto
  * keeps random() failing explicitly. */
 const seeded = new WeakSet<object>();

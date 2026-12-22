@@ -255,7 +255,7 @@ export class AotDatabase implements AotLtxSyncSource {
         (await store.pages.head())
       )
         throw Error("orphan AOT page checkpoint");
-      // An image's CHECK constraints may call random() while it is opened.
+      // Keyed before the engine reads an image, as before every statement.
       seedRandom(runtime, runtime.aot_seed_random);
       const handle = runtime.aot_open(artifact, saved?.image ?? "");
       result<CoreInfo>(runtime.aot_info(handle));

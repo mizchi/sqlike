@@ -55,7 +55,7 @@ export function openNativeCompiled<Database, Query>(
     if (result.error) throw Object.assign(Error(result.error), { code: result.code });
     return result as T;
   };
-  // An image's CHECK constraints may call random() while it is opened.
+  // Keyed before the engine reads an image, as before every statement.
   seedRandom(runtime, runtime.seed_random);
   let db: Database | undefined = runtime.open(artifact, image), closed = false, active = false;
   const alive = () => { if (closed) throw Error("Sqlike connection is closed"); };

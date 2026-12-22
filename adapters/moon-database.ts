@@ -28,7 +28,7 @@ export class MoonDatabase implements BrowserDatabase {
     private checkpointNeeded?: () => boolean,
   ) {
     this.connection = runtime.database_open();
-    // An image's CHECK constraints may call random() while it is restored.
+    // Keyed before the engine reads an image, as before every statement.
     seedRandom(runtime, runtime.database_seed_random);
     if (image !== undefined) this.restore(image);
     this.parentsChecked = runtime.database_version(this.connection);
