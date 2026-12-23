@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 81744c7f2429e04f3c53ef15e7757f0804587a8251fbd9964b717ff30da5e92c
+// Source SHA256: 6cabfcc35cfe182aac326fa75a93111b3657669e86ca1ec63d0bd9d7b412ff0a
 
 // Source: aggregate_filter.mbt
 
@@ -3675,7 +3675,6 @@ fn defined_apply_delta(db : DefinedDatabase, bytes : Bytes) -> String {
     }
     store.changes = changes
     store.last_rowid = last_rowid
-    validate_foreign_keys(store)
     publish_flush(database, store, serial)
     "{}"
   } catch {
@@ -6333,8 +6332,12 @@ fn execute_data_statement(
   let previous = store.triggers.prior_changes
   store.triggers.prior_changes = connection_changes(store)
   store.triggers.data_depth += 1
+  let top_write = !data_readonly(statement) && store.triggers.active.is_empty()
   if !data_readonly(statement) {
     store.triggers.failed_statement = false
+  }
+  if top_write {
+    store.transactions.foreign_statement = 0
   }
   // Each INSERT / UPDATE / DELETE installs its own once-evaluated subqueries;
   // a trigger body statement must not replace the firing statement's.
@@ -6477,9 +6480,11 @@ fn execute_data_statement(
         }
       }
       // In scan order, as in UPDATE. Without RETURNING, triggers and foreign
-      // key actions nothing sees the order: a delete fails only for a foreign
-      // key, with the same message for every row.
-      let targets = if rereads || !returning.is_empty() {
+      // keys nothing sees the order: a delete fails only for a foreign key,
+      // with the same message for every row. The foreign key counters see it.
+      let targets = if rereads ||
+        !returning.is_empty() ||
+        foreign_keys_involved(store, table) {
         scan_order(store, table, matched)
       } else {
         matched
@@ -6506,8 +6511,8 @@ fn execute_data_statement(
       rows
     }
   }
-  if !store.deferred && store.triggers.active.is_empty() {
-    validate_foreign_keys(store, immediate=true)
+  if top_write {
+    foreign_statement_end(store)
   }
   result
 }
@@ -8918,10 +8923,12 @@ fn check_row(
 /// as REFERENCES wrote it, and a missing parent table fails every child key
 /// without NULL. Without `check` only whether one exists matters: tables with
 /// rows, and the deferred keys left out in a transaction when `immediate`.
+/// The rows of `check`, or of every table for "", that `PRAGMA
+/// foreign_key_check` reports: a key without NULL whose parent row is missing,
+/// looked up as a write looks it up (`foreign_parent_found`).
 fn foreign_key_errors(
   store : Store,
-  immediate~ : Bool = false,
-  check~ : String? = None,
+  check : String,
 ) -> Array[Environment] raise SqlError {
   if !FEATURE_FOREIGN_KEYS {
     return []
@@ -8931,32 +8938,23 @@ fn foreign_key_errors(
     has_name(["sqlite_master", "sqlite_schema"], name) ||
     store.objects.any(o => o.kind == "view" && same_name(o.name, name))
   }
-  let tables = match check {
-    None => store.tables.filter(t => !t.rows.is_empty())
-    Some("") => schema_hash_tables(store)
-    Some(name) => if keyless(name) { [] } else { [get_table(store, name)] }
+  let tables = if check == "" {
+    schema_hash_tables(store)
+  } else if keyless(check) {
+    []
+  } else {
+    [get_table(store, check)]
   }
   let errors : Array[Environment] = []
   for table in tables {
     let keys : Array[(Int64, ForeignKey, Array[Int32], Table?)] = []
     for k, fk in table.foreign_keys.rev() {
-      if immediate &&
-        !store.transactions.frames.is_empty() &&
-        fk.initially_deferred == Some(true) {
-        continue
-      }
       let parent = match
         store.tables.search_by(t => same_name(t.name, fk.parent)) {
         Some(i) => Some(store.tables[i])
-        // A view or schema table as parent; DML validation keeps its error.
+        // A view or schema table as parent.
         None if keyless(fk.parent) =>
-          fail(
-            if check is None {
-              "no such table: " + fk.parent
-            } else {
-              foreign_mismatch(table.name, fk.parent)
-            },
-          )
+          fail(foreign_mismatch(table.name, fk.parent))
         // A missing parent table fails the keys without NULL, as in SQLite,
         // whose writes to the child fail in `prepare_foreign_write` instead.
         None => None
@@ -8971,18 +8969,13 @@ fn foreign_key_errors(
     if keys.is_empty() {
       continue
     }
-    let rows = if check is None {
-      table.rows.iter()
-    } else {
-      scan_rows(store, table).iter()
-    }
-    for row in rows {
+    for row in scan_rows(store, table) {
       for key in keys {
         let (fkid, fk, columns, parent) = key
         if columns.any(i => row.values[i] is Null) ||
           (
             parent is Some(p) &&
-            p.rows.any(r => foreign_matches(store, p, r, row, fk))
+            foreign_parent_found(store, p, fk, row.values, None)
           ) {
           continue
         }
@@ -9073,16 +9066,6 @@ fn write_targets(
       write(earlier)
     }
     raise error
-  }
-}
-
-///|
-fn validate_foreign_keys(
-  store : Store,
-  immediate~ : Bool = false,
-) -> Unit raise SqlError {
-  if store.foreign_keys && !foreign_key_errors(store, immediate~).is_empty() {
-    fail("FOREIGN KEY constraint failed")
   }
 }
 
@@ -9271,6 +9254,7 @@ fn remove_row(
   row : StoredRow,
   depth : Int32,
   fire_events : Bool,
+  drop~ : Bool = false,
 ) -> Bool raise SqlError {
   if FEATURE_FOREIGN_KEYS {
     guard depth <= 32 else { fail("foreign key cascade depth limit") }
@@ -9281,10 +9265,11 @@ fn remove_row(
       return false
     }
   }
-  foreign_restrict(store, table, row, None)
+  foreign_restrict(store, table, row, None, drop~)
+  foreign_count(store, table, row, true, None, Some(row), drop~)
   remove_table_row(store, table, row)
   if store.foreign_keys {
-    foreign_actions(store, table, row, None, depth)
+    foreign_actions(store, table, row, None, depth, drop~)
   }
   true
 }
@@ -9452,7 +9437,17 @@ fn insert_rows(
       prepare_expression(e, evaluation(store, params, []), false, false)
     }
   }
-  // After the names, as SQLite compiles the foreign key checks and triggers.
+  if CAP_STATEMENT_INSERT && stmt.selection is Some(select) {
+    insert_value_count(
+      stmt,
+      columns.length(),
+      selection_template(select, evaluation(store, params, []))
+      .filter(b => !b.hidden)
+      .length(),
+    )
+  }
+  // After the names and the number of values, as SQLite compiles the foreign
+  // key checks and triggers.
   prepare_insert_checks(store, table, stmt)
   prepare_program_once(
     store,
@@ -9461,16 +9456,8 @@ fn insert_rows(
     () => prepare_insert_program(store, table, stmt, []),
   )
   let streamed = match stmt.selection {
-    Some(select) if CAP_STATEMENT_INSERT => {
-      insert_value_count(
-        stmt,
-        columns.length(),
-        selection_template(select, evaluation(store, params, []))
-        .filter(b => !b.hidden)
-        .length(),
-      )
+    Some(select) if CAP_STATEMENT_INSERT =>
       insert_select_streams(store, table, stmt, select)
-    }
     _ => false
   }
   // The SELECT runs after the statement is prepared, as in SQLite.
@@ -9558,6 +9545,9 @@ fn insert_rows(
   // Each row is computed, checked and written before the next one.
   let staged = staged
   let target = target
+  let single = FEATURE_FOREIGN_KEYS &&
+    store.foreign_keys &&
+    insert_write(store, table, stmt) is InsertRows(false)
   fn insert_one(r : Int32, expressions : Array[Expr]) -> Unit raise SqlError {
     let mut values : Array[Value] = Array::make(table.columns.length(), Null)
     for i in defaults {
@@ -9731,6 +9721,26 @@ fn insert_rows(
         before = Some(previous)
         after = next
         foreign_restrict(store, table, previous, Some(next))
+        if store.foreign_keys &&
+          update_write(store, table, stmt.updates.map(p => p.0))
+          is UpdateColumns(changed) {
+          foreign_count(
+            store,
+            table,
+            previous,
+            true,
+            Some(changed),
+            Some(previous),
+          )
+          foreign_count(
+            store,
+            table,
+            next,
+            false,
+            Some(changed),
+            Some(previous),
+          )
+        }
         replace_table_row(store, table, previous, next)
         foreign_actions(store, table, previous, Some(next), 0)
         if !stmt.returning.is_empty() {
@@ -9778,6 +9788,7 @@ fn insert_rows(
         if first_unique_conflict(store, table, values, None) is Some((_, index)) {
           fail(unique_failure(table, index))
         }
+        foreign_count(store, table, { id, values, }, false, None, None)
         append_table_row(store, table, { id, values, })
         store.last_rowid = id
         if !stmt.returning.is_empty() {
@@ -9796,6 +9807,7 @@ fn insert_rows(
         fail(failure)
       }
     } else {
+      foreign_count(store, table, { id, values, }, false, None, None, single~)
       append_table_row(store, table, { id, values, })
       store.last_rowid = id
       if !stmt.returning.is_empty() {
@@ -10137,7 +10149,7 @@ fn execute_pragma(
     return rows
   }
   if name == "foreign_key_check" {
-    return foreign_key_errors(store, check=Some(table))
+    return foreign_key_errors(store, table)
   }
   if name == "schema_version" {
     guard value is None else { fail("schema_version is read only") }
@@ -10157,6 +10169,11 @@ fn execute_pragma(
         }
       } else {
         store.deferred = on
+        // Turning it off forgets the violations it deferred and those of the
+        // deferred keys (`sqlite3Pragma`).
+        if !on {
+          foreign_reset_deferred(store)
+        }
       }
       return []
     }
@@ -10331,6 +10348,8 @@ fn execute_statement(
           fail("no such table: " + name)
         }
         if !tables.is_empty() {
+          store.transactions.foreign_statement = 0
+          foreign_drop_table(store, tables[0])
           let remaining = store.tables.filter(t => {
             identifier(t.name) != identifier(name)
           })
@@ -10346,6 +10365,7 @@ fn execute_statement(
             store.objects.push(o)
           }
           schema_changed(store)
+          foreign_statement_end(store)
         }
       } else {
         let objects = store.objects.filter(o => {
@@ -11689,29 +11709,47 @@ fn foreign_action(fk : ForeignKey, update : Bool) -> String {
 }
 
 ///|
-fn foreign_matches(
+/// Whether `child_row` of `child` matches `row` of `parent` in the WHERE of
+/// the statement a foreign key action runs (`fkActionTrigger`): `old.key =
+/// child`, where the old value takes the child column's affinity and the
+/// parent column's collation compares them.
+fn foreign_action_matches(
   store : Store,
   parent : Table,
   row : StoredRow,
-  child : StoredRow,
+  child : Table,
+  child_row : StoredRow,
   fk : ForeignKey,
 ) -> Bool raise SqlError {
   let targets = foreign_targets(parent, fk)
   foreign_columns(fk)
   .mapi((i, c) => {
-    !(child.values[c] is Null) &&
+    !(child_row.values[c] is Null) &&
     compare_stored(
       store,
       apply_affinity(
-        child.values[c],
-        column_affinity(parent, parent.columns[targets[i]]),
+        row.values[targets[i]],
+        comparison_affinity(column_affinity(child, child.columns[c])),
       ),
-      row.values[targets[i]],
+      child_row.values[c],
       parent.columns[targets[i]].collation,
     ) ==
     0
   })
   .all(v => v)
+}
+
+///|
+/// The affinity a comparison with one column operand applies to both: REAL and
+/// INTEGER compare as NUMERIC, and BLOB converts nothing.
+fn comparison_affinity(affinity : String) -> String {
+  if ["integer", "numeric", "real"].contains(affinity) {
+    "numeric"
+  } else if affinity == "text" {
+    "text"
+  } else {
+    ""
+  }
 }
 
 ///|
@@ -11746,11 +11784,13 @@ fn foreign_restrict(
   table : Table,
   old : StoredRow,
   next : StoredRow?,
+  drop~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_FOREIGN_KEYS {
     return
   }
-  if !store.foreign_keys {
+  // `defer_foreign_keys` leaves RESTRICT to the counters (`fkActionTrigger`).
+  if !store.foreign_keys || store.deferred {
     return
   }
   for child in store.tables {
@@ -11758,7 +11798,10 @@ fn foreign_restrict(
       if identifier(fk.parent) == identifier(table.name) &&
         foreign_action(fk, next is Some(_)) == "restrict" &&
         !foreign_unchanged(store, table, old, next, fk) &&
-        child.rows.any(r => foreign_matches(store, table, old, r, fk)) {
+        (!drop || foreign_key_located(store, table, fk)) &&
+        child.rows.any(r => {
+          foreign_action_matches(store, table, old, child, r, fk)
+        }) {
         fail("FOREIGN KEY constraint failed")
       }
     }
@@ -11811,6 +11854,7 @@ fn foreign_actions(
   old : StoredRow,
   next : StoredRow?,
   depth : Int32,
+  drop~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_FOREIGN_KEYS {
     return
@@ -11826,7 +11870,8 @@ fn foreign_actions(
   for child in foreign_children(store, table) {
     for fk in child.foreign_keys.rev() {
       if identifier(fk.parent) != identifier(table.name) ||
-        foreign_unchanged(store, table, old, next, fk) {
+        foreign_unchanged(store, table, old, next, fk) ||
+        (drop && !foreign_key_located(store, table, fk)) {
         continue
       }
       let action = foreign_action(fk, next is Some(_))
@@ -11838,7 +11883,7 @@ fn foreign_actions(
       // and reads each again: a row an earlier action deleted is skipped.
       let matched : Array[StoredRow] = []
       for row in child.rows.copy() {
-        if foreign_matches(store, table, old, row, fk) {
+        if foreign_action_matches(store, table, old, child, row, fk) {
           matched.push(row)
         }
       }
@@ -11879,6 +11924,12 @@ fn foreign_actions(
         }
         ignore(check_updated_row(store, child, row, updated, []))
         foreign_restrict(store, child, row, Some(updated))
+        let changed = match changed_columns(child, foreign_columns(fk).copy()) {
+          UpdateColumns(changed) => changed
+          _ => []
+        }
+        foreign_count(store, child, row, true, Some(changed), Some(row))
+        foreign_count(store, child, updated, false, Some(changed), Some(row))
         replace_table_row(store, child, row, updated)
         foreign_actions(store, child, row, Some(updated), depth + 1)
         ignore(
@@ -11957,7 +12008,8 @@ fn changed_columns(
 /// The INSERT of `insertion`. SQLite looks up the keys that reference the
 /// table unless it writes one row outside a trigger: VALUES with several rows
 /// or SELECT, INSERT triggers, RETURNING, REPLACE on a table with a key, and an
-/// upsert whose UPDATE fires triggers make it several writes.
+/// upsert whose UPDATE fires triggers or changes a key column make it several
+/// writes.
 fn insert_write(
   store : Store,
   table : Table,
@@ -11972,9 +12024,30 @@ fn insert_write(
     (insertion.conflict == "replace" && replaceable(store, table)) ||
     (
       insertion.conflict == "update" &&
-      has_trigger(store, table, "update", insertion.updates.map(p => p.0))
+      (
+        has_trigger(store, table, "update", insertion.updates.map(p => p.0)) ||
+        upsert_changes_keys(store, table, insertion)
+      )
     ),
   )
+}
+
+///|
+/// Whether the UPDATE of an upsert changes a foreign key column. An unknown
+/// column fails the statement elsewhere, in SQLite's order.
+fn upsert_changes_keys(
+  store : Store,
+  table : Table,
+  insertion : Insertion,
+) -> Bool {
+  let changed = changed_columns(
+    table,
+    insertion.updates.map(p => writable_column(table, p.0)),
+  ) catch {
+    _ => return false
+  }
+  changed is UpdateColumns(columns) &&
+  foreign_update_required(store, table, columns)
 }
 
 ///|
@@ -12058,6 +12131,24 @@ fn foreign_parent_changed(
 }
 
 ///|
+/// Whether an UPDATE of `changed` columns of `table` has foreign key work
+/// (`sqlite3FkRequired`): it changes a column of a key of the table, or a
+/// column a key that references the table names.
+fn foreign_update_required(
+  store : Store,
+  table : Table,
+  changed : Array[Int32],
+) -> Bool {
+  table.foreign_keys.any(fk => foreign_columns(fk).any(c => changed.contains(c))) ||
+  store.tables.any(child => {
+    child.foreign_keys.any(fk => {
+      same_name(fk.parent, table.name) &&
+      foreign_parent_changed(table, fk, changed)
+    })
+  })
+}
+
+///|
 /// The foreign key checks SQLite compiles into a write, which fail it however
 /// many rows it reads (`sqlite3FkCheck`, `sqlite3FkOldmask`). INSERT and DELETE
 /// check every key of the table. An UPDATE that changes no key column of the
@@ -12077,17 +12168,7 @@ fn prepare_foreign_write(
     InsertRows(every) => (None, every)
     DeleteRows => (None, true)
     UpdateColumns(changed) => {
-      guard table.foreign_keys.any(fk => {
-          foreign_columns(fk).any(c => changed.contains(c))
-        }) ||
-        store.tables.any(child => {
-          child.foreign_keys.any(fk => {
-            same_name(fk.parent, table.name) &&
-            foreign_parent_changed(table, fk, changed)
-          })
-        }) else {
-        return
-      }
+      guard foreign_update_required(store, table, changed) else { return }
       (Some(changed), true)
     }
   }
@@ -12112,6 +12193,7 @@ fn foreign_write_actions(
   store : Store,
   table : Table,
   write : ForeignWrite,
+  drop~ : Bool = false,
 ) -> Array[(String, Table, ForeignWrite, Array[String])] raise SqlError {
   let actions = []
   let changed = match write {
@@ -12119,10 +12201,14 @@ fn foreign_write_actions(
     UpdateColumns(changed) => Some(changed)
     DeleteRows => None
   }
-  for child in store.tables {
-    for k, fk in child.foreign_keys {
+  // The newest key that references the table first, as the actions run.
+  for child in foreign_children(store, table) {
+    for i in 0..<child.foreign_keys.length() {
+      let k = child.foreign_keys.length() - 1 - i
+      let fk = child.foreign_keys[k]
       guard same_name(fk.parent, table.name) &&
-        (changed is None || foreign_parent_changed(table, fk, changed.unwrap())) else {
+        (changed is None || foreign_parent_changed(table, fk, changed.unwrap())) &&
+        (!drop || foreign_key_located(store, table, fk)) else {
         continue
       }
       let action = foreign_action(fk, changed is Some(_))
@@ -12143,6 +12229,481 @@ fn foreign_write_actions(
     }
   }
   actions
+}
+
+///|
+/// Whether a DELETE from `table` counts foreign key violations: foreign keys
+/// are on and the table has a key or a key references it.
+fn foreign_keys_involved(store : Store, table : Table) -> Bool {
+  FEATURE_FOREIGN_KEYS &&
+  store.foreign_keys &&
+  (
+    !table.foreign_keys.is_empty() ||
+    store.tables.any(child => {
+      child.foreign_keys.any(fk => same_name(fk.parent, table.name))
+    })
+  )
+}
+
+///|
+/// Adds `n` to the counter SQLite's `OP_FkCounter` adds to for `fk`: a
+/// deferred key's, while `defer_foreign_keys` is on the one it defers, and
+/// otherwise the statement's.
+fn foreign_counter_add(store : Store, fk : ForeignKey, n : Int32) -> Unit {
+  let tx = store.transactions
+  if fk.initially_deferred == Some(true) {
+    tx.foreign_deferred += n
+  } else if store.deferred {
+    tx.foreign_deferred_immediate += n
+  } else {
+    tx.foreign_statement += n
+  }
+}
+
+///|
+/// Whether there is no violation for a write to resolve through `fk`
+/// (`OP_FkIfZero`), when SQLite skips looking for one.
+fn foreign_counter_zero(store : Store, fk : ForeignKey) -> Bool {
+  let tx = store.transactions
+  tx.foreign_deferred_immediate == 0 &&
+  (if fk.initially_deferred == Some(true) {
+    tx.foreign_deferred == 0
+  } else {
+    tx.foreign_statement == 0
+  })
+}
+
+///|
+/// Whether `parent` has the row that a child row with `values` refers to
+/// through `fk`, as `fkLookupParent` looks for it: by rowid for an INTEGER
+/// PRIMARY KEY, with the value as an integer, and otherwise in the key's index,
+/// with the parent columns' affinities and collations. `excluded` is a row
+/// SQLite has already deleted.
+fn foreign_parent_found(
+  store : Store,
+  parent : Table,
+  fk : ForeignKey,
+  values : Array[Value],
+  excluded : Int64?,
+) -> Bool raise SqlError {
+  let columns = foreign_columns(fk)
+  let targets = foreign_targets(parent, fk)
+  if targets.length() == 1 && targets[0] == integer_primary(parent) {
+    guard apply_affinity(values[columns[0]], "integer") is Integer(id) else {
+      return false
+    }
+    return table_row_by_id(store, parent, id) is Some(row) &&
+      excluded != Some(row.id)
+  }
+  let probe : Array[Value] = Array::make(parent.columns.length(), Value::Null)
+  for i, target in targets {
+    probe[target] = apply_affinity(
+      values[columns[i]],
+      column_affinity(parent, parent.columns[target]),
+    )
+  }
+  find_index_conflict(
+    store,
+    parent,
+    table_unique_index(parent, targets),
+    probe,
+    excluded,
+  )
+  is Some(_)
+}
+
+///|
+/// Whether a new row of a table whose key `fk` refers to the table itself
+/// refers to itself (`fkLookupParent`): its rowid is the value as an integer,
+/// or each key column holds the same value as the column it names.
+fn foreign_self_match(
+  store : Store,
+  table : Table,
+  fk : ForeignKey,
+  row : StoredRow,
+) -> Bool raise SqlError {
+  let columns = foreign_columns(fk)
+  let targets = foreign_targets(table, fk)
+  let ipk = integer_primary(table)
+  if targets.length() == 1 && targets[0] == ipk {
+    return apply_affinity(row.values[columns[0]], "integer") is Integer(id) &&
+      id == row.id
+  }
+  targets
+  .mapi((i, target) => {
+    let parent = if target == ipk {
+      Value::Integer(row.id)
+    } else {
+      row.values[target]
+    }
+    !(parent is Null) &&
+    compare_stored(store, row.values[columns[i]], parent, "binary") == 0
+  })
+  .all(v => v)
+}
+
+///|
+/// The rows of a child table counted by the value of one of its foreign keys,
+/// as `fkScanChildren` finds the children of a parent row: `parent = child`
+/// with the parent column's collation, both sides NUMERIC when either column
+/// has a numeric affinity. A key whose parent is missing or has no such key
+/// has no columns and no counts.
+priv struct ForeignBuckets {
+  columns : Array[Int32]
+  targets : Array[Int32]
+  affinities : Array[String]
+  collations : Array[String]
+  rowids : Array[Bool]
+  counts : Map[String, Int32]
+}
+
+///|
+fn foreign_bucket_key(
+  bucket : ForeignBuckets,
+  values : Array[Value],
+  rowid : Int64?,
+) -> String? {
+  let parts : Array[Json] = []
+  for i in 0..<bucket.columns.length() {
+    let value = match rowid {
+      None => values[bucket.columns[i]]
+      Some(id) =>
+        if bucket.rowids[i] {
+          Value::Integer(id)
+        } else {
+          values[bucket.targets[i]]
+        }
+    }
+    guard primary_part_key(value, bucket.affinities[i], bucket.collations[i])
+      is Some(part) else {
+      return None
+    }
+    parts.push(part)
+  }
+  Some(Json::array(parts).stringify())
+}
+
+///|
+fn foreign_bucket_add(
+  bucket : ForeignBuckets,
+  values : Array[Value],
+  n : Int32,
+) -> Unit {
+  if bucket.columns.is_empty() {
+    return
+  }
+  guard foreign_bucket_key(bucket, values, None) is Some(key) else { return }
+  let count = bucket.counts.get(key).unwrap_or(0) + n
+  if count == 0 {
+    bucket.counts.remove(key)
+  } else {
+    bucket.counts[key] = count
+  }
+}
+
+///|
+/// The counts of each key of `child`, built on first use and kept as rows are
+/// written (`foreign_buckets_update`) until the schema changes or a statement
+/// is rolled back. There is one entry per child table and none is evicted, so
+/// a write that reaches many children never scans one of them twice.
+fn foreign_buckets(
+  store : Store,
+  child : Table,
+) -> Array[ForeignBuckets] raise SqlError {
+  if store.triggers.foreign_buckets.get(child.name) is Some(buckets) {
+    return buckets
+  }
+  let buckets = child.foreign_keys.map(fk => {
+    let empty : ForeignBuckets = {
+      columns: [],
+      targets: [],
+      affinities: [],
+      collations: [],
+      rowids: [],
+      counts: {},
+    }
+    guard store.tables.search_by(t => same_name(t.name, fk.parent)) is Some(i) else {
+      return empty
+    }
+    let parent = store.tables[i]
+    guard foreign_key_located(store, parent, fk) else { return empty }
+    let columns = foreign_columns(fk)
+    let targets = foreign_targets(parent, fk)
+    let ipk = integer_primary(parent)
+    let numeric = ["integer", "numeric", "real"]
+    {
+      columns,
+      targets,
+      affinities: targets.mapi((i, target) => {
+        let parent_affinity = if target == ipk {
+          "integer"
+        } else {
+          column_affinity(parent, parent.columns[target])
+        }
+        if numeric.contains(parent_affinity) ||
+          numeric.contains(column_affinity(child, child.columns[columns[i]])) {
+          "numeric"
+        } else {
+          ""
+        }
+      }),
+      collations: targets.map(target => {
+        if target == ipk {
+          "binary"
+        } else {
+          parent.columns[target].collation
+        }
+      }),
+      rowids: targets.map(target => target == ipk),
+      counts: {},
+    }
+  })
+  for row in child.rows {
+    for bucket in buckets {
+      foreign_bucket_add(bucket, row.values, 1)
+    }
+  }
+  store.triggers.foreign_buckets[child.name] = buckets
+  buckets
+}
+
+///|
+fn foreign_buckets_update(
+  store : Store,
+  table : Table,
+  previous : StoredRow?,
+  next : StoredRow?,
+) -> Unit {
+  guard store.triggers.foreign_buckets.get(table.name) is Some(buckets) else {
+    return
+  }
+  for bucket in buckets {
+    if previous is Some(row) {
+      foreign_bucket_add(bucket, row.values, -1)
+    }
+    if next is Some(row) {
+      foreign_bucket_add(bucket, row.values, 1)
+    }
+  }
+}
+
+///|
+/// The rows of `child` that `row` of `parent` is the parent of through the key
+/// at `index`, without `excluded` when the key refers to its own table: the
+/// row itself, or one SQLite has already deleted.
+fn foreign_child_count(
+  store : Store,
+  parent : Table,
+  row : StoredRow,
+  child : Table,
+  index : Int32,
+  excluded : StoredRow?,
+) -> Int32 raise SqlError {
+  let bucket = foreign_buckets(store, child)[index]
+  guard !bucket.columns.is_empty() &&
+    foreign_bucket_key(bucket, row.values, Some(row.id)) is Some(key) &&
+    bucket.counts.get(key) is Some(count) else {
+    return 0
+  }
+  if excluded is Some(gone) &&
+    same_name(child.name, parent.name) &&
+    table_row_by_id(store, child, gone.id) is Some(stored) &&
+    foreign_bucket_key(bucket, stored.values, None) == Some(key) {
+    count - 1
+  } else {
+    count
+  }
+}
+
+///|
+/// Counts the foreign key violations that a write of one row of `table` adds
+/// and resolves, as `sqlite3FkCheck` does: for the row as it was (`old`), before
+/// it is deleted, and for the row as written, before it is stored. A violation
+/// counts once for each row that has it, so one that a statement adds and
+/// another that it resolves cancel, and one that was there before the
+/// statement fails nothing. An UPDATE of `changed` counts only when it changes
+/// a key column, and then the keys it changes and a key to the table itself.
+/// `excluded` is the row SQLite has deleted when the new row is checked: the
+/// old row of an UPDATE. `single` is one row inserted outside a trigger, which
+/// SQLite fails at once instead and does not count for the keys that
+/// reference the table. DROP TABLE (`drop`) counts a missing parent table as
+/// empty and skips a key whose parent has no such key.
+fn foreign_count(
+  store : Store,
+  table : Table,
+  row : StoredRow,
+  old : Bool,
+  changed : Array[Int32]?,
+  excluded : StoredRow?,
+  single~ : Bool = false,
+  drop~ : Bool = false,
+) -> Unit raise SqlError {
+  if !FEATURE_FOREIGN_KEYS || !store.foreign_keys {
+    return
+  }
+  if changed is Some(columns) && !foreign_update_required(store, table, columns) {
+    return
+  }
+  // The table's own keys, the last declared first.
+  for fk in table.foreign_keys.rev() {
+    let columns = foreign_columns(fk)
+    if changed is Some(changes) &&
+      !same_name(table.name, fk.parent) &&
+      !columns.any(c => changes.contains(c)) {
+      continue
+    }
+    guard store.tables.search_by(t => same_name(t.name, fk.parent)) is Some(i) else {
+      // A view or the schema table has no key, which DROP skips.
+      if drop &&
+        !has_name(["sqlite_master", "sqlite_schema"], fk.parent) &&
+        !store.objects.any(o => o.kind == "view" && same_name(o.name, fk.parent)) &&
+        !columns.any(c => row.values[c] is Null) {
+        foreign_counter_add(store, fk, -1)
+      }
+      continue
+    }
+    let parent = store.tables[i]
+    if !foreign_key_located(store, parent, fk) ||
+      columns.any(c => row.values[c] is Null) {
+      continue
+    }
+    if old {
+      if !foreign_counter_zero(store, fk) &&
+        !foreign_parent_found(store, parent, fk, row.values, None) {
+        foreign_counter_add(store, fk, -1)
+      }
+    } else {
+      // The old row of an UPDATE is gone from its own table.
+      let own = same_name(parent.name, table.name)
+      if !(own && foreign_self_match(store, table, fk, row)) &&
+        !foreign_parent_found(
+          store,
+          parent,
+          fk,
+          row.values,
+          if own {
+            excluded.map(r => r.id)
+          } else {
+            None
+          },
+        ) {
+        foreign_counter_add(store, fk, 1)
+      }
+    }
+  }
+  // The keys that reference the table, as `sqlite3FkReferences` lists them.
+  for child in foreign_children(store, table) {
+    for i in 0..<child.foreign_keys.length() {
+      let index = child.foreign_keys.length() - 1 - i
+      let fk = child.foreign_keys[index]
+      guard same_name(fk.parent, table.name) &&
+        (changed is None || foreign_parent_changed(table, fk, changed.unwrap())) &&
+        !(single && fk.initially_deferred != Some(true) && !store.deferred) &&
+        foreign_key_located(store, table, fk) else {
+        continue
+      }
+      if old {
+        let count = foreign_child_count(
+          store,
+          table,
+          row,
+          child,
+          index,
+          Some(row),
+        )
+        if count != 0 {
+          foreign_counter_add(store, fk, count)
+        }
+      } else if !foreign_counter_zero(store, fk) {
+        let count = foreign_child_count(
+          store, table, row, child, index, excluded,
+        )
+        if count != 0 {
+          foreign_counter_add(store, fk, -count)
+        }
+      }
+    }
+  }
+}
+
+///|
+/// The end of a statement outside a trigger: SQLite fails it while the
+/// violations of its immediate keys do not sum to zero
+/// (`sqlite3VdbeCheckFkImmediate`), and outside a transaction it commits, which
+/// fails while the deferred ones do not, and either way clears them and
+/// `defer_foreign_keys`.
+fn foreign_statement_end(store : Store) -> Unit raise SqlError {
+  if !FEATURE_FOREIGN_KEYS {
+    return
+  }
+  let tx = store.transactions
+  let violations = tx.foreign_statement
+  tx.foreign_statement = 0
+  if violations != 0 {
+    fail("FOREIGN KEY constraint failed")
+  }
+  if tx.frames.is_empty() {
+    let deferred = tx.foreign_deferred + tx.foreign_deferred_immediate
+    foreign_reset_deferred(store)
+    store.deferred = false
+    if deferred != 0 {
+      fail("FOREIGN KEY constraint failed")
+    }
+  }
+}
+
+///|
+/// DROP TABLE of `table` deletes its rows first while foreign keys are on and
+/// a key references it, or while a deferred violation is pending and the table
+/// has a deferred key, or any key under `defer_foreign_keys`
+/// (`sqlite3FkDropTable`): without the table's triggers,
+/// with the actions of the keys that reference it, counting its own keys as
+/// DROP does (`foreign_count`). It fails before the schema changes while the
+/// immediate violations do not sum to zero.
+fn foreign_drop_table(store : Store, table : Table) -> Unit raise SqlError {
+  if !FEATURE_FOREIGN_KEYS || !store.foreign_keys {
+    return
+  }
+  let referenced = store.tables.any(child => {
+    child.foreign_keys.any(fk => same_name(fk.parent, table.name))
+  })
+  if !referenced {
+    let tx = store.transactions
+    // A key of the table's own, deferred or under `defer_foreign_keys`.
+    if !table.foreign_keys.any(fk => {
+        store.deferred || fk.initially_deferred == Some(true)
+      }) {
+      return
+    }
+    if tx.foreign_deferred == 0 && tx.foreign_deferred_immediate == 0 {
+      return
+    }
+  }
+  // The DELETE that DROP runs ignores the keys whose parent key is missing
+  // (`disableTriggers` makes `sqlite3FkLocateIndex` report nothing), so their
+  // actions, RESTRICT and counts are skipped. The writes of an action still
+  // fail on one, as the action's program is compiled without the flag.
+  prepare_write_program(
+    store,
+    table,
+    DeleteRows,
+    [],
+    [],
+    triggers=false,
+    drop=true,
+  )
+  store.changes = 0
+  for candidate in scan_rows(store, table) {
+    guard reread_target_row(store, table, candidate) is Some(row) else {
+      continue
+    }
+    if remove_row(store, table, row, 0, false, drop=true) {
+      store.changes += 1
+    }
+  }
+  if !store.deferred && store.transactions.foreign_statement != 0 {
+    fail("FOREIGN KEY constraint failed")
+  }
 }
 
 // Source: format.mbt
@@ -13289,7 +13850,6 @@ fn validate_store_rows(
       validate_trigger_metadata(get_table(store, obj.table), obj)
     }
   }
-  validate_foreign_keys(store)
 }
 
 ///|
@@ -14484,6 +15044,9 @@ fn update_table_indexes(
   next : StoredRow?,
 ) -> Unit {
   update_primary_index(store, table, previous, next)
+  if FEATURE_FOREIGN_KEYS && store.triggers.foreign_buckets.length() > 0 {
+    foreign_buckets_update(store, table, previous, next)
+  }
   if store.indexes.length() == 0 {
     return
   }
@@ -14542,6 +15105,7 @@ fn update_table_indexes(
 ///|
 fn invalidate_table_indexes(store : Store, table : Table) -> Unit {
   ignore(store.primary_indexes.remove(table.name))
+  ignore(store.triggers.foreign_buckets.remove(table.name))
   if store.indexes.length() == 0 {
     return
   }
@@ -14622,6 +15186,7 @@ fn schema_changed(store : Store) -> Unit {
   store.index_probes.clear()
   store.primary_indexes.clear()
   store.triggers.programs.clear()
+  store.triggers.foreign_buckets.clear()
   dirty_snapshot(store)
   store.cookie += 1
 }
@@ -21497,8 +22062,8 @@ fn copy_store(store : Store) -> Store {
     schema_hash: store.schema_hash.map(hash => hash.copy()),
     dirty: { ..store.dirty, edits: store.dirty.edits.copy(), },
     transactions: {
+      ..store.transactions,
       frames: store.transactions.frames.copy(),
-      explicit: store.transactions.explicit,
     },
     triggers: {
       ..trigger_runtime(),
@@ -25671,7 +26236,6 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
   store.last_rowid = meta.last_rowid
   store.foreign_keys = meta.foreign_keys
   store.deferred = false
-  validate_foreign_keys(store)
   (store, serial, false)
 }
 
@@ -39895,11 +40459,42 @@ priv struct TransactionFrame {
 priv struct TransactionRuntime {
   frames : Array[TransactionFrame]
   mut explicit : Bool
+  // SQLite's foreign key counters (`OP_FkCounter`): the violations the
+  // statement added to its immediate keys (`nFkConstraint`), those of the
+  // deferred keys (`nDeferredCons`) and those `defer_foreign_keys` deferred
+  // (`nDeferredImmCons`). A savepoint keeps the deferred ones.
+  mut foreign_statement : Int32
+  mut foreign_deferred : Int32
+  mut foreign_deferred_immediate : Int32
 }
 
 ///|
 fn transaction_runtime() -> TransactionRuntime {
-  { frames: [], explicit: false, }
+  {
+    frames: [],
+    explicit: false,
+    foreign_statement: 0,
+    foreign_deferred: 0,
+    foreign_deferred_immediate: 0,
+  }
+}
+
+///|
+/// SQLite fails a COMMIT, and a statement outside a transaction, while the
+/// deferred counters do not sum to zero (`sqlite3VdbeCheckFkDeferred`), also
+/// below zero.
+fn foreign_check_deferred(store : Store) -> Unit raise SqlError {
+  let tx = store.transactions
+  if FEATURE_FOREIGN_KEYS &&
+    tx.foreign_deferred + tx.foreign_deferred_immediate != 0 {
+    fail("FOREIGN KEY constraint failed")
+  }
+}
+
+///|
+fn foreign_reset_deferred(store : Store) -> Unit {
+  store.transactions.foreign_deferred = 0
+  store.transactions.foreign_deferred_immediate = 0
 }
 
 ///|
@@ -39928,6 +40523,10 @@ fn restore_transaction(store : Store, state : Store) -> Unit {
   store.index_probes.clear()
   store.primary_indexes.clear()
   store.triggers.programs.clear()
+  store.triggers.foreign_buckets.clear()
+  // The deferred counters the savepoint saw (`Savepoint.nDeferredCons`).
+  store.transactions.foreign_deferred = state.transactions.foreign_deferred
+  store.transactions.foreign_deferred_immediate = state.transactions.foreign_deferred_immediate
 }
 
 ///|
@@ -39964,10 +40563,11 @@ fn execute_transaction(
       fail("cannot " + op + " - no transaction is active")
     }
     if op == "commit" {
-      validate_foreign_keys(store)
+      foreign_check_deferred(store)
     } else {
       restore_transaction(store, tx.frames[0].store)
     }
+    foreign_reset_deferred(store)
     schema_hash_commit(store)
     tx.frames.clear()
     tx.explicit = false
@@ -39985,7 +40585,7 @@ fn execute_transaction(
       }
     } else {
       if index == 0 && !tx.explicit {
-        validate_foreign_keys(store)
+        foreign_check_deferred(store)
       }
       while tx.frames.length() > index {
         ignore(tx.frames.pop())
@@ -39993,6 +40593,7 @@ fn execute_transaction(
       if tx.frames.is_empty() {
         store.deferred = false
         tx.explicit = false
+        foreign_reset_deferred(store)
         schema_hash_commit(store)
       }
     }
@@ -40027,6 +40628,9 @@ priv struct TriggerRuntime {
   // The write programs prepared since the schema last changed
   // (`prepare_program_once`).
   programs : Map[String, Bool]
+  // The rows of each child table per key of a foreign key, for counting the
+  // children of a parent row (`foreign_child_count`); kept as rows change.
+  foreign_buckets : Map[String, Array[ForeignBuckets]]
 }
 
 ///|
@@ -40042,6 +40646,7 @@ fn trigger_runtime() -> TriggerRuntime {
     conflict_override: None,
     frames: no_statement_frames(),
     programs: {},
+    foreign_buckets: {},
   }
 }
 
@@ -40121,6 +40726,7 @@ fn prepare_trigger(
   store : Store,
   table : Table,
   object : SchemaObject,
+  each? : (DataStatement) -> Unit raise SqlError,
 ) -> Unit raise SqlError {
   guard FEATURE_TRIGGERS else { fail("feature disabled: triggers") }
   validate_trigger_metadata(table, object)
@@ -40136,6 +40742,9 @@ fn prepare_trigger(
   prepare_expression(t.condition, evaluation(store, [], []), false, false)
   for statement in t.body {
     ignore(prepared_names(store, statement, 0))
+    if each is Some(prepare) {
+      prepare(statement)
+    }
   }
 }
 
@@ -40179,8 +40788,9 @@ fn has_trigger(
 /// Prepares what a write can run, as SQLite compiles it before reading a row:
 /// the foreign key actions it can take and the triggers it can fire (UPDATE OF
 /// `columns`), with the writes of their bodies, each action and trigger once
-/// (`seen`). Inside a trigger, a write prepares only the triggers it fires: the
-/// statement that fired the trigger has prepared the rest.
+/// (`seen`). A write run inside a trigger prepares only the triggers it fires:
+/// the statement that fired the trigger has prepared the rest (`nested` marks
+/// the writes of a body this walk prepares).
 fn prepare_write_program(
   store : Store,
   table : Table,
@@ -40188,6 +40798,8 @@ fn prepare_write_program(
   columns : Array[String],
   seen : Array[String],
   triggers~ : Bool = true,
+  nested~ : Bool = false,
+  drop~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_TRIGGERS && !FEATURE_FOREIGN_KEYS {
     return
@@ -40197,7 +40809,7 @@ fn prepare_write_program(
     UpdateColumns(_) => "update"
     DeleteRows => "delete"
   }
-  if !store.triggers.active.is_empty() {
+  if !nested && !store.triggers.active.is_empty() {
     if triggers {
       prepare_trigger_event(store, table, event, columns)
     }
@@ -40219,13 +40831,14 @@ fn prepare_write_program(
         continue
       }
       seen.push(identifier(object.name))
-      // The body checks the foreign keys of its writes (`prepared_names`).
-      prepare_trigger(store, table, object)
-      for statement in t.body {
+      // The body checks the names and foreign keys of each write
+      // (`prepared_names`), and SQLite compiles the write's own program before
+      // the next one.
+      prepare_trigger(store, table, object, each=statement => {
         match statement {
           PreparedInsert(insertion) => {
-            // The conflict policy of the outermost INSERT that gave one
-            // applies to the INSERTs it fires, as in `insert_rows`.
+            // The conflict policy of the outermost INSERT that gave one applies
+            // to the INSERTs it fires, as in `insert_rows`.
             let prior = store.triggers.conflict_override
             let insertion = if prior is Some(conflict) {
               { ..insertion, conflict, }
@@ -40241,6 +40854,7 @@ fn prepare_write_program(
               get_table(store, insertion.table),
               insertion,
               seen,
+              nested=true,
             )
           }
           PreparedUpdate(name, setters, _, _) => {
@@ -40252,6 +40866,7 @@ fn prepare_write_program(
               update_write(store, target, names),
               names,
               seen,
+              nested=true,
             )
           }
           PreparedDelete(name, _, _) =>
@@ -40261,19 +40876,27 @@ fn prepare_write_program(
               DeleteRows,
               [],
               seen,
+              nested=true,
             )
           _ => ()
         }
-      }
+      })
     }
   }
   if FEATURE_FOREIGN_KEYS && store.foreign_keys {
-    for action in foreign_write_actions(store, table, write) {
+    for action in foreign_write_actions(store, table, write, drop~) {
       let (key, child, child_write, child_columns) = action
       guard !seen.contains(key) else { continue }
       seen.push(key)
       prepare_foreign_write(store, child, child_write)
-      prepare_write_program(store, child, child_write, child_columns, seen)
+      prepare_write_program(
+        store,
+        child,
+        child_write,
+        child_columns,
+        seen,
+        nested~,
+      )
     }
   }
 }
@@ -40339,8 +40962,9 @@ fn prepare_insert_program(
   table : Table,
   insertion : Insertion,
   seen : Array[String],
+  nested~ : Bool = false,
 ) -> Unit raise SqlError {
-  prepare_write_program(store, table, InsertRows(true), [], seen)
+  prepare_write_program(store, table, InsertRows(true), [], seen, nested~)
   if insertion.conflict == "update" {
     let names = insertion.updates.map(p => p.0)
     prepare_write_program(
@@ -40349,6 +40973,7 @@ fn prepare_insert_program(
       update_write(store, table, names),
       names,
       seen,
+      nested~,
     )
   }
   if (
@@ -40364,6 +40989,7 @@ fn prepare_insert_program(
       [],
       seen,
       triggers=store.triggers.recursive,
+      nested~,
     )
   }
 }
@@ -40733,6 +41359,11 @@ fn update_order_seen(
   if rereads ||
     !returning.is_empty() ||
     store.triggers.conflict_override is Some(_) ||
+    (
+      store.foreign_keys &&
+      update_write(store, table, columns) is UpdateColumns(changed) &&
+      foreign_update_required(store, table, changed)
+    ) ||
     setters.length() != columns.length() ||
     setters.any(setter => {
       has_subquery(setter.1) || (CAP_FUNCTION_RAISE && has_raise(setter.1))
@@ -41628,7 +42259,19 @@ fn apply_update_row(
     ) {
     return None
   }
+  // A REPLACE above can delete the target itself through a foreign key action.
+  // SQLite seeks the row again and skips it (`OP_NotExists`):
+  // no foreign key check, change, action, AFTER trigger or RETURNING row.
+  if store.triggers.conflict_override == Some("replace") &&
+    reread_target_row(store, table, previous) is None {
+    return None
+  }
   foreign_restrict(store, table, previous, Some(next))
+  if store.foreign_keys &&
+    update_write(store, table, columns) is UpdateColumns(changed) {
+    foreign_count(store, table, previous, true, Some(changed), Some(previous))
+    foreign_count(store, table, next, false, Some(changed), Some(previous))
+  }
   replace_table_row(store, table, previous, next)
   foreign_actions(store, table, previous, Some(next), 0)
   store.changes += 1

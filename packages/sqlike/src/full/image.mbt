@@ -92,7 +92,6 @@ fn validate_store_rows(
       validate_trigger_metadata(get_table(store, obj.table), obj)
     }
   }
-  validate_foreign_keys(store)
 }
 
 ///|

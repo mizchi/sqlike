@@ -254,7 +254,6 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
   store.last_rowid = meta.last_rowid
   store.foreign_keys = meta.foreign_keys
   store.deferred = false
-  validate_foreign_keys(store)
   (store, serial, false)
 }
 

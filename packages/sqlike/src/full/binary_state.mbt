@@ -154,7 +154,6 @@ pub fn defined_apply_delta(db : DefinedDatabase, bytes : Bytes) -> String {
     }
     store.changes = changes
     store.last_rowid = last_rowid
-    validate_foreign_keys(store)
     publish_flush(database, store, serial)
     "{}"
   } catch {

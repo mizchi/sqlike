@@ -8,11 +8,42 @@ priv struct TransactionFrame {
 priv struct TransactionRuntime {
   frames : Array[TransactionFrame]
   mut explicit : Bool
+  // SQLite's foreign key counters (`OP_FkCounter`): the violations the
+  // statement added to its immediate keys (`nFkConstraint`), those of the
+  // deferred keys (`nDeferredCons`) and those `defer_foreign_keys` deferred
+  // (`nDeferredImmCons`). A savepoint keeps the deferred ones.
+  mut foreign_statement : Int
+  mut foreign_deferred : Int
+  mut foreign_deferred_immediate : Int
 }
 
 ///|
 fn transaction_runtime() -> TransactionRuntime {
-  { frames: [], explicit: false, }
+  {
+    frames: [],
+    explicit: false,
+    foreign_statement: 0,
+    foreign_deferred: 0,
+    foreign_deferred_immediate: 0,
+  }
+}
+
+///|
+/// SQLite fails a COMMIT, and a statement outside a transaction, while the
+/// deferred counters do not sum to zero (`sqlite3VdbeCheckFkDeferred`), also
+/// below zero.
+fn foreign_check_deferred(store : Store) -> Unit raise SqlError {
+  let tx = store.transactions
+  if FEATURE_FOREIGN_KEYS &&
+    tx.foreign_deferred + tx.foreign_deferred_immediate != 0 {
+    fail("FOREIGN KEY constraint failed")
+  }
+}
+
+///|
+fn foreign_reset_deferred(store : Store) -> Unit {
+  store.transactions.foreign_deferred = 0
+  store.transactions.foreign_deferred_immediate = 0
 }
 
 ///|
@@ -41,6 +72,10 @@ fn restore_transaction(store : Store, state : Store) -> Unit {
   store.index_probes.clear()
   store.primary_indexes.clear()
   store.triggers.programs.clear()
+  store.triggers.foreign_buckets.clear()
+  // The deferred counters the savepoint saw (`Savepoint.nDeferredCons`).
+  store.transactions.foreign_deferred = state.transactions.foreign_deferred
+  store.transactions.foreign_deferred_immediate = state.transactions.foreign_deferred_immediate
 }
 
 ///|
@@ -77,10 +112,11 @@ fn execute_transaction(
       fail("cannot " + op + " - no transaction is active")
     }
     if op == "commit" {
-      validate_foreign_keys(store)
+      foreign_check_deferred(store)
     } else {
       restore_transaction(store, tx.frames[0].store)
     }
+    foreign_reset_deferred(store)
     schema_hash_commit(store)
     tx.frames.clear()
     tx.explicit = false
@@ -98,7 +134,7 @@ fn execute_transaction(
       }
     } else {
       if index == 0 && !tx.explicit {
-        validate_foreign_keys(store)
+        foreign_check_deferred(store)
       }
       while tx.frames.length() > index {
         ignore(tx.frames.pop())
@@ -106,6 +142,7 @@ fn execute_transaction(
       if tx.frames.is_empty() {
         store.deferred = false
         tx.explicit = false
+        foreign_reset_deferred(store)
         schema_hash_commit(store)
       }
     }
