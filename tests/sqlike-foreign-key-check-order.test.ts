@@ -183,7 +183,8 @@ test("names hash by their UTF-8 bytes with ASCII case folded", () => {
 
 test("a dropped parent leaves rows with NULL keys valid, and the database restores", () => {
   // SQLite drops a parent whose children have only NULL keys, then fails just
-  // the statements that write the child (`no such table`); the file opens.
+  // the statements that write the child's key (`no such table`); the file
+  // opens. The other cases are in sqlike-foreign-key-writes.test.ts.
   const dir = mkdtempSync(join(tmpdir(), "sqlike-fkcheck-"));
   const file = join(dir, "db.sqlite");
   const native = new DatabaseSync(file, { enableForeignKeyConstraints: true });
@@ -192,7 +193,8 @@ test("a dropped parent leaves rows with NULL keys valid, and the database restor
     const steps = [
       "CREATE TABLE p(id INTEGER PRIMARY KEY)", "CREATE TABLE c(x REFERENCES p, z)", "CREATE TABLE o(y)",
       "INSERT INTO c VALUES(NULL, 0)", "DROP TABLE p", "INSERT INTO o VALUES(1)", "DELETE FROM o",
-      "INSERT INTO o VALUES(2)", "INSERT INTO c(x) VALUES(NULL)", "DELETE FROM c", "INSERT INTO c(x) VALUES(5)",
+      "INSERT INTO o VALUES(2)", "UPDATE c SET z = 1", "INSERT INTO c(x) VALUES(NULL)", "DELETE FROM c",
+      "INSERT INTO c(x) VALUES(5)",
     ];
     const outcomes = steps.map((step) => ({
       step,
@@ -205,7 +207,7 @@ test("a dropped parent leaves rows with NULL keys valid, and the database restor
       assert.deepEqual(sqlikeExec(engine, query), nativeRows(native, query), query);
     const restored = sql.database_open();
     assert.equal(JSON.parse(sql.database_restore(restored, sql.database_dump(engine))).error, undefined);
-    assert.deepEqual(sqlikeExec(restored, "SELECT * FROM c"), [[null, 0n]]);
+    assert.deepEqual(sqlikeExec(restored, "SELECT * FROM c"), [[null, 1n]]);
     native.close();
     const imported = sql.database_open();
     assert.equal(JSON.parse(sql.database_import_sqlite(imported, readFileSync(file))).error, undefined);

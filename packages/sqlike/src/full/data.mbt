@@ -84,8 +84,6 @@ fn execute_data_statement(
         fail("catalog capability disabled: delete")
       }
       let table = get_table(store, name)
-      prepare_foreign_table(store, table)
-      prepare_trigger_event(store, table, "delete", [])
       let with_triggers = store.objects.any(o => {
         o.kind == "trigger" &&
         matches_identifier(o.table, identifier(table.name))
@@ -106,6 +104,10 @@ fn execute_data_statement(
         false,
       )
       prepare_returning(returning, evaluation(store, params, template))
+      prepare_program_once(store, "d\u{0}\{table.name}", () => {
+        prepare_foreign_write(store, table, DeleteRows)
+        prepare_write_program(store, table, DeleteRows, [], [])
+      })
       let budget = in_cache_budget()
       let in_lists = in_list_frames(
         statement_in_lists(

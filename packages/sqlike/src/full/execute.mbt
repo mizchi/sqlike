@@ -571,19 +571,16 @@ fn foreign_key_errors(
             if check is None {
               "no such table: " + fk.parent
             } else {
-              "foreign key mismatch: " + table.name
+              foreign_mismatch(table.name, fk.parent)
             },
           )
         // A missing parent table fails the keys without NULL, as in SQLite,
-        // whose writes to the child fail in `prepare_foreign_table` instead.
+        // whose writes to the child fail in `prepare_foreign_write` instead.
         None => None
       }
       if parent is Some(parent) {
-        let targets = foreign_targets(parent, fk)
-        guard unique_keys(store, parent).any(k => {
-          k.length() == targets.length() && targets.all(i => k.contains(i))
-        }) else {
-          fail("foreign key mismatch: " + table.name)
+        guard foreign_key_located(store, parent, fk) else {
+          fail(foreign_mismatch(table.name, fk.parent))
         }
       }
       keys.push((k.to_int64(), fk, foreign_columns(fk), parent))
@@ -1010,11 +1007,6 @@ fn insert_rows(
     fail("all VALUES must have the same number of terms")
   }
   let table = get_table(store, stmt.table)
-  prepare_foreign_table(store, table)
-  prepare_trigger_event(store, table, "insert", [])
-  if stmt.conflict == "update" {
-    prepare_trigger_event(store, table, "update", stmt.updates.map(p => p.0))
-  }
   let columns = if stmt.columns.is_empty() {
     insert_columns(table)
   } else {
@@ -1077,6 +1069,14 @@ fn insert_rows(
       prepare_expression(e, evaluation(store, params, []), false, false)
     }
   }
+  // After the names, as SQLite compiles the foreign key checks and triggers.
+  prepare_insert_checks(store, table, stmt)
+  prepare_program_once(
+    store,
+    "i\u{0}\{table.name}\u{0}\{stmt.conflict}\u{0}" +
+    stmt.updates.map(p => p.0).join("\u{0}"),
+    () => prepare_insert_program(store, table, stmt, []),
+  )
   let streamed = match stmt.selection {
     Some(select) if CAP_STATEMENT_INSERT => {
       insert_value_count(

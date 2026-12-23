@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A write's foreign key checks, foreign key actions and triggers are prepared before it reads a row, as SQLite compiles them, so whether the statement fails no longer depends on the rows it matches. After a parent table is dropped while its children's keys are all NULL, an UPDATE of a child's other columns succeeds as in SQLite (0.3.0 rejected it). A write fails with `no such table: main.p` even when no row matches if it writes such a child's key, or if one of its triggers or ON DELETE CASCADE, SET NULL, SET DEFAULT or ON UPDATE CASCADE actions does. This includes an INSERT inside a trigger that an outer `INSERT OR REPLACE` turns into a REPLACE. A parent without the referenced key (a missing column, no PRIMARY KEY or UNIQUE on those columns, or a view) now fails the statements SQLite checks it for, which SQLike used to run. These are a DELETE from the parent, an UPDATE of the referenced columns or of another child's key, and an INSERT that writes several rows, reads a SELECT, has RETURNING, fires INSERT triggers, replaces rows or meets a deferred key. An UPDATE of a parent without a primary key that changes no key no longer fails.
+
+### Changed
+
+- Foreign key errors use SQLite's texts: `no such table: main.p` (was `no such table: p`) and `foreign key mismatch - "c" referencing "p"` (was `foreign key mismatch: c`). When a statement has several failures, SQLike reports the one SQLite reports in most cases: the last key declared, then the triggers from the newest (an INSERT's BEFORE triggers first), then the foreign key actions.
+
 ## [0.3.0] - 2026-12-22
 
 SQLike follows SQLite 3.53.4 and 3.54.1 more closely in result order, name resolution, evaluation order, ALTER TABLE and error messages, and adds `random()`, `PRAGMA user_version`, catalog type inference and Drizzle relational queries. Some statements that SQLike used to run now fail as they do in SQLite, and some error messages changed. See the [release notes](docs/releases/v0.3.0.md#upgrade-from-020).

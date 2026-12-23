@@ -223,9 +223,15 @@ fn foreign_unchanged(
   old : StoredRow,
   next : StoredRow?,
   fk : ForeignKey,
-) -> Bool raise SqlError {
+) -> Bool {
   if next is Some(next) {
-    return foreign_targets(parent, fk).all(i => {
+    // An UPDATE cannot change a key the parent lacks: SQLite checks it only
+    // when the UPDATE writes a column it names (`foreign_parent_changed`), and
+    // the write then fails before any row with `foreign key mismatch`.
+    let targets = try foreign_targets(parent, fk) catch {
+      _ => return true
+    }
+    return targets.all(i => {
       compare_stored(
         store,
         old.values[i],
@@ -396,17 +402,249 @@ fn foreign_actions(
 }
 
 ///|
+/// Checks the parents of every key of `table`, as a catalog that declares it
+/// is loaded.
 fn prepare_foreign_table(store : Store, table : Table) -> Unit raise SqlError {
   if !FEATURE_FOREIGN_KEYS || !store.foreign_keys {
     return
   }
-  for fk in table.foreign_keys {
-    let parent = get_table(store, fk.parent)
-    let targets = foreign_targets(parent, fk)
-    guard unique_keys(store, parent).any(k => {
-      k.length() == targets.length() && targets.all(i => k.contains(i))
-    }) else {
-      fail("foreign key mismatch: " + table.name)
+  check_foreign_parents(store, table, None)
+}
+
+///|
+/// How a write changes its table, for the foreign key checks SQLite compiles
+/// into it.
+priv enum ForeignWrite {
+  /// INSERT. True when SQLite also looks up the keys that reference the table,
+  /// which it skips for one row inserted outside a trigger (`insert_write`).
+  InsertRows(Bool)
+  /// UPDATE of these columns and the generated columns that read them.
+  UpdateColumns(Array[Int32])
+  DeleteRows
+}
+
+///|
+fn update_write(
+  store : Store,
+  table : Table,
+  names : Array[String],
+) -> ForeignWrite raise SqlError {
+  if !FEATURE_FOREIGN_KEYS || !store.foreign_keys {
+    return UpdateColumns([])
+  }
+  changed_columns(table, names.map(n => writable_column(table, n)))
+}
+
+///|
+/// An UPDATE of `changed` and, as `sqlite3Update` marks them, the generated
+/// columns that read a changed column.
+fn changed_columns(
+  table : Table,
+  changed : Array[Int32],
+) -> ForeignWrite raise SqlError {
+  let mut added = FEATURE_GENERATED_COLUMNS && has_generated_columns(table)
+  while added {
+    added = false
+    for i, column in table.columns {
+      if !changed.contains(i) &&
+        column.default_value is Call("$generated-virtual", [expression]) &&
+        generated_dependencies(table, expression).any(c => changed.contains(c)) {
+        changed.push(i)
+        added = true
+      }
     }
   }
+  UpdateColumns(changed)
+}
+
+///|
+/// The INSERT of `insertion`. SQLite looks up the keys that reference the
+/// table unless it writes one row outside a trigger: VALUES with several rows
+/// or SELECT, INSERT triggers, RETURNING, REPLACE on a table with a key, and an
+/// upsert whose UPDATE fires triggers make it several writes.
+fn insert_write(
+  store : Store,
+  table : Table,
+  insertion : Insertion,
+) -> ForeignWrite raise SqlError {
+  InsertRows(
+    !store.triggers.active.is_empty() ||
+    insertion.values.length() > 1 ||
+    insertion.selection is Some(_) ||
+    !insertion.returning.is_empty() ||
+    has_trigger(store, table, "insert", []) ||
+    (insertion.conflict == "replace" && replaceable(store, table)) ||
+    (
+      insertion.conflict == "update" &&
+      has_trigger(store, table, "update", insertion.updates.map(p => p.0))
+    ),
+  )
+}
+
+///|
+/// Whether REPLACE can delete a row of `table`: it has an INTEGER PRIMARY KEY
+/// or another key.
+fn replaceable(store : Store, table : Table) -> Bool raise SqlError {
+  integer_primary(table) >= 0 || !unique_keys(store, table).is_empty()
+}
+
+///|
+/// Whether `parent` has the key `fk` names: its INTEGER PRIMARY KEY, or a
+/// primary key or UNIQUE constraint on the same columns with their declared
+/// collations, as `sqlite3FkLocateIndex` looks it up.
+fn foreign_key_located(
+  store : Store,
+  parent : Table,
+  fk : ForeignKey,
+) -> Bool raise SqlError {
+  let targets = try foreign_targets(parent, fk) catch { _ => return false }
+  unique_keys(store, parent).any(k => {
+    k.length() == targets.length() && targets.all(i => k.contains(i))
+  })
+}
+
+///|
+fn foreign_mismatch(child : String, parent : String) -> String {
+  let quote = (name : String) => {
+    "\"" + name.replace_all(old="\"", new="\"\"") + "\""
+  }
+  "foreign key mismatch - " + quote(child) + " referencing " + quote(parent)
+}
+
+///|
+/// Fails when a key of `table` names a missing parent table (`no such table`,
+/// as `sqlite3LocateTable` names it) or a parent without that key, the keys in
+/// list order (the last one declared first). With `changed`, an UPDATE checks
+/// only the keys whose columns it changes, and a key to the table itself.
+fn check_foreign_parents(
+  store : Store,
+  table : Table,
+  changed : Array[Int32]?,
+) -> Unit raise SqlError {
+  for fk in table.foreign_keys.rev() {
+    if changed is Some(columns) &&
+      !same_name(table.name, fk.parent) &&
+      !foreign_columns(fk).any(c => columns.contains(c)) {
+      continue
+    }
+    match store.tables.search_by(t => same_name(t.name, fk.parent)) {
+      Some(i) =>
+        if !foreign_key_located(store, store.tables[i], fk) {
+          fail(foreign_mismatch(table.name, fk.parent))
+        }
+      // A view or the schema table has no key.
+      None if has_name(["sqlite_master", "sqlite_schema"], fk.parent) ||
+        store.objects.any(o => o.kind == "view" && same_name(o.name, fk.parent)) =>
+        fail(foreign_mismatch(table.name, fk.parent))
+      None => fail("no such table: main." + fk.parent)
+    }
+  }
+}
+
+///|
+/// Whether an UPDATE of `changed` columns of `parent` changes the key `fk`
+/// references (`fkParentIsModified`): a named column, or a primary key column
+/// for a key that names none.
+fn foreign_parent_changed(
+  parent : Table,
+  fk : ForeignKey,
+  changed : Array[Int32],
+) -> Bool {
+  let names = fk.targets.unwrap_or([fk.target])
+  changed.any(i => {
+    let column = parent.columns[i]
+    if fk.target == "" {
+      column.primary > 0
+    } else {
+      names.any(n => matches_identifier(column.name, identifier(n)))
+    }
+  })
+}
+
+///|
+/// The foreign key checks SQLite compiles into a write, which fail it however
+/// many rows it reads (`sqlite3FkCheck`, `sqlite3FkOldmask`). INSERT and DELETE
+/// check every key of the table. An UPDATE that changes no key column of the
+/// table or of a key referencing it checks nothing, and otherwise the keys it
+/// changes. DELETE, a key-changing UPDATE and an INSERT of several writes also
+/// check every key that references the table, any INSERT its deferred ones,
+/// and report the first in `foreign_children` order.
+fn prepare_foreign_write(
+  store : Store,
+  table : Table,
+  write : ForeignWrite,
+) -> Unit raise SqlError {
+  if !FEATURE_FOREIGN_KEYS || !store.foreign_keys {
+    return
+  }
+  let (changed, every) = match write {
+    InsertRows(every) => (None, every)
+    DeleteRows => (None, true)
+    UpdateColumns(changed) => {
+      guard table.foreign_keys.any(fk => {
+          foreign_columns(fk).any(c => changed.contains(c))
+        }) ||
+        store.tables.any(child => {
+          child.foreign_keys.any(fk => {
+            same_name(fk.parent, table.name) &&
+            foreign_parent_changed(table, fk, changed)
+          })
+        }) else {
+        return
+      }
+      (Some(changed), true)
+    }
+  }
+  check_foreign_parents(store, table, changed)
+  for child in foreign_children(store, table) {
+    for fk in child.foreign_keys.rev() {
+      if same_name(fk.parent, table.name) &&
+        (every || store.deferred || fk.initially_deferred == Some(true)) &&
+        !foreign_key_located(store, table, fk) {
+        fail(foreign_mismatch(child.name, fk.parent))
+      }
+    }
+  }
+}
+
+///|
+/// The writes of the foreign key actions a write to `table` can run on the
+/// tables that reference it (`fkActionTrigger`), each with a key naming it:
+/// ON DELETE CASCADE deletes, SET NULL, SET DEFAULT and ON UPDATE CASCADE
+/// update the key columns. RESTRICT and NO ACTION write nothing.
+fn foreign_write_actions(
+  store : Store,
+  table : Table,
+  write : ForeignWrite,
+) -> Array[(String, Table, ForeignWrite, Array[String])] raise SqlError {
+  let actions = []
+  let changed = match write {
+    InsertRows(_) => return actions
+    UpdateColumns(changed) => Some(changed)
+    DeleteRows => None
+  }
+  for child in store.tables {
+    for k, fk in child.foreign_keys {
+      guard same_name(fk.parent, table.name) &&
+        (changed is None || foreign_parent_changed(table, fk, changed.unwrap())) else {
+        continue
+      }
+      let action = foreign_action(fk, changed is Some(_))
+      let key = "\u{0}\{child.name}\u{0}\{k}\{changed is None}"
+      if action == "cascade" && changed is None {
+        actions.push((key, child, DeleteRows, []))
+      } else if action != "no action" && action != "restrict" {
+        let columns = foreign_columns(fk)
+        actions.push(
+          (
+            key,
+            child,
+            changed_columns(child, columns.copy()),
+            columns.map(i => child.columns[i].name),
+          ),
+        )
+      }
+    }
+  }
+  actions
 }

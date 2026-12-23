@@ -120,7 +120,7 @@ fn prepare_update(
     fail("catalog capability disabled: update")
   }
   let table = get_table(store, name)
-  prepare_foreign_table(store, table)
+  let write = update_write(store, table, setters.map(p => p.0))
   let layout = match layouts.get(table.name) {
     Some(layout) => layout
     None => {
@@ -151,6 +151,7 @@ fn prepare_update(
         statement_with=Some(w),
       )
     }
+    prepare_foreign_write(store, table, write)
     return prepared
   }
   let (target_alias, predicate) = update_target(predicate)
@@ -192,6 +193,8 @@ fn prepare_update(
     returning_row=Some(layout),
     statement_with=with_clause,
   )
+  // After the names, as SQLite compiles the foreign key checks.
+  prepare_foreign_write(store, table, write)
   let in_lists = update_in_lists(
     [predicate] + setters.map(p => p.1),
     context,
@@ -460,7 +463,6 @@ fn prepared_names(
         fail("catalog capability disabled: insert")
       }
       let table = get_table(store, insertion.table)
-      prepare_foreign_table(store, table)
       let columns = if insertion.columns.is_empty() {
         insert_columns(table).map(i => table.columns[i].name)
       } else {
@@ -502,6 +504,7 @@ fn prepared_names(
         false,
       )
       prepare_returning(insertion.returning, evaluation(store, params, row))
+      prepare_insert_checks(store, table, insertion)
       validate_statement_once(
         store,
         table.name,
@@ -528,7 +531,7 @@ fn prepared_names(
         names
       } else {
         let table = get_table(store, name)
-        prepare_foreign_table(store, table)
+        let write = update_write(store, table, setters.map(p => p.0))
         let (with_clause, _) = update_with_parts(predicate)
         let (target_alias, predicate) = update_target(predicate)
         let layout = row_environment(
@@ -556,6 +559,7 @@ fn prepared_names(
             returning_context=Some(returning_context),
           ),
         )
+        prepare_foreign_write(store, table, write)
         validate_statement_once(
           store,
           table.name,
@@ -575,7 +579,6 @@ fn prepared_names(
         fail("catalog capability disabled: delete")
       }
       let table = get_table(store, name)
-      prepare_foreign_table(store, table)
       let context = evaluation(
         store,
         params,
@@ -587,6 +590,7 @@ fn prepared_names(
       )
       prepare_expression(predicate, context, false, false)
       prepare_returning(returning, context)
+      prepare_foreign_write(store, table, DeleteRows)
       validate_statement_once(
         store,
         table.name,
