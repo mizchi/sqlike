@@ -23,6 +23,9 @@ priv struct TriggerRuntime {
   // The write programs prepared since the schema last changed
   // (`prepare_program_once`).
   programs : Map[String, Bool]
+  // The rows of each child table per key of a foreign key, for counting the
+  // children of a parent row (`foreign_child_count`); kept as rows change.
+  foreign_buckets : Map[String, Array[ForeignBuckets]]
 }
 
 ///|
@@ -38,6 +41,7 @@ fn trigger_runtime() -> TriggerRuntime {
     conflict_override: None,
     frames: no_statement_frames(),
     programs: {},
+    foreign_buckets: {},
   }
 }
 

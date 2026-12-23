@@ -10,8 +10,12 @@ fn execute_data_statement(
   let previous = store.triggers.prior_changes
   store.triggers.prior_changes = connection_changes(store)
   store.triggers.data_depth += 1
+  let top_write = !data_readonly(statement) && store.triggers.active.is_empty()
   if !data_readonly(statement) {
     store.triggers.failed_statement = false
+  }
+  if top_write {
+    store.transactions.foreign_statement = 0
   }
   // Each INSERT / UPDATE / DELETE installs its own once-evaluated subqueries;
   // a trigger body statement must not replace the firing statement's.
@@ -154,9 +158,11 @@ fn execute_data_statement(
         }
       }
       // In scan order, as in UPDATE. Without RETURNING, triggers and foreign
-      // key actions nothing sees the order: a delete fails only for a foreign
-      // key, with the same message for every row.
-      let targets = if rereads || !returning.is_empty() {
+      // keys nothing sees the order: a delete fails only for a foreign key,
+      // with the same message for every row. The foreign key counters see it.
+      let targets = if rereads ||
+        !returning.is_empty() ||
+        foreign_keys_involved(store, table) {
         scan_order(store, table, matched)
       } else {
         matched
@@ -183,8 +189,8 @@ fn execute_data_statement(
       rows
     }
   }
-  if !store.deferred && store.triggers.active.is_empty() {
-    validate_foreign_keys(store, immediate=true)
+  if top_write {
+    foreign_statement_end(store)
   }
   result
 }

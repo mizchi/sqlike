@@ -39,6 +39,10 @@ fn apply_update_row(
     return None
   }
   foreign_restrict(store, table, previous, Some(next))
+  if store.foreign_keys && update_write(store, table, columns) is UpdateColumns(changed) {
+    foreign_count(store, table, previous, true, Some(changed), Some(previous))
+    foreign_count(store, table, next, false, Some(changed), Some(previous))
+  }
   replace_table_row(store, table, previous, next)
   foreign_actions(store, table, previous, Some(next), 0)
   store.changes += 1

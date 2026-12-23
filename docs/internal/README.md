@@ -58,6 +58,7 @@
 | [describe-types.md](describe-types.md) | DDLからのクエリ型推論（declared / sound）、本家で確かめた型・出所の規則、健全性の検査と見つかった値の差 |
 | [foreign-key-check-order.md](foreign-key-check-order.md) | `PRAGMA foreign_key_check`の表・行・外部キーの順序、schemaのhash表と読み直しの規則、32-bitと画像で残る差 |
 | [foreign-key-writes.md](foreign-key-writes.md) | 書き込みの外部キーの検査を文の準備で行う規則（親の表がない子、keyのない親、外部キーの動作とtriggerのcompileの順）、残る差 |
+| [foreign-key-counters.md](foreign-key-counters.md) | 外部キーの違反を文が書く行ごとに数える規則（3つの数、子と親の比べ方、DROP TABLEの暗黙のDELETE）、速さ、残る差 |
 | [primary-key-order.md](primary-key-order.md) | WITHOUT ROWIDの主キーの向き（表の制約のDESC、同じ列のUNIQUE、INTEGER PRIMARY KEYとの違い）と走査順、索引のmetadata、SQLite画像のimport、残る差 |
 | [alter-table.md](alter-table.md) | ALTER TABLEの検査の順序と文言、view・trigger・索引の書き換え、失敗後の読み直し、triggerの本体の名前、残る差 |
 | [write-order.md](write-order.md) | UPDATE / DELETEの対象を書く順（rowid・主キーの索引の順）、RETURNING・trigger・外部キーのactionの順、順が見えない文の保存順の書き込みと最初の失敗、TEXTの比較、残る差 |

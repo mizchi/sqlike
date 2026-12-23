@@ -69,6 +69,9 @@ fn update_table_indexes(
   next : StoredRow?,
 ) -> Unit {
   update_primary_index(store, table, previous, next)
+  if FEATURE_FOREIGN_KEYS && store.triggers.foreign_buckets.length() > 0 {
+    foreign_buckets_update(store, table, previous, next)
+  }
   if store.indexes.length() == 0 {
     return
   }
@@ -127,6 +130,7 @@ fn update_table_indexes(
 ///|
 fn invalidate_table_indexes(store : Store, table : Table) -> Unit {
   ignore(store.primary_indexes.remove(table.name))
+  ignore(store.triggers.foreign_buckets.remove(table.name))
   if store.indexes.length() == 0 {
     return
   }
@@ -207,6 +211,7 @@ fn schema_changed(store : Store) -> Unit {
   store.index_probes.clear()
   store.primary_indexes.clear()
   store.triggers.programs.clear()
+  store.triggers.foreign_buckets.clear()
   dirty_snapshot(store)
   store.cookie += 1
 }

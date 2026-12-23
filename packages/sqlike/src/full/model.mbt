@@ -516,8 +516,8 @@ fn copy_store(store : Store) -> Store {
     schema_hash: store.schema_hash.map(hash => hash.copy()),
     dirty: { ..store.dirty, edits: store.dirty.edits.copy(), },
     transactions: {
+      ..store.transactions,
       frames: store.transactions.frames.copy(),
-      explicit: store.transactions.explicit,
     },
     triggers: {
       ..trigger_runtime(),

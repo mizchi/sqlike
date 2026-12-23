@@ -243,6 +243,11 @@ fn update_order_seen(
   if rereads ||
     !returning.is_empty() ||
     store.triggers.conflict_override is Some(_) ||
+    (
+      store.foreign_keys &&
+      update_write(store, table, columns) is UpdateColumns(changed) &&
+      foreign_update_required(store, table, changed)
+    ) ||
     setters.length() != columns.length() ||
     setters.any(setter => {
       has_subquery(setter.1) || (CAP_FUNCTION_RAISE && has_raise(setter.1))

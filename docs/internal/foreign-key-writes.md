@@ -61,7 +61,7 @@ DELETE FROM a WHERE 0;   -- 本家・現在: foreign key mismatch - "b" referenc
   - 組: 表、書く列（INSERTはON CONFLICTとupsertの列）、`foreign_keys` / `defer_foreign_keys` / `recursive_triggers`、外側のON CONFLICT。
   - schemaの変更（`schema_changed`）とROLLBACK / ROLLBACK TOで全て忘れ、失敗した準備は覚えない。triggerの中で動く文は毎回準備する。
   - 再利用しないと、30段のON DELETE CASCADEを持つ表の、行のないDELETEが1文16 µsから104 µsになった。再利用すると、行のないDELETE（2万回、JS）はmainと誤差の範囲（10.2〜10.8 µs）。
-- **文言**: 文の後の外部キーの検査（`foreign_key_errors`）の文言も本家に揃えた。以前は`foreign key mismatch: c`と`no such table: p`だった。
+- **文言**: 文の後の外部キーの検査（`foreign_key_errors`）の文言も本家に揃えた。以前は`foreign key mismatch: c`と`no such table: p`だった。この検査は後に、文が書く行ごとに違反を数える方法（[外部キーの違反の数え方](foreign-key-counters.md)）に置き換え、`foreign_key_errors`は`PRAGMA foreign_key_check`だけが使う。
 - **keyのない親のUPDATE**: keyのない親のUPDATEは、外部キーの動作でkeyが変わらないものとして扱う。本家はこのUPDATEで外部キーを調べず、keyを書けば上の規則で失敗する。以前は行の後で`foreign key mismatch`で失敗していた。
 - **以前の検査**: 子に書く文を全て失敗させていた`prepare_foreign_table`は`check_foreign_parents`に置き換え、binary catalogの読込だけが使う。
 - **機能のないbuild**: `FEATURE_FOREIGN_KEYS`と`FEATURE_TRIGGERS`のないbuild（aot-crud）では、準備は何もしない。
@@ -111,11 +111,11 @@ DELETE FROM a WHERE 0;   -- 本家・現在: foreign key mismatch - "b" referenc
   - OR REPLACE / OR IGNORE、upsert、triggerの中のINSERT。
   - ない列・主キーのない親・viewの親、引用符を含む名前、失敗の順、`PRAGMA foreign_key_check`。
 
-調査では、この85例のほかに、本家とSQLikeで110の文の成否を比べた。違ったのは下の「残る差」の文と、外部キーを切って作った違反のある状態の11例。[foreign_key_checkの行の順序](../../tests/sqlike-foreign-key-check-order.test.ts)のテストに、親の表を消した子の他の列のUPDATEを加えた。
+調査では、この85例のほかに、本家とSQLikeで110の文の成否を比べた。違ったのは下の「残る差」の文と、外部キーを切って作った違反のある状態の11例。後者は[外部キーの違反の数え方](foreign-key-counters.md)で直した。[foreign_key_checkの行の順序](../../tests/sqlike-foreign-key-check-order.test.ts)のテストに、親の表を消した子の他の列のUPDATEを加えた。
 
 ## 残る差
 
 - **未対応として拒否する構文**: `SET rowid`、`UPDATE OR REPLACE` / `OR IGNORE`、列のON CONFLICT REPLACEは、以前から明示拒否する。
 - **INSERTの列名の誤り**: 本家は`table c has no column named x`、SQLikeは`no such column: x`。
 - **INSERTの中の失敗の順**: upsertやREPLACEの中の失敗と、AFTER triggerの中の失敗の両方がある文では、失敗の文言が違う。本家はupsertとREPLACEを、BEFOREとAFTERのtriggerの間でcompileする。SQLikeはtriggerの後に準備する。
-- **既存の違反**: SQLikeは、文の後にDB全体の違反の有無を調べる。そのため、外部キーを切って作った違反や、その状態の画像があると、関係のない書き込みも失敗する。違反とは、親のない行、親の表がない非NULLのkey、keyのない親を指す行、viewを指す行。本家は、文が増やした違反だけを数える。[TODO](../../TODO.md)に記録した。
+- ~~**既存の違反**~~: 外部キーを切って作った違反や、その状態の画像があると、関係のない書き込みも失敗していた。本家と同じく文が増やした違反だけを数えるようにした（[外部キーの違反の数え方](foreign-key-counters.md)）。
