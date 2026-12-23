@@ -877,11 +877,11 @@ fn remove_row(
       return false
     }
   }
-  foreign_restrict(store, table, row, None)
+  foreign_restrict(store, table, row, None, drop~)
   foreign_count(store, table, row, true, None, Some(row), drop~)
   remove_table_row(store, table, row)
   if store.foreign_keys {
-    foreign_actions(store, table, row, None, depth)
+    foreign_actions(store, table, row, None, depth, drop~)
   }
   true
 }

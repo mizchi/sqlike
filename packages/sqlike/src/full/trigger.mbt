@@ -194,6 +194,7 @@ fn prepare_write_program(
   seen : Array[String],
   triggers~ : Bool = true,
   nested~ : Bool = false,
+  drop~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_TRIGGERS && !FEATURE_FOREIGN_KEYS {
     return
@@ -276,7 +277,7 @@ fn prepare_write_program(
     }
   }
   if FEATURE_FOREIGN_KEYS && store.foreign_keys {
-    for action in foreign_write_actions(store, table, write) {
+    for action in foreign_write_actions(store, table, write, drop~) {
       let (key, child, child_write, child_columns) = action
       guard !seen.contains(key) else { continue }
       seen.push(key)

@@ -38,6 +38,13 @@ fn apply_update_row(
     ) {
     return None
   }
+  // A REPLACE above can delete the target itself through a foreign key action.
+  // SQLite seeks the row again and skips it (`OP_NotExists`):
+  // no foreign key check, change, action, AFTER trigger or RETURNING row.
+  if store.triggers.conflict_override == Some("replace") &&
+    reread_target_row(store, table, previous) is None {
+    return None
+  }
   foreign_restrict(store, table, previous, Some(next))
   if store.foreign_keys && update_write(store, table, columns) is UpdateColumns(changed) {
     foreign_count(store, table, previous, true, Some(changed), Some(previous))

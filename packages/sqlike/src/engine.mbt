@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 2156ccae04077108ec98785a02d1ed2b6e31fd3267d19aa980890b849cbd8c0b
+// Source SHA256: 6cabfcc35cfe182aac326fa75a93111b3657669e86ca1ec63d0bd9d7b412ff0a
 
 // Source: aggregate_filter.mbt
 
@@ -9265,11 +9265,11 @@ fn remove_row(
       return false
     }
   }
-  foreign_restrict(store, table, row, None)
+  foreign_restrict(store, table, row, None, drop~)
   foreign_count(store, table, row, true, None, Some(row), drop~)
   remove_table_row(store, table, row)
   if store.foreign_keys {
-    foreign_actions(store, table, row, None, depth)
+    foreign_actions(store, table, row, None, depth, drop~)
   }
   true
 }
@@ -11784,6 +11784,7 @@ fn foreign_restrict(
   table : Table,
   old : StoredRow,
   next : StoredRow?,
+  drop~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_FOREIGN_KEYS {
     return
@@ -11797,6 +11798,7 @@ fn foreign_restrict(
       if identifier(fk.parent) == identifier(table.name) &&
         foreign_action(fk, next is Some(_)) == "restrict" &&
         !foreign_unchanged(store, table, old, next, fk) &&
+        (!drop || foreign_key_located(store, table, fk)) &&
         child.rows.any(r => {
           foreign_action_matches(store, table, old, child, r, fk)
         }) {
@@ -11852,6 +11854,7 @@ fn foreign_actions(
   old : StoredRow,
   next : StoredRow?,
   depth : Int32,
+  drop~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_FOREIGN_KEYS {
     return
@@ -11867,7 +11870,8 @@ fn foreign_actions(
   for child in foreign_children(store, table) {
     for fk in child.foreign_keys.rev() {
       if identifier(fk.parent) != identifier(table.name) ||
-        foreign_unchanged(store, table, old, next, fk) {
+        foreign_unchanged(store, table, old, next, fk) ||
+        (drop && !foreign_key_located(store, table, fk)) {
         continue
       }
       let action = foreign_action(fk, next is Some(_))
@@ -12189,6 +12193,7 @@ fn foreign_write_actions(
   store : Store,
   table : Table,
   write : ForeignWrite,
+  drop~ : Bool = false,
 ) -> Array[(String, Table, ForeignWrite, Array[String])] raise SqlError {
   let actions = []
   let changed = match write {
@@ -12202,7 +12207,8 @@ fn foreign_write_actions(
       let k = child.foreign_keys.length() - 1 - i
       let fk = child.foreign_keys[k]
       guard same_name(fk.parent, table.name) &&
-        (changed is None || foreign_parent_changed(table, fk, changed.unwrap())) else {
+        (changed is None || foreign_parent_changed(table, fk, changed.unwrap())) &&
+        (!drop || foreign_key_located(store, table, fk)) else {
         continue
       }
       let action = foreign_action(fk, changed is Some(_))
@@ -12397,7 +12403,9 @@ fn foreign_bucket_add(
 
 ///|
 /// The counts of each key of `child`, built on first use and kept as rows are
-/// written (`foreign_buckets_update`) until the schema changes.
+/// written (`foreign_buckets_update`) until the schema changes or a statement
+/// is rolled back. There is one entry per child table and none is evicted, so
+/// a write that reaches many children never scans one of them twice.
 fn foreign_buckets(
   store : Store,
   child : Table,
@@ -12454,9 +12462,6 @@ fn foreign_buckets(
     for bucket in buckets {
       foreign_bucket_add(bucket, row.values, 1)
     }
-  }
-  if store.triggers.foreign_buckets.length() >= 8 {
-    store.triggers.foreign_buckets.clear()
   }
   store.triggers.foreign_buckets[child.name] = buckets
   buckets
@@ -12674,7 +12679,19 @@ fn foreign_drop_table(store : Store, table : Table) -> Unit raise SqlError {
       return
     }
   }
-  prepare_write_program(store, table, DeleteRows, [], [], triggers=false)
+  // The DELETE that DROP runs ignores the keys whose parent key is missing
+  // (`disableTriggers` makes `sqlite3FkLocateIndex` report nothing), so their
+  // actions, RESTRICT and counts are skipped. The writes of an action still
+  // fail on one, as the action's program is compiled without the flag.
+  prepare_write_program(
+    store,
+    table,
+    DeleteRows,
+    [],
+    [],
+    triggers=false,
+    drop=true,
+  )
   store.changes = 0
   for candidate in scan_rows(store, table) {
     guard reread_target_row(store, table, candidate) is Some(row) else {
@@ -40782,6 +40799,7 @@ fn prepare_write_program(
   seen : Array[String],
   triggers~ : Bool = true,
   nested~ : Bool = false,
+  drop~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_TRIGGERS && !FEATURE_FOREIGN_KEYS {
     return
@@ -40866,7 +40884,7 @@ fn prepare_write_program(
     }
   }
   if FEATURE_FOREIGN_KEYS && store.foreign_keys {
-    for action in foreign_write_actions(store, table, write) {
+    for action in foreign_write_actions(store, table, write, drop~) {
       let (key, child, child_write, child_columns) = action
       guard !seen.contains(key) else { continue }
       seen.push(key)
@@ -42239,6 +42257,13 @@ fn apply_update_row(
       params,
       policy=store.triggers.conflict_override,
     ) {
+    return None
+  }
+  // A REPLACE above can delete the target itself through a foreign key action.
+  // SQLite seeks the row again and skips it (`OP_NotExists`):
+  // no foreign key check, change, action, AFTER trigger or RETURNING row.
+  if store.triggers.conflict_override == Some("replace") &&
+    reread_target_row(store, table, previous) is None {
     return None
   }
   foreign_restrict(store, table, previous, Some(next))

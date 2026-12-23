@@ -344,6 +344,23 @@ test("DROP TABLE deletes the table's rows first, with the actions of the keys th
     "a parent referenced by a key it lacks": {
       steps: ["CREATE TABLE p(id, k)", "CREATE TABLE c(x REFERENCES p(k), z)", "INSERT INTO p VALUES(1, 1)", "DROP TABLE p"],
       check: master },
+    // The DELETE that DROP runs skips a key without its parent key: no
+    // action, RESTRICT or count. A write of an action still fails on one.
+    ...Object.fromEntries(["CASCADE", "SET NULL", "SET DEFAULT", "RESTRICT"].map((action) => [
+      `a parent referenced by a key it lacks, ON DELETE ${action}`, {
+        setup: ["CREATE TABLE p(id, k)", `CREATE TABLE c(x REFERENCES p(k) ON DELETE ${action}, z)`, "CREATE TABLE log(m)",
+          "CREATE TRIGGER tc AFTER UPDATE ON c BEGIN INSERT INTO log VALUES(1); END",
+          "INSERT INTO p VALUES(1, 1)", "INSERT INTO c VALUES(1, 0)"],
+        steps: ["DROP TABLE p", "SELECT changes()"],
+        check: [...master, "SELECT * FROM c", "SELECT * FROM log"], native: ["ok", "[[1]]"] }])),
+    "a key it lacks beside one it has, in the same child": {
+      setup: ["CREATE TABLE q(id INTEGER PRIMARY KEY, k)", "CREATE TABLE c(x REFERENCES q ON DELETE CASCADE, y REFERENCES q(k))",
+        "INSERT INTO q VALUES(1, 1)", "INSERT INTO c VALUES(1, 1)"],
+      steps: ["DROP TABLE q"], check: [...master, "SELECT * FROM c"], native: ['foreign key mismatch - "c" referencing "q"'] },
+    "a cascade that reaches a key its table lacks": {
+      setup: [parent, "CREATE TABLE c(id INTEGER PRIMARY KEY, x REFERENCES p ON DELETE CASCADE, k)",
+        "CREATE TABLE d(y REFERENCES c(k) ON DELETE SET NULL)", "INSERT INTO p VALUES(1)", "INSERT INTO c VALUES(1, 1, 1)"],
+      steps: ["DROP TABLE p"], check: [...master, "SELECT * FROM c"], native: ['foreign key mismatch - "d" referencing "c"'] },
     "a self-reference": {
       steps: ["CREATE TABLE t(id INTEGER PRIMARY KEY, up REFERENCES t)", "INSERT INTO t VALUES(1, NULL), (2, 1), (3, 2)", "DROP TABLE t"],
       check: master },
@@ -371,6 +388,48 @@ test("DROP TABLE deletes the table's rows first, with the actions of the keys th
       setup: ["CREATE TABLE c(x REFERENCES p DEFERRABLE INITIALLY DEFERRED, z)", "INSERT INTO c VALUES(7, 0)",
         "CREATE TABLE q(id INTEGER PRIMARY KEY)", "CREATE TABLE d(y REFERENCES q DEFERRABLE INITIALLY DEFERRED)"],
       steps: ["BEGIN", "INSERT INTO d VALUES(5)", "DROP TABLE c", "COMMIT", "ROLLBACK"], check: master },
+  };
+  for (const [name, sequence] of Object.entries(cases)) compare(name, sequence);
+});
+
+test("an UPDATE skips a target that its REPLACE deleted", () => {
+  // The outer INSERT OR REPLACE gives the trigger's UPDATE its policy. Its
+  // REPLACE deletes a conflicting row, whose cascade deletes the target, and
+  // SQLite seeks the target again and skips it: no key check, no change and no
+  // AFTER UPDATE trigger.
+  const table = "CREATE TABLE t(id INTEGER PRIMARY KEY, up REFERENCES t ON DELETE CASCADE, u UNIQUE)";
+  const fire = (body: string) => [
+    "CREATE TABLE o(a)", "CREATE TABLE log(m)",
+    "CREATE TRIGGER tt AFTER UPDATE ON t BEGIN INSERT INTO log VALUES('u' || new.id); END",
+    `CREATE TRIGGER tr AFTER INSERT ON o BEGIN ${body}; INSERT INTO log VALUES(changes()); END`,
+    "INSERT OR REPLACE INTO o VALUES(1)"];
+  const check = ["SELECT * FROM t", "SELECT rowid, m FROM log"];
+  const cases: Record<string, Sequence> = {
+    "the target": { steps: [table, "INSERT INTO t VALUES(1, NULL, 1)", "INSERT INTO t VALUES(2, 1, 2)", ...fire("UPDATE t SET u = 1 WHERE id = 2")],
+      check },
+    "a later target": {
+      steps: [table, "INSERT INTO t VALUES(1, NULL, 1)", "INSERT INTO t VALUES(2, 1, 2)", "INSERT INTO t VALUES(3, 2, 3)",
+        ...fire("UPDATE t SET u = u - 1 WHERE id >= 2")],
+      check },
+    "a target that a cascade does not reach": {
+      steps: [table, "INSERT INTO t VALUES(1, NULL, 1)", "INSERT INTO t VALUES(2, 1, 2)", "INSERT INTO t VALUES(3, NULL, 3)",
+        ...fire("UPDATE t SET u = u - 1 WHERE id >= 2")],
+      check },
+    "a WITHOUT ROWID target": {
+      steps: ["CREATE TABLE t(id INTEGER PRIMARY KEY, up REFERENCES t ON DELETE CASCADE, u UNIQUE) WITHOUT ROWID",
+        "INSERT INTO t VALUES(1, NULL, 1)", "INSERT INTO t VALUES(2, 1, 2)", ...fire("UPDATE t SET u = 1 WHERE id = 2")],
+      check },
+    "a new rowid": { steps: [table, "INSERT INTO t VALUES(1, NULL, 1)", "INSERT INTO t VALUES(2, 1, 2)", ...fire("UPDATE t SET id = 1 WHERE id = 2")],
+      check },
+    "a target whose new key has no parent": {
+      steps: [parent, "CREATE TABLE t(id INTEGER PRIMARY KEY, up REFERENCES t ON DELETE CASCADE, u UNIQUE, q REFERENCES p)",
+        "INSERT INTO p VALUES(5)", "INSERT INTO t VALUES(1, NULL, 1, 5)", "INSERT INTO t VALUES(2, 1, 2, 5)",
+        ...fire("UPDATE t SET u = 1, q = 99 WHERE id = 2")],
+      check, native: ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"] },
+    "a target with a RESTRICT child": {
+      steps: [table, "CREATE TABLE k(x REFERENCES t(id) ON UPDATE RESTRICT)", "INSERT INTO t VALUES(1, NULL, 1)",
+        "INSERT INTO t VALUES(2, 1, 2)", ...fire("UPDATE t SET u = 1, id = 5 WHERE id = 2")],
+      check },
   };
   for (const [name, sequence] of Object.entries(cases)) compare(name, sequence);
 });
