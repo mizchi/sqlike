@@ -117,6 +117,7 @@ fn prepare_trigger(
   store : Store,
   table : Table,
   object : SchemaObject,
+  each? : (DataStatement) -> Unit raise SqlError,
 ) -> Unit raise SqlError {
   guard FEATURE_TRIGGERS else { fail("feature disabled: triggers") }
   validate_trigger_metadata(table, object)
@@ -132,6 +133,9 @@ fn prepare_trigger(
   prepare_expression(t.condition, evaluation(store, [], []), false, false)
   for statement in t.body {
     ignore(prepared_names(store, statement, 0))
+    if each is Some(prepare) {
+      prepare(statement)
+    }
   }
 }
 
@@ -175,8 +179,9 @@ fn has_trigger(
 /// Prepares what a write can run, as SQLite compiles it before reading a row:
 /// the foreign key actions it can take and the triggers it can fire (UPDATE OF
 /// `columns`), with the writes of their bodies, each action and trigger once
-/// (`seen`). Inside a trigger, a write prepares only the triggers it fires: the
-/// statement that fired the trigger has prepared the rest.
+/// (`seen`). A write run inside a trigger prepares only the triggers it fires:
+/// the statement that fired the trigger has prepared the rest (`nested` marks
+/// the writes of a body this walk prepares).
 fn prepare_write_program(
   store : Store,
   table : Table,
@@ -184,6 +189,7 @@ fn prepare_write_program(
   columns : Array[String],
   seen : Array[String],
   triggers~ : Bool = true,
+  nested~ : Bool = false,
 ) -> Unit raise SqlError {
   if !FEATURE_TRIGGERS && !FEATURE_FOREIGN_KEYS {
     return
@@ -193,7 +199,7 @@ fn prepare_write_program(
     UpdateColumns(_) => "update"
     DeleteRows => "delete"
   }
-  if !store.triggers.active.is_empty() {
+  if !nested && !store.triggers.active.is_empty() {
     if triggers {
       prepare_trigger_event(store, table, event, columns)
     }
@@ -215,52 +221,54 @@ fn prepare_write_program(
         continue
       }
       seen.push(identifier(object.name))
-      // The body checks the foreign keys of its writes (`prepared_names`).
-      prepare_trigger(store, table, object)
-      for statement in t.body {
-        match statement {
-          PreparedInsert(insertion) => {
-            // The conflict policy of the outermost INSERT that gave one
-            // applies to the INSERTs it fires, as in `insert_rows`.
-            let prior = store.triggers.conflict_override
-            let insertion = if prior is Some(conflict) {
-              { ..insertion, conflict, }
-            } else {
-              store.triggers.conflict_override = insertion.conflict_override
-              insertion
-            }
-            defer {
-              store.triggers.conflict_override = prior
-            }
-            prepare_insert_program(
-              store,
-              get_table(store, insertion.table),
-              insertion,
-              seen,
-            )
+      // The body checks the names and foreign keys of each write
+      // (`prepared_names`), and SQLite compiles the write's own program before
+      // the next one.
+      prepare_trigger(store, table, object, each=statement => match statement {
+        PreparedInsert(insertion) => {
+          // The conflict policy of the outermost INSERT that gave one applies
+          // to the INSERTs it fires, as in `insert_rows`.
+          let prior = store.triggers.conflict_override
+          let insertion = if prior is Some(conflict) {
+            { ..insertion, conflict, }
+          } else {
+            store.triggers.conflict_override = insertion.conflict_override
+            insertion
           }
-          PreparedUpdate(name, setters, _, _) => {
-            let target = get_table(store, name)
-            let names = setters.map(p => p.0)
-            prepare_write_program(
-              store,
-              target,
-              update_write(store, target, names),
-              names,
-              seen,
-            )
+          defer {
+            store.triggers.conflict_override = prior
           }
-          PreparedDelete(name, _, _) =>
-            prepare_write_program(
-              store,
-              get_table(store, name),
-              DeleteRows,
-              [],
-              seen,
-            )
-          _ => ()
+          prepare_insert_program(
+            store,
+            get_table(store, insertion.table),
+            insertion,
+            seen,
+            nested=true,
+          )
         }
-      }
+        PreparedUpdate(name, setters, _, _) => {
+          let target = get_table(store, name)
+          let names = setters.map(p => p.0)
+          prepare_write_program(
+            store,
+            target,
+            update_write(store, target, names),
+            names,
+            seen,
+            nested=true,
+          )
+        }
+        PreparedDelete(name, _, _) =>
+          prepare_write_program(
+            store,
+            get_table(store, name),
+            DeleteRows,
+            [],
+            seen,
+            nested=true,
+          )
+        _ => ()
+      })
     }
   }
   if FEATURE_FOREIGN_KEYS && store.foreign_keys {
@@ -269,7 +277,14 @@ fn prepare_write_program(
       guard !seen.contains(key) else { continue }
       seen.push(key)
       prepare_foreign_write(store, child, child_write)
-      prepare_write_program(store, child, child_write, child_columns, seen)
+      prepare_write_program(
+        store,
+        child,
+        child_write,
+        child_columns,
+        seen,
+        nested~,
+      )
     }
   }
 }
@@ -335,8 +350,9 @@ fn prepare_insert_program(
   table : Table,
   insertion : Insertion,
   seen : Array[String],
+  nested~ : Bool = false,
 ) -> Unit raise SqlError {
-  prepare_write_program(store, table, InsertRows(true), [], seen)
+  prepare_write_program(store, table, InsertRows(true), [], seen, nested~)
   if insertion.conflict == "update" {
     let names = insertion.updates.map(p => p.0)
     prepare_write_program(
@@ -345,6 +361,7 @@ fn prepare_insert_program(
       update_write(store, table, names),
       names,
       seen,
+      nested~,
     )
   }
   if ((FEATURE_FOREIGN_KEYS && store.foreign_keys) ||
@@ -358,6 +375,7 @@ fn prepare_insert_program(
       [],
       seen,
       triggers=store.triggers.recursive,
+      nested~,
     )
   }
 }

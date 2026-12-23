@@ -237,6 +237,55 @@ test("foreign key actions that write the child are prepared with the statement",
   for (const [name, c] of Object.entries(cases)) compare(name, c);
 });
 
+test("a write's names, triggers and actions fail in SQLite's order", () => {
+  const nested = (inner: string, outer: string) => [
+    "CREATE TABLE root(a)", "CREATE TABLE u(a)", "CREATE TABLE p(k)", "CREATE TABLE c(x REFERENCES p(k))",
+    `CREATE TRIGGER tu AFTER INSERT ON u BEGIN ${inner}; END`, `CREATE TRIGGER tr AFTER INSERT ON root BEGIN ${outer}; END`,
+  ];
+  const mismatch = 'foreign key mismatch - "c" referencing "p"';
+  // Each child's trigger writes a child of a dropped parent, m1 or m2.
+  const children = (first: string, second: string) => [
+    "CREATE TABLE p(id INTEGER PRIMARY KEY)", `CREATE TABLE ${first}(y REFERENCES p ON DELETE CASCADE)`,
+    `CREATE TABLE ${second}(y REFERENCES p ON DELETE CASCADE)`, "CREATE TABLE m1(id INTEGER PRIMARY KEY)",
+    "CREATE TABLE m2(id INTEGER PRIMARY KEY)", "CREATE TABLE d1(x REFERENCES m1)", "CREATE TABLE d2(x REFERENCES m2)",
+    "DROP TABLE m1", "DROP TABLE m2",
+    "CREATE TRIGGER t1 AFTER DELETE ON c1 BEGIN INSERT INTO d1 VALUES(NULL); END",
+    "CREATE TRIGGER t2 AFTER DELETE ON c2 BEGIN INSERT INTO d2 VALUES(NULL); END",
+    "INSERT INTO p VALUES(1)",
+  ];
+  const cases: Record<string, Case> = {
+    "INSERT SELECT: the number of values before the keys": {
+      setup: ["CREATE TABLE p(a)", "CREATE TABLE c(x REFERENCES p(a))"], statement: "INSERT INTO p SELECT 1, 2",
+      check: "SELECT * FROM p", native: "table p has 1 columns but 2 values were supplied" },
+    "INSERT VALUES: the number of values before the keys": {
+      setup: ["CREATE TABLE p(a)", "CREATE TABLE c(x REFERENCES p(a))"], statement: "INSERT INTO p VALUES(1, 2), (3, 4)",
+      check: "SELECT * FROM p", native: "table p has 1 columns but 2 values were supplied" },
+    "a body write's trigger before the next body write": {
+      setup: nested("SELECT nosuch FROM u", "INSERT INTO u VALUES(1); INSERT INTO p VALUES(1)"),
+      statement: "INSERT INTO root SELECT 1 WHERE 0", check: "SELECT * FROM root", native: "no such column: nosuch" },
+    "a body write's trigger before the next body statement's names": {
+      setup: nested("INSERT INTO p VALUES(1)", "INSERT INTO u VALUES(1); SELECT nosuch FROM root"),
+      statement: "INSERT INTO root SELECT 1 WHERE 0", check: "SELECT * FROM root", native: mismatch },
+    "a body UPDATE's trigger before the next body write": {
+      setup: [...nested("SELECT 1", "UPDATE u SET a = 1; INSERT INTO p VALUES(1)"),
+        "CREATE TRIGGER tv AFTER UPDATE ON u BEGIN SELECT nosuch FROM u; END"],
+      statement: "INSERT INTO root SELECT 1 WHERE 0", check: "SELECT * FROM root", native: "no such column: nosuch" },
+    "the newest child's action first": {
+      setup: children("c1", "c2"), statement: "DELETE FROM p WHERE 0", check: "SELECT * FROM p",
+      native: "no such table: main.m2" },
+    "the newest child's action first, children created the other way": {
+      setup: children("c2", "c1"), statement: "DELETE FROM p WHERE 0", check: "SELECT * FROM p",
+      native: "no such table: main.m1" },
+    "the newest key's action first within a child": {
+      setup: ["CREATE TABLE p(id INTEGER PRIMARY KEY)", "CREATE TABLE m1(id INTEGER PRIMARY KEY)",
+        "CREATE TABLE m2(id INTEGER PRIMARY KEY)",
+        "CREATE TABLE c(y REFERENCES p ON DELETE CASCADE, z REFERENCES p ON DELETE SET NULL, w REFERENCES m1, v REFERENCES m2)",
+        "DROP TABLE m1", "DROP TABLE m2"],
+      statement: "DELETE FROM p WHERE 0", check: "SELECT * FROM p", native: "no such table: main.m2" },
+  };
+  for (const [name, c] of Object.entries(cases)) compare(name, c);
+});
+
 test("a parent without the key fails the writes SQLite checks it for", () => {
   const schema = (extra: string[] = [], child = "CREATE TABLE c(x REFERENCES p(k), z)") => [
     "CREATE TABLE p(id INTEGER PRIMARY KEY, k)", child, ...extra,

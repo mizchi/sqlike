@@ -1069,7 +1069,17 @@ fn insert_rows(
       prepare_expression(e, evaluation(store, params, []), false, false)
     }
   }
-  // After the names, as SQLite compiles the foreign key checks and triggers.
+  if CAP_STATEMENT_INSERT && stmt.selection is Some(select) {
+    insert_value_count(
+      stmt,
+      columns.length(),
+      selection_template(select, evaluation(store, params, []))
+      .filter(b => !b.hidden)
+      .length(),
+    )
+  }
+  // After the names and the number of values, as SQLite compiles the foreign
+  // key checks and triggers.
   prepare_insert_checks(store, table, stmt)
   prepare_program_once(
     store,
@@ -1078,16 +1088,8 @@ fn insert_rows(
     () => prepare_insert_program(store, table, stmt, []),
   )
   let streamed = match stmt.selection {
-    Some(select) if CAP_STATEMENT_INSERT => {
-      insert_value_count(
-        stmt,
-        columns.length(),
-        selection_template(select, evaluation(store, params, []))
-        .filter(b => !b.hidden)
-        .length(),
-      )
+    Some(select) if CAP_STATEMENT_INSERT =>
       insert_select_streams(store, table, stmt, select)
-    }
     _ => false
   }
   // The SELECT runs after the statement is prepared, as in SQLite.

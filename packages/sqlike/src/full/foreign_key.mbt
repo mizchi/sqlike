@@ -623,8 +623,11 @@ fn foreign_write_actions(
     UpdateColumns(changed) => Some(changed)
     DeleteRows => None
   }
-  for child in store.tables {
-    for k, fk in child.foreign_keys {
+  // The newest key that references the table first, as the actions run.
+  for child in foreign_children(store, table) {
+    for i in 0..<child.foreign_keys.length() {
+      let k = child.foreign_keys.length() - 1 - i
+      let fk = child.foreign_keys[k]
       guard same_name(fk.parent, table.name) &&
         (changed is None || foreign_parent_changed(table, fk, changed.unwrap())) else {
         continue

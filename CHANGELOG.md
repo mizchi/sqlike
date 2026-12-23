@@ -8,7 +8,7 @@
 
 ### Changed
 
-- Foreign key errors use SQLite's texts: `no such table: main.p` (was `no such table: p`) and `foreign key mismatch - "c" referencing "p"` (was `foreign key mismatch: c`). When a statement has several failures, SQLike reports the one SQLite reports in most cases: the last key declared, then the triggers from the newest (an INSERT's BEFORE triggers first), then the foreign key actions.
+- Foreign key errors use SQLite's texts: `no such table: main.p` (was `no such table: p`) and `foreign key mismatch - "c" referencing "p"` (was `foreign key mismatch: c`). When a statement has several failures, SQLike reports the one SQLite reports in most cases: an INSERT's number of values first, then the last key declared, then the triggers from the newest (an INSERT's BEFORE triggers first), then the foreign key actions of the newest child first. A trigger's statements are checked in turn, each with the triggers and actions it fires before the next.
 
 ## [0.3.0] - 2026-12-22
 
