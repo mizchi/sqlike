@@ -40,6 +40,7 @@ fn restore_transaction(store : Store, state : Store) -> Unit {
   store.indexes.clear()
   store.index_probes.clear()
   store.primary_indexes.clear()
+  store.triggers.programs.clear()
 }
 
 ///|

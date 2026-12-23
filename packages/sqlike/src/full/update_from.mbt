@@ -327,8 +327,15 @@ fn execute_update_from(
     fail("unsupported UPDATE FROM in trigger body")
   }
   let table = store.tables[plan.table_slot]
-  prepare_foreign_table(store, table)
-  prepare_trigger_event(store, table, "update", plan.columns)
+  let write = update_write(store, table, plan.columns)
+  prepare_program_once(
+    store,
+    "u\u{0}\{table.name}\u{0}" + plan.columns.join("\u{0}"),
+    () => {
+      prepare_foreign_write(store, table, write)
+      prepare_write_program(store, table, write, plan.columns, [])
+    },
+  )
   let with_triggers = store.objects.any(o => {
     o.kind == "trigger" && matches_identifier(o.table, identifier(table.name))
   })

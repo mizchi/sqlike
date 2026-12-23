@@ -20,6 +20,9 @@ priv struct TriggerRuntime {
   mut failed_statement : Bool
   mut conflict_override : String?
   mut frames : StatementFrames
+  // The write programs prepared since the schema last changed
+  // (`prepare_program_once`).
+  programs : Map[String, Bool]
 }
 
 ///|
@@ -34,6 +37,7 @@ fn trigger_runtime() -> TriggerRuntime {
     failed_statement: false,
     conflict_override: None,
     frames: no_statement_frames(),
+    programs: {},
   }
 }
 
@@ -148,6 +152,213 @@ fn prepare_trigger_event(
       trigger_applies(t, event, columns) {
       prepare_trigger(store, table, object)
     }
+  }
+}
+
+///|
+fn has_trigger(
+  store : Store,
+  table : Table,
+  event : String,
+  columns : Array[String],
+) -> Bool {
+  FEATURE_TRIGGERS &&
+  store.objects.any(o => {
+    o.kind == "trigger" &&
+    matches_identifier(o.table, identifier(table.name)) &&
+    o.trigger is Some(t) &&
+    trigger_applies(t, event, columns)
+  })
+}
+
+///|
+/// Prepares what a write can run, as SQLite compiles it before reading a row:
+/// the foreign key actions it can take and the triggers it can fire (UPDATE OF
+/// `columns`), with the writes of their bodies, each action and trigger once
+/// (`seen`). Inside a trigger, a write prepares only the triggers it fires: the
+/// statement that fired the trigger has prepared the rest.
+fn prepare_write_program(
+  store : Store,
+  table : Table,
+  write : ForeignWrite,
+  columns : Array[String],
+  seen : Array[String],
+  triggers~ : Bool = true,
+) -> Unit raise SqlError {
+  if !FEATURE_TRIGGERS && !FEATURE_FOREIGN_KEYS {
+    return
+  }
+  let event = match write {
+    InsertRows(_) => "insert"
+    UpdateColumns(_) => "update"
+    DeleteRows => "delete"
+  }
+  if !store.triggers.active.is_empty() {
+    if triggers {
+      prepare_trigger_event(store, table, event, columns)
+    }
+    return
+  }
+  // SQLite compiles the triggers first, the newest first (an INSERT its
+  // BEFORE triggers, then its AFTER triggers), then the actions, and reports
+  // the first that fails.
+  let passes = if event == "insert" { 2 } else { 1 }
+  for pass in 0..<passes {
+    guard FEATURE_TRIGGERS && triggers else { break }
+    for object in store.objects.rev() {
+      guard object.kind == "trigger" &&
+        matches_identifier(object.table, identifier(table.name)) &&
+        object.trigger is Some(t) &&
+        (passes == 1 || (t.timing == "after") == (pass == 1)) &&
+        trigger_applies(t, event, columns) &&
+        !seen.contains(identifier(object.name)) else {
+        continue
+      }
+      seen.push(identifier(object.name))
+      // The body checks the foreign keys of its writes (`prepared_names`).
+      prepare_trigger(store, table, object)
+      for statement in t.body {
+        match statement {
+          PreparedInsert(insertion) => {
+            // The conflict policy of the outermost INSERT that gave one
+            // applies to the INSERTs it fires, as in `insert_rows`.
+            let prior = store.triggers.conflict_override
+            let insertion = if prior is Some(conflict) {
+              { ..insertion, conflict, }
+            } else {
+              store.triggers.conflict_override = insertion.conflict_override
+              insertion
+            }
+            defer {
+              store.triggers.conflict_override = prior
+            }
+            prepare_insert_program(
+              store,
+              get_table(store, insertion.table),
+              insertion,
+              seen,
+            )
+          }
+          PreparedUpdate(name, setters, _, _) => {
+            let target = get_table(store, name)
+            let names = setters.map(p => p.0)
+            prepare_write_program(
+              store,
+              target,
+              update_write(store, target, names),
+              names,
+              seen,
+            )
+          }
+          PreparedDelete(name, _, _) =>
+            prepare_write_program(
+              store,
+              get_table(store, name),
+              DeleteRows,
+              [],
+              seen,
+            )
+          _ => ()
+        }
+      }
+    }
+  }
+  if FEATURE_FOREIGN_KEYS && store.foreign_keys {
+    for action in foreign_write_actions(store, table, write) {
+      let (key, child, child_write, child_columns) = action
+      guard !seen.contains(key) else { continue }
+      seen.push(key)
+      prepare_foreign_write(store, child, child_write)
+      prepare_write_program(store, child, child_write, child_columns, seen)
+    }
+  }
+}
+
+///|
+/// Runs `prepare`, a write's `prepare_foreign_write` and `prepare_write_program`,
+/// once for each `key` while the schema and the settings that change the
+/// program stay the same, as SQLite keeps a prepared statement's program.
+/// Inside a trigger it runs every time. `schema_changed` and ROLLBACK forget
+/// the programs; one that failed is prepared again.
+fn prepare_program_once(
+  store : Store,
+  key : String,
+  prepare : () -> Unit raise SqlError,
+) -> Unit raise SqlError {
+  if !FEATURE_TRIGGERS && !FEATURE_FOREIGN_KEYS {
+    return
+  }
+  if !store.triggers.active.is_empty() {
+    prepare()
+    return
+  }
+  let flags = (if store.foreign_keys { 1 } else { 0 }) +
+    (if store.deferred { 2 } else { 0 }) +
+    (if store.triggers.recursive { 4 } else { 0 })
+  let key = "\{key}\u{0}\{flags}" +
+    store.triggers.conflict_override.unwrap_or("")
+  let programs = store.triggers.programs
+  guard !programs.contains(key) else { return }
+  prepare()
+  if programs.length() >= 64 {
+    programs.clear()
+  }
+  programs[key] = true
+}
+
+///|
+/// The foreign key checks of an INSERT and of its upsert's UPDATE.
+fn prepare_insert_checks(
+  store : Store,
+  table : Table,
+  insertion : Insertion,
+) -> Unit raise SqlError {
+  if !FEATURE_FOREIGN_KEYS || !store.foreign_keys {
+    return
+  }
+  prepare_foreign_write(store, table, insert_write(store, table, insertion))
+  if insertion.conflict == "update" {
+    prepare_foreign_write(
+      store,
+      table,
+      update_write(store, table, insertion.updates.map(p => p.0)),
+    )
+  }
+}
+
+///|
+/// `prepare_write_program` for an INSERT, its upsert's UPDATE and the DELETE
+/// of the rows REPLACE removes, whose DELETE triggers fire only with
+/// recursive triggers.
+fn prepare_insert_program(
+  store : Store,
+  table : Table,
+  insertion : Insertion,
+  seen : Array[String],
+) -> Unit raise SqlError {
+  prepare_write_program(store, table, InsertRows(true), [], seen)
+  if insertion.conflict == "update" {
+    let names = insertion.updates.map(p => p.0)
+    prepare_write_program(
+      store,
+      table,
+      update_write(store, table, names),
+      names,
+      seen,
+    )
+  }
+  if ((FEATURE_FOREIGN_KEYS && store.foreign_keys) ||
+    (FEATURE_TRIGGERS && store.triggers.recursive)) &&
+    insertion.conflict == "replace" &&
+    replaceable(store, table) {
+    prepare_write_program(
+      store,
+      table,
+      DeleteRows,
+      [],
+      seen,
+      triggers=store.triggers.recursive,
+    )
   }
 }
 

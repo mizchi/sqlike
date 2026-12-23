@@ -15,12 +15,11 @@ fn execute_update(
     Some(plan) => store.tables[plan.table_slot]
     None => get_table(store, name)
   }
-  prepare_foreign_table(store, table)
   let columns = match prepared_update {
     Some(plan) => plan.columns
     None => setters.map(p => p.0)
   }
-  prepare_trigger_event(store, table, "update", columns)
+  let write = update_write(store, table, columns)
   // An target_alias names the target in WHERE and SET; RETURNING keeps the table name.
   let (with_clause, _) = update_with_parts(predicate)
   let (target_alias, predicate) = update_target(predicate)
@@ -69,6 +68,12 @@ fn execute_update(
       (template, returning_layout)
     }
   }
+  // SQLite resolves the statement's names before it compiles the foreign key
+  // checks, actions and triggers.
+  prepare_program_once(store, "u\u{0}\{table.name}\u{0}" + columns.join("\u{0}"), () => {
+    prepare_foreign_write(store, table, write)
+    prepare_write_program(store, table, write, columns, [])
+  })
   let access_qualifier = if target_alias == "" { name } else { target_alias }
   let candidates = match prepared_update {
     Some(plan) => bound_candidates(plan.access, store, table, params)

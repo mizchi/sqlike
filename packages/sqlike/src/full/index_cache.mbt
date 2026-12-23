@@ -206,6 +206,7 @@ fn schema_changed(store : Store) -> Unit {
   store.indexes.clear()
   store.index_probes.clear()
   store.primary_indexes.clear()
+  store.triggers.programs.clear()
   dirty_snapshot(store)
   store.cookie += 1
 }
