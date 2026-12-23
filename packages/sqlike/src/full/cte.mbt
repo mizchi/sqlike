@@ -179,7 +179,11 @@ fn execute_recursive_cte(
     limit: Literal(Integer(-1L)),
     offset: Literal(Integer(0L)),
   }
-  let seed = cte_names(owner, name, select_relation_in(core, body, false))
+  let seed = cte_names(
+    owner,
+    name,
+    select_relation_in(core, body, false, arm=true),
+  )
   let queue : Array[Environment] = []
   let result : Array[Environment] = []
   let distinct = op == "union"
@@ -218,7 +222,11 @@ fn execute_recursive_cte(
     }
     set_cte(ctes, name, { template, rows: [row], })
     for (_, arm) in arms {
-      let next = cte_names(owner, name, select_relation_in(arm, body, false))
+      let next = cte_names(
+        owner,
+        name,
+        select_relation_in(arm, body, false, arm=true),
+      )
       for r in next.rows {
         enqueue(r)
       }

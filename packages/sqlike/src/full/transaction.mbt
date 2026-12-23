@@ -70,6 +70,7 @@ fn restore_transaction(store : Store, state : Store) -> Unit {
   store.dirty = copy.dirty
   store.indexes.clear()
   store.index_probes.clear()
+  store.scan_plans.clear()
   store.primary_indexes.clear()
   store.triggers.programs.clear()
   store.triggers.foreign_buckets.clear()

@@ -176,6 +176,7 @@ fn simple_relation(
   context : Evaluation,
   output_template : Environment,
   prepared~ : PreparedProjection? = None,
+  planned~ : ScanPlan? = None,
 ) -> Relation? raise SqlError {
   guard OPT_SIMPLE_SCAN &&
     select.sources.length() == 1 &&
@@ -233,11 +234,24 @@ fn simple_relation(
         _ => false
       }
     })
-  let secondary = if point_order || rowid_order(select, table, source.qualifier) {
+  // Rows read in the rowid's order or an index's are SQLite's only where its
+  // plan reads that order (`planned`); a point is one row at most.
+  let secondary = if point_order {
+    None
+  } else if rowid_order(select, table, source.qualifier) {
+    guard planned is None || planned is Some({ rowid_order: true, .. }) else {
+      return None
+    }
     None
   } else {
     guard OPT_SECONDARY_RANGE else { return None }
-    let range = secondary_range(select, context, table, source.qualifier)
+    let range = secondary_range(
+      select,
+      context,
+      table,
+      source.qualifier,
+      planned=planned.map(plan => (plan.index.name, plan.reverse)),
+    )
     guard range is Some(_) else { return None }
     range
   }

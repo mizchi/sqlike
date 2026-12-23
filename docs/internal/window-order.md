@@ -53,7 +53,7 @@ windowを使わないSELECTにも関係する。
 本家のplannerの判断に依存する次の順序は、まだ揃えていない。GROUP BYのgroupの順と、本家が捨てるFROMのsubquery・CTE・viewのORDER BYは揃えた（[GROUP BYとsubqueryのORDER BY](group-order.md)。そこに残る差も記録した）。
 
 - **実体化したsubquery**: 本家が一時表へ書き出す形（2回以上参照するCTEなど）では、ORDER BYが指すwindow列は並びも表示も結果列の値になる。SQLikeはコピーを使う。`AS MATERIALIZED`の構文はSQLikeが受理しない。
-- **索引と結合順**: 本家は索引でwindowやGROUP BYの並べ替えを省くことがあり、逆順の走査では同点がrowidの降順になる。WHEREの索引走査・covering index・JOINの順序でも入力順が変わる。SQLikeは表の順（rowid / 主キー）を入力順にする。
+- **索引と結合順**: 1つの表を読むSELECTは、本家と同じく最も内側の段の並びを求めて索引を選び、その順に読む（[索引で読む1つの表の行の順](index-order.md)）。JOINの順序と、集約の結果・subqueryを持つwindowは[残る差](index-order.md#残る差)。
 
 ## 検証
 

@@ -165,6 +165,8 @@ priv struct Store {
   indexes : Map[String, CachedIndex]
   // Uniqueness probes answered by a scan, per index not yet built.
   index_probes : Map[String, Int32]
+  // The scans SQLite plans for the SELECTs run, until the schema changes.
+  scan_plans : Array[ScanPlanEntry]
   declaration_sources : Map[String, Array[String]]
   generated_plans : Map[String, GeneratedPlan]
   // SQLite's schema hash, which orders PRAGMA foreign_key_check; None until a
@@ -444,6 +446,7 @@ pub fn database_open() -> Database {
       deferred: false,
       indexes: Map([]),
       index_probes: Map([]),
+      scan_plans: [],
       primary_indexes: Map([]),
       declaration_sources: Map([]),
       generated_plans: Map([]),
@@ -504,6 +507,7 @@ fn copy_store(store : Store) -> Store {
     objects: store.objects.copy(),
     indexes: Map([]),
     index_probes: Map([]),
+    scan_plans: [],
     primary_indexes: Map(
       store.primary_indexes.to_array().map(pair => (pair.0, { ..pair.1, })),
     ),

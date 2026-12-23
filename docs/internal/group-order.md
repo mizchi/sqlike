@@ -51,7 +51,7 @@ SQLikeは、各SELECTのORDER BY・FROMの項数・window・集約・DISTINCT・
 
 ## 残る差
 
-- **索引による順序**: 本家は索引でGROUP BYの並べ替えを省くことがあり、逆順の走査では同じgroupの行がrowidの降順になる。WHEREの索引走査・covering index・JOINの順序でも入力順が変わる。SQLikeは表の順（rowid / 主キー）を入力順にする。
+- **索引による順序**: 1つの表を読むSELECTは、本家と同じ索引を同じ向きに読み、索引で満たすGROUP BYのgroupは索引の順に出る（[索引で読む1つの表の行の順](index-order.md)）。JOINの順序と、計画しない形（ORの項・FROMのsubqueryなど）は[残る差](index-order.md#残る差)。
 - **LIMITのあるsubqueryの展開**: 本家はORDER BYのないLIMIT付きsubqueryも外側へ展開しうる。`SELECT * FROM (SELECT * FROM (… ORDER BY id DESC) LIMIT 3) ORDER BY v`は、本家はvの小さい3行、SQLikeはid降順の3行を返す。どの行を残すかはSQLでは決まっていない。
 - **WITH CTEの展開**: FROMの1項を読むCTE（`c AS (SELECT * FROM (… ORDER BY id DESC))`や、CTEを読む`d AS (SELECT id, v FROM c)`）を本家は外側へ展開し、中のORDER BYを外側で判定する。SQLikeはCTEを参照の前に計算するので、中のORDER BYを残す。`SELECT id FROM c ORDER BY id > 0`は、本家はidの昇順、SQLikeは降順を返す。FROMのsubqueryやviewの中からCTEを読む形は揃っている。
 - **文で一度だけ計算するCTE**: INSERT / UPDATE / DELETEの式の中で文に一度だけ計算するCTE（[CTEの実体化](cte-materialization.md)）と、再帰CTEの本体のFROMのsubqueryは、ORDER BYを常に守る。

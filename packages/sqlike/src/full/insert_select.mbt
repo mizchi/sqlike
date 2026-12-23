@@ -547,9 +547,9 @@ fn stream_compound_rows(
       return
     }
     if insert_select_streamable(arm) {
-      ignore(select_relation_in(arm, ctx, false, each=Some(stream)))
+      ignore(select_relation_in(arm, ctx, false, each=Some(stream), arm=true))
     } else {
-      for row in select_relation_in(arm, ctx, false).rows {
+      for row in select_relation_in(arm, ctx, false, arm=true).rows {
         if !stream.offer(row) {
           return
         }

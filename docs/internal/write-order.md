@@ -63,7 +63,7 @@ UPDATE t SET k = k + 10 RETURNING id;
 
 ## 残る差
 
-- **1段階の書き込みの索引の順**: triggerもRETURNINGも外部キーもない文で、WHEREを満たす索引の列を変えないとき、本家はその索引の順に書く。SQLikeは走査の順か保存した順に書くので、一時的なUNIQUEの衝突とどの行の失敗を報告するかが違うことがある。本家の索引の選択（plannerの費用）を再現しないと揃わない。
+- **1段階の書き込みの索引の順**: triggerもRETURNINGも外部キーもない文で、WHEREを満たす索引の列を変えないとき、本家はその索引の順に書く。SQLikeは走査の順か保存した順に書くので、一時的なUNIQUEの衝突とどの行の失敗を報告するかが違うことがある。本家の索引の選択はSELECTについて再現した（[索引で読む1つの表の行の順](index-order.md)）が、UPDATE / DELETEの対象にはまだ使っていない。
 
   ```sql
   CREATE TABLE u(id INTEGER PRIMARY KEY, g, k UNIQUE);

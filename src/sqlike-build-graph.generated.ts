@@ -1152,6 +1152,14 @@ export const sqlikeBuildGraph = {
       ]
     },
     {
+      "id": "query/indexOrder",
+      "kind": "query",
+      "constant": "CAP_QUERY_INDEX_ORDER",
+      "requires": [
+        "unit/engine"
+      ]
+    },
+    {
       "id": "query/groupBy",
       "kind": "query",
       "constant": "CAP_QUERY_GROUP_BY",
@@ -1331,7 +1339,8 @@ export const sqlikeBuildGraph = {
       "groupBy",
       "join",
       "inSelect",
-      "aggregateRepresentative"
+      "aggregateRepresentative",
+      "indexOrder"
     ],
     "optimizers": [
       "pointProjection",

@@ -35,7 +35,7 @@ const structDecoders: Record<string, readonly [string, string]> = {
 const extra: Record<string, string> = {
   Table: "sequence: 0L, sequence_present: None, rows: row_pages([]),",
   Store:
-    "user_version: 0, changes: 0, last_rowid: 0L, deferred: false, indexes: Map([]), index_probes: Map([]), primary_indexes: Map([]), declaration_sources: Map([]), generated_plans: Map([]), schema_hash: None, dirty: dirty_state(), transactions: transaction_runtime(), triggers: trigger_runtime(),",
+    "user_version: 0, changes: 0, last_rowid: 0L, deferred: false, indexes: Map([]), index_probes: Map([]), scan_plans: [], primary_indexes: Map([]), declaration_sources: Map([]), generated_plans: Map([]), schema_hash: None, dirty: dirty_state(), transactions: transaction_runtime(), triggers: trigger_runtime(),",
 };
 function feature(type: string, value: string, target: string): string {
   if (type === "ForeignKey") return `${target}.require_feature(1U)`;
@@ -124,7 +124,7 @@ for (const [type, fields] of Object.entries(wire.structs).filter(
   ([t]) => !["Store", "StorageTree", "StorageField", "StoredRow"].includes(t),
 ))
   checks.push(
-    `///|\nimpl FeatureCheck for ${type} with fn check(value) {\n${type === "Selection" ? "for part in runtime_selection_parts(value) { validate_runtime_query_part(part) }\n" : ""}${fields.map((f) => `FeatureCheck::check(value.${f.name})`).join("\n")}\n}`,
+    `///|\nimpl FeatureCheck for ${type} with fn check(value) {\n${type === "Selection" ? "for part in runtime_selection_parts(value) { validate_runtime_query_part(part) }\n" : type === "Table" ? 'if runtime_table_index_order(value) { validate_runtime_query_part("indexOrder") }\n' : type === "SchemaObject" ? 'if value.kind == "index" { validate_runtime_query_part("indexOrder") }\n' : ""}${fields.map((f) => `FeatureCheck::check(value.${f.name})`).join("\n")}\n}`,
   );
 for (const [type, variants] of Object.entries(wire.enums).filter(([t]) => t !== "RowEdit")) {
   checks.push(
