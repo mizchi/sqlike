@@ -15,6 +15,8 @@ import { pathToFileURL } from "node:url";
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import * as js from "../_build/js/release/build/mizchi/sqlike/full/full.js";
 import * as runtime from "../_build/js/release/build/mizchi/litestream-example/runtime/runtime.js";
+import * as compiler from "../_build/js/release/build/mizchi/sqlike/compiler/compiler.js";
+import * as defined from "../_build/js/release/build/mizchi/sqlike/defined/defined.js";
 import { buildCatalog } from "../scripts/aot-compiler.ts";
 import { buildDefinedCatalog } from "../scripts/defined-compiler.ts";
 import { compareSixQueries } from "./compatibility/six-paths.ts";
@@ -361,6 +363,52 @@ const scripts: string[][] = [
     "UPDATE sqlite_sequence SET seq = seq + 1 RETURNING *",
     "INSERT INTO a(v) VALUES(1) RETURNING id",
   ],
+  // DROP TABLE runs FK actions as it deletes, so its triggers count here.
+  [
+    "PRAGMA foreign_keys=ON",
+    "CREATE TABLE p(x)",
+    "CREATE TABLE c(x REFERENCES p(x) ON DELETE CASCADE)",
+    "CREATE TABLE a(id INTEGER PRIMARY KEY AUTOINCREMENT, v)",
+    "CREATE TRIGGER tc AFTER DELETE ON c BEGIN INSERT INTO a(v) VALUES(old.x); END",
+    "DROP TABLE p",
+    "SELECT * FROM sqlite_sequence",
+    "SELECT * FROM a",
+    "CREATE TABLE p(x)",
+    "INSERT INTO c VALUES(NULL)",
+    "DROP TABLE p",
+    "SELECT * FROM sqlite_sequence",
+  ],
+  // A trigger is counted once for each conflict policy it runs under: the
+  // REPLACE that deletes a row and the IGNORE that does not, in either order.
+  ...["INSERT OR IGNORE INTO mid VALUES(1)", "INSERT OR REPLACE INTO mid SELECT 2 WHERE 0"].map((first, i, all) => [
+    "PRAGMA recursive_triggers=ON",
+    "CREATE TABLE root(x)",
+    "CREATE TABLE mid(x)",
+    "CREATE TABLE victim(id INTEGER PRIMARY KEY)",
+    "CREATE TABLE log(id INTEGER PRIMARY KEY AUTOINCREMENT, v)",
+    "CREATE TRIGGER vd AFTER DELETE ON victim BEGIN INSERT INTO log(v) VALUES(old.id); END",
+    "CREATE TRIGGER mi AFTER INSERT ON mid BEGIN INSERT INTO victim VALUES(1); END",
+    `CREATE TRIGGER ri AFTER INSERT ON root BEGIN ${first}; ${all[1 - i]}; END`,
+    "INSERT INTO root VALUES(0)",
+    "SELECT * FROM sqlite_sequence",
+    "SELECT * FROM log",
+  ]),
+  // An FK action runs under ABORT whatever the statement's policy, so REPLACE
+  // on the parent does not make the child's triggers delete.
+  [
+    "PRAGMA foreign_keys=ON",
+    "PRAGMA recursive_triggers=ON",
+    "CREATE TABLE p(id INTEGER PRIMARY KEY, v)",
+    "CREATE TABLE c(pid REFERENCES p ON DELETE CASCADE, w)",
+    "CREATE TABLE log(id INTEGER PRIMARY KEY AUTOINCREMENT, v)",
+    "CREATE TABLE victim(id INTEGER PRIMARY KEY)",
+    "CREATE TRIGGER vd AFTER DELETE ON victim BEGIN INSERT INTO log(v) VALUES(1); END",
+    "CREATE TRIGGER cd AFTER DELETE ON c BEGIN INSERT INTO victim VALUES(1); END",
+    "CREATE TABLE root(x)",
+    "CREATE TRIGGER r1 AFTER INSERT ON root BEGIN INSERT OR IGNORE INTO p VALUES(1,'x'); INSERT OR REPLACE INTO p SELECT 1,'y' WHERE 0; END",
+    "INSERT INTO root VALUES(0)",
+    "SELECT * FROM sqlite_sequence",
+  ],
 ];
 
 test("sqlite_sequence matches SQLite on native, JS and Wasm SQL", () => {
@@ -523,6 +571,126 @@ test("images and deltas saved without sqlite_sequence gain it from their counter
       [2n, "c", 2n],
     ]);
     assert.deepEqual(check("INSERT INTO c(v) VALUES(3) RETURNING id"), [[3n]]);
+  }
+});
+
+// States the release before this one saved for an AUTOINCREMENT catalog: the
+// compiled artifact, an AOT image, full and incremental AOT flushes and a
+// defined snapshot. The artifact and programId are unchanged, so each loads,
+// and the table is rebuilt from the counters they carry.
+test("states saved before SQLike kept sqlite_sequence load with the same programId", async () => {
+  const saved = JSON.parse(readFileSync("tests/fixtures/sqlike/pre-sequence-states.json", "utf8"));
+  assert.equal(compiler.compile_program(JSON.stringify(saved.catalog)), saved.artifact);
+  const aotWasm = (
+    await WebAssembly.instantiate(
+      readFileSync("_build/wasm-gc/release/build/mizchi/litestream-example/runtime/runtime.wasm"),
+      {},
+      { builtins: ["js-string"], importedStringConstants: "_" },
+    )
+  ).instance.exports as unknown as typeof runtime;
+  const definedJsWasm = definedWasm(
+    (
+      await WebAssembly.instantiate(
+        readFileSync("_build/wasm-gc/release/build/mizchi/sqlike/defined/defined.wasm"),
+        {},
+        { builtins: ["js-string"], importedStringConstants: "_" },
+      )
+    ).instance.exports,
+  );
+  const text = (v: string) => JSON.stringify([{ t: "text", v }]);
+  const ids = (out: string) => (JSON.parse(out).rows as Cell[][]).map((row) => row.map(aotValue));
+  const counters = (dump: string) => {
+    const tables = JSON.parse(dump).state.tables as { name: string; rows: { id: string; values: unknown[] }[] }[];
+    assert.deepEqual(tables.map((t) => t.name), ["t", "a", "sqlite_sequence", "b"]);
+    return tables.find((t) => t.name === "sqlite_sequence")!.rows.map((r) => [r.id, ...r.values]);
+  };
+  for (const r of [runtime, aotWasm]) {
+    const db = r.aot_open(saved.artifact, saved.image);
+    assert.equal(JSON.parse(r.aot_info(db)).programId, saved.programId);
+    assert.equal(r.aot_execute(db, "addA", text("n")).includes("error"), false);
+    assert.deepEqual(ids(r.aot_execute(db, "ids", "[]")), [[1n], [4n]]);
+    assert.deepEqual(counters(r.aot_dump(db)), [
+      ["1", ["Text", "a"], ["Integer", "4"]],
+      ["2", ["Text", "b"], ["Integer", "1"]],
+    ]);
+    const open = r.aot_open(saved.artifact, "");
+    assert.equal(r.aot_restore(open, saved.image), "{}");
+    const replica = r.aot_open(saved.artifact, "");
+    assert.equal(r.aot_apply_delta(replica, saved.full), "{}");
+    assert.equal(r.aot_apply_delta(replica, saved.delta), "{}");
+    assert.equal(r.aot_execute(replica, "addA", text("n")).includes("error"), false);
+    assert.deepEqual(ids(r.aot_execute(replica, "ids", "[]")), [[1n], [5n]]);
+    assert.deepEqual(counters(r.aot_dump(replica)), [
+      ["1", ["Text", "a"], ["Integer", "5"]],
+      ["2", ["Text", "b"], ["Integer", "1"]],
+    ]);
+  }
+  const bytes = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
+  for (const engine of [defined, definedJsWasm]) {
+    const db = engine.defined_open(bytes(saved.definedSchema), bytes(saved.definedStatements), bytes(saved.definedSnapshot));
+    assert.equal(JSON.parse(engine.defined_info(db)).error, undefined);
+    assert.equal(engine.defined_execute(db, "addA", text("n")).includes("error"), false);
+    assert.deepEqual(ids(engine.defined_execute(db, "ids", "[]")), [[1n], [5n]]);
+  }
+});
+
+// SQLite tries random rowids once the largest is taken, for the sequence row
+// as for any row; SQLike refuses the write and keeps the state before it.
+test("a sequence row past the largest rowid is refused like any row", () => {
+  for (const r of [js, wasm]) {
+    const run = sqlikeSide(r);
+    for (const q of [
+      "CREATE TABLE t(id INTEGER PRIMARY KEY AUTOINCREMENT)",
+      "INSERT INTO sqlite_sequence(rowid, name, seq) VALUES(9223372036854775807, 'other', 3)",
+      "CREATE TABLE o(x)",
+      "INSERT INTO o(rowid, x) VALUES(9223372036854775807, 1)",
+    ])
+      assert.deepEqual(run(q), [], q);
+    assert.deepEqual(run("INSERT INTO t DEFAULT VALUES"), { error: "rowid allocation limit" });
+    assert.deepEqual(run("INSERT INTO o VALUES(2)"), { error: "rowid allocation limit" });
+    assert.deepEqual(run("SELECT count(*) FROM t"), [[0n]]);
+    assert.deepEqual(run("SELECT rowid, * FROM sqlite_sequence"), [[9223372036854775807n, "other", 3n]]);
+  }
+});
+
+// An image whose sqlite_sequence is not the table SQLite creates is refused,
+// even when its SQL text and columns agree.
+test("images with another sqlite_sequence definition are refused", () => {
+  type Saved = {
+    sql: string;
+    columns: { name: string; declared: string; not_null: boolean }[];
+    rows: { values: unknown[] }[];
+  };
+  for (const r of [js, wasm]) {
+    const db = r.database_open();
+    const run = sqlikeSide(r, db);
+    run("CREATE TABLE a(id INTEGER PRIMARY KEY AUTOINCREMENT, v)");
+    run("INSERT INTO a(v) VALUES(1)");
+    const image = r.database_dump(db);
+    for (const change of [
+      (t: Saved) => {
+        t.sql = "CREATE TABLE sqlite_sequence(name TEXT,seq)";
+        t.columns[0]!.declared = "TEXT";
+      },
+      (t: Saved) => {
+        t.sql = "CREATE TABLE sqlite_sequence(name NOT NULL,seq)";
+        t.columns[0]!.not_null = true;
+      },
+      (t: Saved) => {
+        t.sql = "CREATE TABLE sqlite_sequence(name,seq,x)";
+        t.columns.push({ ...t.columns[1]!, name: "x" });
+        for (const row of t.rows) row.values.push(["Null"]);
+      },
+    ]) {
+      const bad = JSON.parse(image);
+      change(bad.state.tables.find((t: { name: string }) => t.name === "sqlite_sequence"));
+      const restored = r.database_open();
+      const out = JSON.parse(r.database_restore(restored, JSON.stringify(bad)));
+      assert.match(String(out.error?.message ?? out.error), /invalid sqlite_sequence definition/);
+      assert.deepEqual(sqlikeSide(r, restored)("SELECT name FROM sqlite_schema"), []);
+    }
+    const restored = r.database_open();
+    assert.equal(r.database_restore(restored, image), "{}");
   }
 });
 

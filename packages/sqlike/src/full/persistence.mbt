@@ -258,9 +258,7 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
     table.sequence = sequence
     table.sequence_present = present
   }
-  if legacy is Some(_) {
-    sequence_rebuild(store)
-  }
+  sequence_applied(store, legacy is Some(_))
   store.user_version = meta.user_version.unwrap_or(0)
   store.changes = meta.changes
   store.last_rowid = meta.last_rowid

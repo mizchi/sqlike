@@ -70,9 +70,7 @@ fn defined_restore_checked(db : DefinedDatabase, bytes : Bytes) -> Unit raise {
     table.rows = row_pages(rows)
   }
   r.finish()
-  if legacy is Some(_) {
-    sequence_rebuild(store)
-  }
+  sequence_applied(store, legacy is Some(_))
   store.changes = changes
   store.last_rowid = last_rowid
   validate_store_rows(store, storage=true)
@@ -165,9 +163,7 @@ pub fn defined_apply_delta(db : DefinedDatabase, bytes : Bytes) -> String {
       tables[i].sequence = sequence
       tables[i].sequence_present = present
     }
-    if legacy is Some(_) {
-      sequence_rebuild(store)
-    }
+    sequence_applied(store, legacy is Some(_))
     store.changes = changes
     store.last_rowid = last_rowid
     publish_flush(database, store, serial)

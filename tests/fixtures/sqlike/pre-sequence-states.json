@@ -1,0 +1,68 @@
+{
+ "comment": "States written by SQLike before it kept sqlite_sequence (main at f5361de) for an AUTOINCREMENT catalog: compiled artifact, AOT image after `steps`, full and incremental AOT flushes after `steps` and `later`, and the defined binary schema, statements and snapshot after both.",
+ "catalog": {
+  "schema": [
+   "CREATE TABLE t(x)",
+   "CREATE TABLE a(id INTEGER PRIMARY KEY AUTOINCREMENT, v)",
+   "CREATE TABLE b(id INTEGER PRIMARY KEY AUTOINCREMENT, v)"
+  ],
+  "queries": [
+   {
+    "name": "addA",
+    "sql": "INSERT INTO a(v) VALUES(?)"
+   },
+   {
+    "name": "addB",
+    "sql": "INSERT INTO b(v) VALUES(?)"
+   },
+   {
+    "name": "dropA",
+    "sql": "DELETE FROM a WHERE id >= ?"
+   },
+   {
+    "name": "ids",
+    "sql": "SELECT id FROM a ORDER BY id"
+   }
+  ]
+ },
+ "steps": [
+  [
+   "addA",
+   "x"
+  ],
+  [
+   "addA",
+   "y"
+  ],
+  [
+   "addA",
+   "z"
+  ],
+  [
+   "addB",
+   "w"
+  ],
+  [
+   "dropA",
+   2
+  ]
+ ],
+ "later": [
+  [
+   "addA",
+   "q"
+  ],
+  [
+   "dropA",
+   4
+  ]
+ ],
+ "artifact": "{\"format\":\"moon-aot@1\",\"schema\":{\"tables\":[{\"name\":\"t\",\"sql\":\"CREATE TABLE t(x)\",\"columns\":[{\"name\":\"x\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":false,\"sequence\":\"0\",\"rows\":[]},{\"name\":\"a\",\"sql\":\"CREATE TABLE a(id INTEGER PRIMARY KEY AUTOINCREMENT, v)\",\"columns\":[{\"name\":\"id\",\"declared\":\"INTEGER\",\"not_null\":false,\"primary\":1,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"},{\"name\":\"v\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[[0]],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":true,\"sequence\":\"0\",\"rows\":[]},{\"name\":\"b\",\"sql\":\"CREATE TABLE b(id INTEGER PRIMARY KEY AUTOINCREMENT, v)\",\"columns\":[{\"name\":\"id\",\"declared\":\"INTEGER\",\"not_null\":false,\"primary\":1,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"},{\"name\":\"v\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[[0]],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":true,\"sequence\":\"0\",\"rows\":[]}],\"objects\":[],\"cookie\":3,\"changes\":0,\"last_rowid\":\"0\",\"foreign_keys\":true,\"deferred\":false},\"queries\":[{\"name\":\"addA\",\"parameters\":1,\"names\":[],\"statement\":[\"PreparedInsert\",{\"table\":\"a\",\"columns\":[\"v\"],\"values\":[[[\"Parameter\",0]]],\"conflict\":\"abort\",\"target\":[],\"updates\":[],\"predicate\":[\"Literal\",[\"Integer\",\"1\"]],\"returning\":[]}]},{\"name\":\"addB\",\"parameters\":1,\"names\":[],\"statement\":[\"PreparedInsert\",{\"table\":\"b\",\"columns\":[\"v\"],\"values\":[[[\"Parameter\",0]]],\"conflict\":\"abort\",\"target\":[],\"updates\":[],\"predicate\":[\"Literal\",[\"Integer\",\"1\"]],\"returning\":[]}]},{\"name\":\"dropA\",\"parameters\":1,\"names\":[],\"statement\":[\"PreparedDelete\",\"a\",[\"Binary\",\">=\",[\"Column\",\"\",\"id\"],[\"Parameter\",0]],[]]},{\"name\":\"ids\",\"parameters\":0,\"names\":[\"id\"],\"statement\":[\"PreparedSelect\",{\"ctes\":[],\"projections\":[{\"expression\":[\"Column\",\"\",\"id\"],\"explicit_label\":false,\"label\":\"id\"}],\"sources\":[{\"name\":\"a\",\"qualifier\":\"a\",\"left\":false,\"on\":[\"Literal\",[\"Integer\",\"1\"]]}],\"predicate\":[\"Literal\",[\"Integer\",\"1\"]],\"groups\":[],\"having\":[\"Literal\",[\"Integer\",\"1\"]],\"orders\":[{\"expression\":[\"Column\",\"\",\"id\"],\"descending\":false}],\"limit\":[\"Literal\",[\"Integer\",\"-1\"]],\"offset\":[\"Literal\",[\"Integer\",\"0\"]],\"distinct\":false}]}]}",
+ "image": "{\"format\":\"moon-aot-image@1\",\"programId\":\"4030379706509390586\",\"serial\":5,\"state\":{\"tables\":[{\"name\":\"t\",\"sql\":\"CREATE TABLE t(x)\",\"columns\":[{\"name\":\"x\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":false,\"sequence\":\"0\",\"rows\":[]},{\"name\":\"a\",\"sql\":\"CREATE TABLE a(id INTEGER PRIMARY KEY AUTOINCREMENT, v)\",\"columns\":[{\"name\":\"id\",\"declared\":\"INTEGER\",\"not_null\":false,\"primary\":1,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"},{\"name\":\"v\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[[0]],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":true,\"sequence\":\"3\",\"sequence_present\":true,\"rows\":[{\"id\":\"1\",\"values\":[[\"Integer\",\"1\"],[\"Text\",\"x\"]]}]},{\"name\":\"b\",\"sql\":\"CREATE TABLE b(id INTEGER PRIMARY KEY AUTOINCREMENT, v)\",\"columns\":[{\"name\":\"id\",\"declared\":\"INTEGER\",\"not_null\":false,\"primary\":1,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"},{\"name\":\"v\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[[0]],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":true,\"sequence\":\"1\",\"sequence_present\":true,\"rows\":[{\"id\":\"1\",\"values\":[[\"Integer\",\"1\"],[\"Text\",\"w\"]]}]}],\"objects\":[],\"cookie\":3,\"changes\":2,\"last_rowid\":\"1\",\"foreign_keys\":true,\"deferred\":false}}",
+ "full": "{\"format\":\"aot-flush@1\",\"programId\":\"4030379706509390586\",\"data\":{\"format\":\"sqlike-flush@1\",\"full\":true,\"serial\":5,\"state\":{\"tables\":[{\"name\":\"t\",\"sql\":\"CREATE TABLE t(x)\",\"columns\":[{\"name\":\"x\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":false,\"sequence\":\"0\",\"rows\":[]},{\"name\":\"a\",\"sql\":\"CREATE TABLE a(id INTEGER PRIMARY KEY AUTOINCREMENT, v)\",\"columns\":[{\"name\":\"id\",\"declared\":\"INTEGER\",\"not_null\":false,\"primary\":1,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"},{\"name\":\"v\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[[0]],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":true,\"sequence\":\"3\",\"sequence_present\":true,\"rows\":[{\"id\":\"1\",\"values\":[[\"Integer\",\"1\"],[\"Text\",\"x\"]]}]},{\"name\":\"b\",\"sql\":\"CREATE TABLE b(id INTEGER PRIMARY KEY AUTOINCREMENT, v)\",\"columns\":[{\"name\":\"id\",\"declared\":\"INTEGER\",\"not_null\":false,\"primary\":1,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"},{\"name\":\"v\",\"declared\":\"\",\"not_null\":false,\"primary\":0,\"default_value\":[\"Literal\",\"Null\"],\"collation\":\"binary\"}],\"unique_keys\":[[0]],\"checks\":[],\"foreign_keys\":[],\"without_rowid\":false,\"autoincrement\":true,\"sequence\":\"1\",\"sequence_present\":true,\"rows\":[{\"id\":\"1\",\"values\":[[\"Integer\",\"1\"],[\"Text\",\"w\"]]}]}],\"objects\":[],\"cookie\":3,\"changes\":2,\"last_rowid\":\"1\",\"foreign_keys\":true,\"deferred\":false}}}",
+ "delta": "{\"format\":\"aot-flush@1\",\"programId\":\"4030379706509390586\",\"data\":{\"format\":\"sqlike-flush@2\",\"full\":false,\"base\":5,\"serial\":7,\"meta\":{\"cookie\":3,\"changes\":1,\"last_rowid\":\"4\",\"foreign_keys\":true,\"deferred\":false,\"sequences\":[[\"t\",\"0\",null],[\"a\",\"4\",[true]],[\"b\",\"1\",[true]]]},\"edits\":[[\"AppendRow\",\"a\",{\"id\":\"4\",\"values\":[[\"Integer\",\"4\"],[\"Text\",\"q\"]]}],[\"DeleteRow\",\"a\",\"4\"]]}}",
+ "programId": "4030379706509390586",
+ "definedSchema": "U1FMSwEBAAAAAAAA9gAAAAwBdBFDUkVBVEUgVEFCTEUgdCh4KQF4AAZiaW5hcnkBYTdDUkVBVEUgVEFCTEUgYShpZCBJTlRFR0VSIFBSSU1BUlkgS0VZIEFVVE9JTkNSRU1FTlQsIHYpAmlkB0lOVEVHRVIBdgFiN0NSRUFURSBUQUJMRSBiKGlkIElOVEVHRVIgUFJJTUFSWSBLRVkgQVVUT0lOQ1JFTUVOVCwgdikAAwABAQIDAAAAAAABAwQAAAAAAAAFBgIHCAACAAAAAQMECQMAAAAAAAEDBAEBAAAAAAABCgsCBwgAAgAAAAEDBAkDAAAAAAABAwQBAQAAAAAAAQAGAbdBtWXcmmY5nMkWsXRxVkxTOezSiSgq5q2U7SVREi/v",
+ "definedStatements": "U1FMSwECAAAAAAAA/wAAAAxAYjc0MWI1NjVkYzlhNjYzOTljYzkxNmIxNzQ3MTU2NGM1MzM5ZWNkMjg5MjgyYWU2YWQ5NGVkMjU1MTEyMmZlZgRhZGRBAWEBdgVhYm9ydARhZGRCAWIFZHJvcEECPj0AAmlkA2lkcwAEAQIAAwIBAwEBAwAEAAAAAQEAAAAAAAAAAAAAAAUCAAMGAQMBAQMABAAAAAEBAAAAAAAAAAAAAAAHAgAFAgcIBAkKAwAACwABCgEAAQQJCgAKAQICAAAAAAABAQAAAAAAAAAAAQEAAAAAAAAAAAABAQAAAAAAAAABBAkKAAAB//////////8AAQAAAAAAAAAAAAAAAJyWPpe/BEXS7gNfKBSM9wjO/l1gPI+VgtHVmprZuMfD",
+ "definedSnapshot": "U1FMSwEEAAAAAAAAmwAAAANAYjc0MWI1NjVkYzlhNjYzOTljYzkxNmIxNzQ3MTU2NGM1MzM5ZWNkMjg5MjgyYWU2YWQ5NGVkMjU1MTEyMmZlZgF4AXcADgIEAAAAAAAAAAEDAAAAAAAAAAAAAAQAAAAAAAAAAQEBAQAAAAAAAAACAQEAAAAAAAAAAwEBAAAAAAAAAAEBAQEAAAAAAAAAAgEBAAAAAAAAAAMCvGpTHNEwCdWpE9FUFnLZI7HnvzVISKX0Cz0iBPkNBOg="
+}

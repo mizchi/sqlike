@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: ec1c1bd4a871cf5da48861b0b71d1d2c5f343923c76429664a74499305f1487a
+// Source SHA256: 3a6e0e4d16c8e2ee0685cb496eb8d0ae84274e5514b3a6850415100460408004
 
 // Source: aggregate_filter.mbt
 
@@ -3599,9 +3599,7 @@ fn defined_restore_checked(db : DefinedDatabase, bytes : Bytes) -> Unit raise {
     table.rows = row_pages(rows)
   }
   r.finish()
-  if legacy is Some(_) {
-    sequence_rebuild(store)
-  }
+  sequence_applied(store, legacy is Some(_))
   store.changes = changes
   store.last_rowid = last_rowid
   validate_store_rows(store, storage=true)
@@ -3691,9 +3689,7 @@ fn defined_apply_delta(db : DefinedDatabase, bytes : Bytes) -> String {
       tables[i].sequence = sequence
       tables[i].sequence_present = present
     }
-    if legacy is Some(_) {
-      sequence_rebuild(store)
-    }
+    sequence_applied(store, legacy is Some(_))
     store.changes = changes
     store.last_rowid = last_rowid
     publish_flush(database, store, serial)
@@ -13874,6 +13870,7 @@ fn validate_store_rows(
   let names : Map[String, Bool] = Map([])
   for table in store.tables {
     validate_table_features(table)
+    sequence_validate(table)
     for col in table.columns {
       prepare_default(store, col)
     }
@@ -26350,9 +26347,7 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
     table.sequence = sequence
     table.sequence_present = present
   }
-  if legacy is Some(_) {
-    sequence_rebuild(store)
-  }
+  sequence_applied(store, legacy is Some(_))
   store.user_version = meta.user_version.unwrap_or(0)
   store.changes = meta.changes
   store.last_rowid = meta.last_rowid
@@ -27675,8 +27670,12 @@ fn Program::load(input : String) -> Program raise SqliteError {
       fail("compiled program resource limit")
     }
     let program : CompiledProgram = @json.from_json(@json.parse(input))
+    let added = sequence_table(program.schema) is None
     let validated = prepare_compiled_program(program, "")
-    { ..validated, id: program_id(@json.to_json(program).stringify()), }
+    let id = sequence_unrestored(program.schema, added, () => {
+      program_id(@json.to_json(program).stringify())
+    })
+    { ..validated, id, }
   } catch {
     error =>
       raise interface_error(
@@ -39776,6 +39775,7 @@ fn sequence_restore(store : Store, saved~ : Bool) -> Unit {
           }
         }
         if changed {
+          invalidate_table_indexes(store, sequence)
           sequence.rows = row_pages(rows)
         }
       }
@@ -39800,9 +39800,50 @@ fn sequence_restore(store : Store, saved~ : Bool) -> Unit {
 fn sequence_rebuild(store : Store) -> Unit {
   guard CAP_QUERY_AUTOINCREMENT else { return }
   if sequence_table(store) is Some(sequence) {
+    invalidate_table_indexes(store, sequence)
     sequence.rows = row_pages(sequence_saved_rows(store))
   }
   sequence_sync(store)
+}
+
+///|
+/// The counters a delta or snapshot carries, after they are applied: a state
+/// written before `sqlite_sequence` gains its rows from them, and one whose
+/// writer kept an imported table without writing it (0.3.0) gains the
+/// counters it advanced since. A state SQLike wrote since is unchanged.
+fn sequence_applied(store : Store, legacy : Bool) -> Unit {
+  if legacy {
+    sequence_rebuild(store)
+  } else {
+    sequence_restore(store, saved=true)
+  }
+}
+
+///|
+/// A saved `sqlite_sequence` has the columns CREATE TABLE gives it.
+fn sequence_validate(table : Table) -> Unit raise SqlError {
+  guard !CAP_QUERY_AUTOINCREMENT ||
+    !is_sequence_table(table) ||
+    table_definition(table) == table_definition(new_sequence_table()) else {
+    fail("invalid sqlite_sequence definition")
+  }
+}
+
+///|
+/// A compiled program's identity (`programId`) is that of the program as it
+/// was compiled, without the empty `sqlite_sequence` loading put back.
+fn[T] sequence_unrestored(store : Store, added : Bool, f : () -> T) -> T {
+  guard CAP_QUERY_AUTOINCREMENT &&
+    added &&
+    store.tables.search_by(t => t.autoincrement) is Some(first) &&
+    first + 1 < store.tables.length() &&
+    is_sequence_table(store.tables[first + 1]) else {
+    return f()
+  }
+  let sequence = store.tables.remove(first + 1)
+  let result = f()
+  store.tables.insert(first + 1, sequence)
+  result
 }
 
 ///|
@@ -39954,6 +39995,7 @@ fn sequence_write_walk(
   targets : Array[Table],
   seen : Array[String],
   triggers~ : Bool = true,
+  drop~ : Bool = false,
 ) -> Unit {
   guard sequence_lookup(store, name) is Some(table) else { return }
   if triggers {
@@ -39975,7 +40017,7 @@ fn sequence_write_walk(
     } else {
       DeleteRows
     }
-    foreign_write_actions(store, table, write)
+    foreign_write_actions(store, table, write, drop~)
   } catch {
     _ => return
   }
@@ -39983,17 +40025,20 @@ fn sequence_write_walk(
     let (key, child, child_write, child_columns) = action
     guard !seen.contains(key) else { continue }
     seen.push(key)
-    let child_event = if child_write is DeleteRows {
-      "delete"
+    // SQLite codes an action once, with ABORT (`fkActionTrigger`): its
+    // UPDATE fires the child's triggers under ABORT, its DELETE under their
+    // own policies, whatever the statement's.
+    let (child_event, child_conflict) = if child_write is DeleteRows {
+      ("delete", None)
     } else {
-      "update"
+      ("update", Some("abort"))
     }
     sequence_write_walk(
       store,
       child.name,
       child_event,
       child_columns,
-      conflict_override,
+      child_conflict,
       targets,
       seen,
     )
@@ -40017,11 +40062,16 @@ fn sequence_trigger_walk(
       matches_identifier(object.table, identifier(table.name)) &&
       object.trigger is Some(t) &&
       (timing is None || timing == Some(t.timing)) &&
-      trigger_applies(t, event, columns) &&
-      !seen.contains(identifier(object.name)) else {
+      trigger_applies(t, event, columns) else {
       continue
     }
-    seen.push(identifier(object.name))
+    // SQLite codes a trigger once for each conflict policy that fires it
+    // (`getRowTrigger`).
+    let key = identifier(object.name) +
+      "\u{0}" +
+      conflict_override.unwrap_or("")
+    guard !seen.contains(key) else { continue }
+    seen.push(key)
     for statement in t.body {
       match statement {
         // The conflict policy of the outermost INSERT that gave one applies
@@ -40123,6 +40173,7 @@ fn sequence_drop_begin(store : Store, table : Table) -> Unit {
     targets,
     [],
     triggers=false,
+    drop=true,
   )
   for target in targets {
     sequence_register(store, target)
@@ -40147,9 +40198,10 @@ fn sequence_end(store : Store) -> Unit raise SqlError {
     let values : Array[Value] = [Text(table.name), Integer(table.sequence)]
     match slot.row {
       None => {
+        // SQLite then tries random rowids, which SQLike does not choose.
         let maximum = maximum_rowid(store, sequence)
         guard maximum < 9223372036854775807L else {
-          fail("database or disk is full")
+          fail("rowid allocation limit")
         }
         append_table_row(store, sequence, { id: maximum + 1L, values, })
         table.sequence_present = Some(true)

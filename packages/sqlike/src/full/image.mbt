@@ -34,6 +34,7 @@ fn validate_store_rows(
   let names : Map[String, Bool] = Map([])
   for table in store.tables {
     validate_table_features(table)
+    sequence_validate(table)
     for col in table.columns {
       prepare_default(store, col)
     }
