@@ -295,6 +295,7 @@ export const sqlikeBuildGraph = {
         "feature_validation_generated.mbt",
         "float_text.mbt",
         "glob.mbt",
+        "index_declarations.mbt",
         "index_definition.mbt",
         "index_metadata.mbt",
         "insert_select.mbt",
@@ -1152,6 +1153,29 @@ export const sqlikeBuildGraph = {
       ]
     },
     {
+      "id": "unit/indexOrder",
+      "kind": "implementation",
+      "requires": [
+        "unit/engine"
+      ],
+      "files": [
+        "scan_plan.mbt",
+        "scan_plan_cost.mbt",
+        "scan_plan_index.mbt",
+        "scan_plan_loops.mbt",
+        "scan_plan_solver.mbt",
+        "scan_plan_terms.mbt"
+      ]
+    },
+    {
+      "id": "query/indexOrder",
+      "kind": "query",
+      "constant": "CAP_QUERY_INDEX_ORDER",
+      "requires": [
+        "unit/indexOrder"
+      ]
+    },
+    {
       "id": "query/groupBy",
       "kind": "query",
       "constant": "CAP_QUERY_GROUP_BY",
@@ -1331,7 +1355,8 @@ export const sqlikeBuildGraph = {
       "groupBy",
       "join",
       "inSelect",
-      "aggregateRepresentative"
+      "aggregateRepresentative",
+      "indexOrder"
     ],
     "optimizers": [
       "pointProjection",

@@ -46,6 +46,6 @@ SELECT c FROM w;
 
 ## 残る差
 
-- **索引で満たすORDER BY / GROUP BY**（[S05](../../TODO.md)）: 本家は主キーの索引の順を使える並べ替えを省く。`PRIMARY KEY(a DESC, b)`の`ORDER BY a`は索引を逆に読むので`a`の同点が`b`の降順に、`GROUP BY a`はgroupが索引の順（`a`の降順）に出る。SQLikeはORDER BYの同点を走査の順に、GROUP BYのgroupをkeyの昇順に並べる。昇順の主キーではどちらも本家と同じになる。UNIQUE制約の索引が結果の列を全て持つとき（covering index）にその索引を読む場合も、rowid表の主キーの索引を使うWHERE・covering indexも同じく残る。
+- **索引で満たすORDER BY / GROUP BY**: `PRIMARY KEY(a DESC, b)`の`ORDER BY a`は索引を逆に読むので`a`の同点が`b`の降順に、`GROUP BY a`はgroupが索引の順（`a`の降順）に出る。1つの表を読むSELECTでは揃えた（[索引で読む1つの表の行の順](index-order.md)。covering index・WHEREの索引を含む）。結合などの残りは[残る差](index-order.md#残る差)。
 - **UPDATE / DELETEの対象の順**: 対象を走査の順（主キーの索引の順を含む）に書くようにした（[UPDATE / DELETEの対象の順](write-order.md)）。triggerもRETURNINGも外部キーもない文で、本家がWHEREを満たす索引の順に書く場合は[残る差](write-order.md#残る差)。
 - **主キーの重複した列**: `PRIMARY KEY(a, a)`はSQLikeでは2列目の位置を`table_info`の`pk`（本家は1）に残し、`index_list`の`origin`が`u`、`index_xinfo`が同じ列を2回返す。走査の順は本家と同じ。rowid表の`a INTEGER, PRIMARY KEY(a, a)`は本家では2項なのでrowidの別名にならないが、SQLikeは別名にする。本家のファイルのうち、WITHOUT ROWIDの表の`UNIQUE(a), PRIMARY KEY(a, a)`は`fragmented space count`で、rowid表の`PRIMARY KEY(a DESC, a)`は`index/table records disagree`でimportに失敗する（この変更の前から）。直すと表の定義と保存形式が変わるため、ここでは変えていない。

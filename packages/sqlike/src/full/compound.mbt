@@ -125,6 +125,7 @@ fn compound_relation(
         false,
         group_order=arm_orders[k + 1],
         noop=existence,
+        arm=true,
       ).rows
     if !rows.is_empty() {
       left = 0L
@@ -141,6 +142,7 @@ fn compound_relation(
           !arm.distinct,
           group_order=arm_orders[k + 1],
           noop=existence,
+          arm=true,
         ).rows
         .length()
         .to_int64()
@@ -156,6 +158,7 @@ fn compound_relation(
       false,
       group_order=arm_orders[0],
       noop=existence,
+      arm=true,
     ).rows
   }
   fn same(a : Environment, b : Environment) -> Bool {
@@ -193,6 +196,7 @@ fn compound_relation(
           false,
           group_order=arm_orders[k + 1],
           noop=existence,
+          arm=true,
         ).rows
       if op == "union all" {
         rows = rows + right

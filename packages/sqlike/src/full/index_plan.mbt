@@ -251,6 +251,7 @@ fn secondary_range(
   context : Evaluation,
   table : Table,
   qualifier : String,
+  planned~ : (String, Bool)? = None,
 ) -> IndexRange? raise SqlError {
   guard OPT_SECONDARY_RANGE && !select.orders.is_empty() else { return None }
   let orders : Array[IndexField] = []
@@ -289,6 +290,11 @@ fn secondary_range(
       true
     } else {
       continue
+    }
+    // The first index that gives the order is the plan's, or the rows are not.
+    if planned is Some((name, backward)) &&
+      (name != plan_index_key(object.name) || backward != reverse) {
+      return None
     }
     if constraints.any(c => c.value is Null) {
       return Some({

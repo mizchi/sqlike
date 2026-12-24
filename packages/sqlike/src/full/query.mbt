@@ -221,6 +221,7 @@ fn select_relation_in(
   group_order~ : Array[Bool]? = None,
   scope~ : OrderJudge? = None,
   noop~ : Bool = false,
+  arm~ : Bool = false,
 ) -> Relation raise SqlError {
   // A streamed INSERT SELECT takes each row as it is computed
   // (`stream_selection_rows`), so no plan may produce the rows at once.
@@ -259,6 +260,7 @@ fn select_relation_in(
       group_order~,
       scope~,
       noop~,
+      arm~,
     )
     for row in relation.rows {
       if !stream.offer(row) {
@@ -370,6 +372,22 @@ fn select_relation_in(
     is Some(result) {
     return result
   }
+  // The index SQLite scans the one table with, where its order shows: in the
+  // rows, the ties an ORDER BY leaves and the groups (scan_plan.mbt). A
+  // compound's arm, an EXISTS and a FROM subquery keep the rowid's order. A
+  // catalog without an index but the rowid's needs none (`indexOrder`).
+  let planned = if CAP_QUERY_INDEX_ORDER &&
+    CAP_QUERY_SOURCE &&
+    !existence &&
+    !noop &&
+    !arm &&
+    group_order is None &&
+    scope is None &&
+    (!FEATURE_UPDATE_FROM || !source_only) {
+    plan_select_scan(select, original, execution)
+  } else {
+    None
+  }
   if CAP_QUERY_SOURCE &&
     !existence &&
     (!FEATURE_UPDATE_FROM || !source_only) &&
@@ -382,6 +400,7 @@ fn select_relation_in(
         Some(plan) => plan.simple
         None => None
       },
+      planned~,
     )
     is Some(result) {
     return result
@@ -441,14 +460,14 @@ fn select_relation_in(
           input = joined.rows
           template = joined.template
         } else {
-          input = source_rows(
-            store,
-            source,
-            params,
-            ctes,
-            depth,
-            judge=Some(judge),
-          ).map(row => row.map(b => { ..b, qualifier: source.qualifier, }))
+          let rows = match planned {
+            Some(plan) => planned_source_rows(store, source, plan)
+            None =>
+              source_rows(store, source, params, ctes, depth, judge=Some(judge))
+          }
+          input = rows.map(row => {
+            row.map(b => { ..b, qualifier: source.qualifier, })
+          })
           guard input.length() <= 100000 else {
             fail("SQL result resource limit")
           }
@@ -473,14 +492,14 @@ fn select_relation_in(
         if source.right == Some(true) && !FEATURE_OUTER_JOIN {
           fail("feature disabled: rightFullJoin")
         }
-        let right = source_rows(
-          store,
-          source,
-          params,
-          ctes,
-          depth,
-          judge=Some(judge),
-        ).map(row => row.map(b => { ..b, qualifier: source.qualifier, }))
+        let right = match planned {
+          Some(plan) => planned_source_rows(store, source, plan)
+          None =>
+            source_rows(store, source, params, ctes, depth, judge=Some(judge))
+        }
+        let right = right.map(row => {
+          row.map(b => { ..b, qualifier: source.qualifier, })
+        })
         let empty = empty_source(store, source, ctes, params, depth)
         prepare_expression(
           source.on,
@@ -562,7 +581,11 @@ fn select_relation_in(
   } else if (CAP_QUERY_LIMIT_OFFSET || CAP_EXPRESSION_SUBQUERY) &&
     limits is Some((count, start)) &&
     (count >= 0L || start > 0L) &&
-    scan_stops(select, scan, store) is Some(reverse) {
+    (match planned {
+      Some(plan) => plan_stops(select, plan)
+      None => scan_stops(select, scan, store)
+    })
+    is Some(reverse) {
     // SQLite stops reading rows at the LIMIT and computes nothing of a row
     // the OFFSET skips; the rows left are output as they are.
     let kept = []
@@ -585,6 +608,12 @@ fn select_relation_in(
     kept
   } else {
     input.filter(row => filter.row_holds({ ..base, row, }))
+  }
+  // min() or max() read off an index in its order: the first row is the
+  // value (the minMax optimization), whatever the rows after it hold, or the
+  // first row of each IN value the index seeks.
+  if planned is Some(plan) && plan.first_only && input.length() > 1 {
+    input = plan_first_rows(plan, input, base)
   }
   // Legacy catalogs store a top-level row_number() as RowNumber; it is the
   // window row_number() OVER (ORDER BY …) in its place.
@@ -667,6 +696,9 @@ fn select_relation_in(
     // collation, and reads each group off the sorter; the rows of a group
     // keep their input order. An EXISTS sorts them only to stop at its LIMIT.
     let ordering = if found.length() < 2 || (existence && !exists_stops) {
+      []
+    } else if planned is Some(plan) && plan.grouped {
+      // The index gives the groups in its order: SQLite does not sort them.
       []
     } else if existence {
       group_by_ordering({ ..select, orders: [], }, expressions, [], None, base)

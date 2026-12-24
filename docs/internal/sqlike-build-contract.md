@@ -6,7 +6,7 @@
 
 `src/sqlike-build-graph.json`が機能、関数群、文、query、optimizer、公開API、実装領域の宣言です。現在は125ノード・160本のrequires辺を持ちます。`generate-build-graph.ts`からTS定数と[完全なMermaidグラフ](sqlike-build-graph.mmd)を生成します。これはcapabilityの依存グラフで、全関数のcall graphではありません。
 
-`src/sqlike-build-plan.ts`はcatalogのtyped IRから得た必要機能と明示指定をrootにして、最小の依存閉包とBool定数を作ります。`build-plan.json`にroot、selected、定数、optimizer、出力方式を記録します。型だけでなく、不明な名前・欠けた依存・循環も実行時に検査します。`inSelect`・`aggregateRepresentative`は意味上のquery part、`format`は関数群として推論し、`inSelectLookup`等のoptimizerと分けます。不要なcatalogから実装を除去し、必要能力を欠くruntimeへの読込は拒否します。
+`src/sqlike-build-plan.ts`はcatalogのtyped IRから得た必要機能と明示指定をrootにして、最小の依存閉包とBool定数を作ります。`build-plan.json`にroot、selected、定数、optimizer、出力方式を記録します。型だけでなく、不明な名前・欠けた依存・循環も実行時に検査します。`inSelect`・`aggregateRepresentative`は意味上のquery part、`indexOrder`はschemaのrowid以外の索引から推論するquery part、`format`は関数群として推論し、`inSelectLookup`等のoptimizerと分けます。不要なcatalogから実装を除去し、必要能力を欠くruntimeへの読込は拒否します。
 
 | 責務 | 実装 |
 | --- | --- |

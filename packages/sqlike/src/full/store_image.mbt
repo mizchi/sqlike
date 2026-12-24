@@ -49,6 +49,7 @@ impl @json.FromJson for Store with fn from_json(json, path) {
     deferred: image.deferred,
     indexes: Map([]),
     index_probes: Map([]),
+    scan_plans: [],
     primary_indexes: Map([]),
     declaration_sources: Map([]),
     generated_plans: Map([]),

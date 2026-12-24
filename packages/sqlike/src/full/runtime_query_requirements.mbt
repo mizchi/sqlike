@@ -50,6 +50,16 @@ fn runtime_selection_parts(select : Selection) -> Array[String] {
 }
 
 ///|
+/// The table has an index but the rowid's (a WITHOUT ROWID PRIMARY KEY, a
+/// UNIQUE or other PRIMARY KEY constraint), whose order a scan may read.
+fn runtime_table_index_order(table : Table) -> Bool {
+  table.without_rowid ||
+  table.unique_keys.any(key => {
+    key.length() != 1 || key[0] != integer_primary(table)
+  })
+}
+
+///|
 fn runtime_json_may_have_subtype(expr : Expr) -> Bool {
   match expr {
     Call("$filter", [input, _])
