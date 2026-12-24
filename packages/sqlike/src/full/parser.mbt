@@ -97,6 +97,7 @@ fn lex(sql : String) -> Parser raise SqlError {
     fail("SQL source contains NUL")
   }
   guard bytes.length() <= 1048576 else { fail("SQL resource limit") }
+  spelling_parse.val += 1
   let tokens : Array[Token] = []
   let mut i = 0
   while i < bytes.length() {
@@ -143,16 +144,11 @@ fn lex(sql : String) -> Parser raise SqlError {
         }
       }
       guard closed else { fail("unterminated SQL quote") }
-      tokens.push({
-        word: @utf8.decode_lossy(b.to_bytes()),
-        kind: if c == 39 {
-          1
-        } else {
-          2
-        },
-        start,
-        end: i,
-      })
+      let word = @utf8.decode_lossy(b.to_bytes())
+      if c == 34 {
+        remember_double_quoted(word)
+      }
+      tokens.push({ word, kind: if c == 39 { 1 } else { 2 }, start, end: i, })
     } else if c == 58 || c == 64 || c == 36 {
       i += 1
       let mut count = 0
@@ -337,6 +333,16 @@ fn Parser::name(p : Parser) -> String raise SqlError {
 }
 
 ///|
+/// The `nm` after CONSTRAINT, which parse.y also takes as a string.
+fn Parser::constraint_name(p : Parser) -> Unit raise SqlError {
+  if p.tokens[p.position].kind == 1 {
+    p.position += 1
+  } else {
+    ignore(p.name())
+  }
+}
+
+///|
 /// `PRAGMA [main.]name [= value | (value)]` as parse.y has it. pragma.c reads
 /// the text of the value (`nmnum` or `minus_num`), so a number keeps its token
 /// text (`1e3`, `0x10`) and minus sign. The value of a table PRAGMA, and of
@@ -518,7 +524,7 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
     let index = match p.parameter_names.get(token.word) {
       Some(index) => index
       None => {
-        guard p.parameter < 32766 else { fail("SQL parameter limit") }
+        guard p.parameter < 32766 else { fail("too many SQL variables") }
         let index = p.parameter
         p.parameter += 1
         p.parameter_names[token.word] = index
@@ -530,12 +536,13 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
     let mut index = p.parameter
     if p.tokens[p.position].kind == 3 && p.tokens[p.position].start == token.end {
       index = (@string.parse_int(p.tokens[p.position].word) catch {
-          _ => fail("invalid SQL parameter")
+          _ => fail(variable_number_range)
         }) -
         1
       p.position += 1
+      guard index >= 0 && index < 32766 else { fail(variable_number_range) }
     }
-    guard index >= 0 && index < 32766 else { fail("SQL parameter limit") }
+    guard index < 32766 else { fail("too many SQL variables") }
     p.parameter = (index + 1).max(p.parameter)
     Parameter(index)
   } else if word == "(" {
@@ -622,10 +629,27 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
       guard !token.word.has_prefix("$") && identifier(token.word) != "in" else {
         fail("unsupported SQL reserved function name")
       }
+      remember_spelling(identifier(token.word), token.word)
       let arguments : Array[Expr] = []
       let distinct_argument = p.take("distinct")
       let mut aggregate_orders : Array[Ordering] = []
-      if !p.take(")") {
+      // parse.y reads `id(*)` as a call without arguments; SQLike keeps the
+      // star only for count(*).
+      let mut closed = false
+      let next = p.tokens[p.position]
+      if !distinct_argument &&
+        next.word == "*" &&
+        next.kind != 1 &&
+        next.kind != 2 &&
+        identifier(token.word) != "count" {
+        let start = p.position
+        p.position += 1
+        closed = p.take(")")
+        if !closed {
+          p.position = start
+        }
+      }
+      if !closed && !p.take(")") {
         arguments.push(p.expression(1))
         while p.take(",") {
           arguments.push(p.expression(1))
@@ -642,7 +666,9 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
       }
       if distinct_argument {
         guard arguments.length() == 1 else {
-          fail("DISTINCT aggregates require one argument")
+          fail(
+            aggregate_clause_error(token.word, arguments.length(), "DISTINCT"),
+          )
         }
         arguments[0] = Call("$distinct", [arguments[0]])
       }
@@ -662,7 +688,7 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
       if p.take("filter") {
         guard !arguments.is_empty() &&
           aggregate_name(identifier(token.word), arguments.length()) else {
-          fail("FILTER may only be used with an aggregate function")
+          fail(aggregate_clause_error(token.word, arguments.length(), "FILTER"))
         }
         p.expect("(")
         p.expect("where")
@@ -905,15 +931,14 @@ fn Parser::sources(
       fail("JOIN required before ON in UPDATE FROM")
     }
     let on = if has_on {
-      guard !natural else { fail("NATURAL join cannot have ON") }
+      guard !natural else { fail(natural_join_constraint) }
       p.expression(1)
     } else {
       yes()
     }
     let using_columns = if p.take("using") {
-      guard !natural && !has_on else {
-        fail("USING cannot be combined with ON/NATURAL")
-      }
+      guard !natural else { fail(natural_join_constraint) }
+      guard !has_on else { fail("USING cannot be combined with ON") }
       p.expect("(")
       let names = [p.name()]
       while p.take(",") {
@@ -1110,6 +1135,10 @@ fn Parser::selection(
         }
       }
       p.expect(")")
+      // sqlite3MultiValues, as it parses each row.
+      guard cols.length() == projections.length() else {
+        fail("all VALUES must have the same number of terms")
+      }
       compound.push(
         (
           "union all",
@@ -1366,7 +1395,7 @@ fn Parser::column_def(
   let mut foreign : ForeignReference? = None
   while ![",", ")", ";", ""].contains(p.peek()) {
     if p.take("constraint") {
-      ignore(p.name())
+      p.constraint_name()
     }
     if p.take("primary") {
       p.expect("key")
@@ -1409,6 +1438,12 @@ fn Parser::column_def(
       default_value = if parenthesized {
         let e = p.expression(1)
         p.expect(")")
+        // `sqlite3AddDefaultValue`: a name, parameter or subquery.
+        guard !default_reads(e) else {
+          fail(
+            "default value of column [\{trace_unmarked(name)}] is not constant",
+          )
+        }
         guard !p.tokens[begin:p.position].any(t => t.kind == 2) else {
           fail("unsupported quoted DEFAULT expression")
         }
@@ -1581,7 +1616,7 @@ fn parse_statement(
         let mut autoincrement = false
         while true {
           if p.take("constraint") {
-            ignore(p.name())
+            p.constraint_name()
           }
           if p.take("foreign") {
             p.expect("key")
@@ -1591,6 +1626,7 @@ fn parse_statement(
             references.push((names, p.foreign_reference()))
           } else if p.take("primary") {
             p.expect("key")
+            guard primary.is_empty() else { fail(more_than_one_primary(name)) }
             for n in p.names(ordered=true) {
               primary.push(n)
               p.listed.push(n)
@@ -1612,6 +1648,9 @@ fn parse_statement(
             let index = columns.length()
             columns.push(col)
             if col.primary > 0 {
+              guard primary.is_empty() else {
+                fail(more_than_one_primary(name))
+              }
               primary.push(col.name)
             }
             if unique {
@@ -1671,7 +1710,7 @@ fn parse_statement(
           validate_strict_columns(name, columns)
         }
         guard !without_rowid || !primary.is_empty() else {
-          fail("PRIMARY KEY missing on WITHOUT ROWID table")
+          fail("PRIMARY KEY missing on table " + trace_unmarked(name))
         }
         let end = p.tokens[p.position - 1].end
         let sql = "CREATE TABLE " + @utf8.decode_lossy(p.source[name_start:end])
@@ -1709,7 +1748,15 @@ fn parse_statement(
             !without_rowid &&
             integer_primary(table) >= 0
           ) else {
-          fail("AUTOINCREMENT requires INTEGER PRIMARY KEY")
+          // `sqlite3AddPrimaryKey` refuses another key while it parses;
+          // `sqlite3EndTable` refuses WITHOUT ROWID after.
+          let key = table.columns[column_index(table, primary[0])]
+          guard primary.length() == 1 &&
+            key.declared == "INTEGER" &&
+            key.primary_desc != Some(true) else {
+            fail("AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY")
+          }
+          fail("AUTOINCREMENT not allowed on WITHOUT ROWID tables")
         }
         CreateTable(table, optional)
       }
@@ -1802,6 +1849,10 @@ fn parse_statement(
       let name = p.name()
       let timing = if p.take("after") {
         "after"
+      } else if p.take("instead") {
+        // Refused when created: SQLite allows it only on a view.
+        p.expect("of")
+        "instead"
       } else {
         ignore(p.take("before"))
         "before"

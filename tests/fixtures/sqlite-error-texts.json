@@ -1,0 +1,1986 @@
+[
+ {
+  "topic": "statements of many kinds on a table with every constraint",
+  "setup": [
+   "CREATE TABLE t(a INTEGER PRIMARY KEY, b TEXT NOT NULL, c UNIQUE, d CHECK(d > 0), CONSTRAINT named_ck CHECK(length(b) < 10))",
+   "CREATE TABLE s(x INTEGER, y REAL) STRICT",
+   "CREATE TABLE p(id INTEGER PRIMARY KEY)",
+   "CREATE TABLE ch(pid REFERENCES p(id))",
+   "PRAGMA foreign_keys=ON",
+   "INSERT INTO t VALUES(1,'x',1,1)",
+   "CREATE VIEW v AS SELECT * FROM t",
+   "CREATE INDEX ib ON t(b)"
+  ],
+  "cases": [
+   [
+    "INSERT INTO t VALUES(2,'y',2,-1)"
+   ],
+   [
+    "INSERT INTO t VALUES(2,'yyyyyyyyyyyy',2,1)"
+   ],
+   [
+    "INSERT INTO t VALUES(2,NULL,2,1)"
+   ],
+   [
+    "INSERT INTO t VALUES(2,'y',1,1)"
+   ],
+   [
+    "INSERT INTO t VALUES(1,'y',2,1)"
+   ],
+   [
+    "UPDATE t SET d = -5"
+   ],
+   [
+    "UPDATE t SET b = NULL"
+   ],
+   [
+    "INSERT INTO s VALUES('abc', 1)"
+   ],
+   [
+    "INSERT INTO s VALUES(1, 'q')"
+   ],
+   [
+    "INSERT INTO ch VALUES(5)"
+   ],
+   [
+    "INSERT INTO t(a,b,c,d) VALUES('abc','y',3,1)"
+   ],
+   [
+    "INSERT INTO t VALUES(1,2)"
+   ],
+   [
+    "INSERT INTO t(a,b) VALUES(1,2,3)"
+   ],
+   [
+    "INSERT INTO t(zz) VALUES(1)"
+   ],
+   [
+    "INSERT INTO v VALUES(1,'a',1,1)"
+   ],
+   [
+    "DELETE FROM v"
+   ],
+   [
+    "UPDATE v SET a = 1"
+   ],
+   [
+    "INSERT INTO nosuch VALUES(1)"
+   ],
+   [
+    "INSERT INTO t DEFAULT VALUES"
+   ],
+   [
+    "SELECT zz FROM t"
+   ],
+   [
+    "SELECT t.zz FROM t"
+   ],
+   [
+    "SELECT q.a FROM t"
+   ],
+   [
+    "SELECT a FROM t, t AS t2"
+   ],
+   [
+    "SELECT \"zz\" FROM t"
+   ],
+   [
+    "SELECT * FROM t WHERE \"zz\" = 1"
+   ],
+   [
+    "SELECT nosuchfn(1)"
+   ],
+   [
+    "SELECT abs(1,2)"
+   ],
+   [
+    "SELECT sum()"
+   ],
+   [
+    "SELECT max()"
+   ],
+   [
+    "SELECT substr()"
+   ],
+   [
+    "SELECT coalesce(1)"
+   ],
+   [
+    "SELECT iif(1)"
+   ],
+   [
+    "SELECT count(1,2)"
+   ],
+   [
+    "SELECT a FROM t GROUP BY count(*)"
+   ],
+   [
+    "SELECT a FROM t WHERE count(*) > 0"
+   ],
+   [
+    "SELECT count(count(*)) FROM t"
+   ],
+   [
+    "SELECT row_number() FROM t"
+   ],
+   [
+    "SELECT 1 LIMIT 'a'"
+   ],
+   [
+    "SELECT 1 LIMIT 1 OFFSET 'x'"
+   ],
+   [
+    "SELECT 1 LIMIT 1.5"
+   ],
+   [
+    "SELECT 1 LIMIT x'01'"
+   ],
+   [
+    "SELECT 1 UNION SELECT 1,2"
+   ],
+   [
+    "SELECT a FROM t ORDER BY 2"
+   ],
+   [
+    "SELECT a FROM t GROUP BY 2"
+   ],
+   [
+    "SELECT (SELECT 1,2)"
+   ],
+   [
+    "SELECT (1,2)"
+   ],
+   [
+    "SELECT abs(-9223372036854775808)"
+   ],
+   [
+    "SELECT json('{')"
+   ],
+   [
+    "SELECT json_extract('{}', 'a')"
+   ],
+   [
+    "SELECT likelihood(1, 2)"
+   ],
+   [
+    "SELECT ntile(0) OVER ()"
+   ],
+   [
+    "SELECT * FROM t JOIN p USING (zz)"
+   ],
+   [
+    "SELECT * FROM t NATURAL JOIN p ON 1"
+   ],
+   [
+    "SELECT (1"
+   ],
+   [
+    "INSERT INTO t VALUES"
+   ],
+   [
+    "SELECT * FROM t ORDER"
+   ],
+   [
+    "SELECT * FROM t WHERE a IN"
+   ],
+   [
+    "CREATE TABLE t(x)"
+   ],
+   [
+    "CREATE INDEX ib ON t(b)"
+   ],
+   [
+    "CREATE VIEW v AS SELECT 1"
+   ],
+   [
+    "DROP TABLE nosuch"
+   ],
+   [
+    "DROP INDEX nosuch"
+   ],
+   [
+    "DROP VIEW nosuch"
+   ],
+   [
+    "DROP VIEW t"
+   ],
+   [
+    "DROP TABLE v"
+   ],
+   [
+    "CREATE TABLE q(a, a)"
+   ],
+   [
+    "CREATE TABLE q(a PRIMARY KEY, b PRIMARY KEY)"
+   ],
+   [
+    "ALTER TABLE nosuch ADD x"
+   ],
+   [
+    "ALTER TABLE t ADD COLUMN b"
+   ],
+   [
+    "ALTER TABLE t DROP COLUMN a"
+   ],
+   [
+    "ALTER TABLE t RENAME COLUMN zz TO y"
+   ],
+   [
+    "CREATE TABLE q(a TEXT PRIMARY KEY AUTOINCREMENT)"
+   ],
+   [
+    "CREATE TABLE q(a FOO) STRICT"
+   ],
+   [
+    "CREATE TABLE q(a) WITHOUT ROWID"
+   ],
+   [
+    "CREATE TRIGGER tr AFTER INSERT ON nosuch BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE INDEX iz ON t(zz)"
+   ],
+   [
+    "CREATE INDEX iz ON nosuch(a)"
+   ],
+   [
+    "COMMIT"
+   ],
+   [
+    "ROLLBACK"
+   ],
+   [
+    "RELEASE s"
+   ],
+   [
+    "ROLLBACK TO s"
+   ],
+   [
+    "BEGIN",
+    "BEGIN"
+   ],
+   [
+    "SELECT * FROM pragma_nosuch"
+   ],
+   [
+    "WITH c AS (SELECT 1), c AS (SELECT 2) SELECT * FROM c"
+   ],
+   [
+    "SELECT raise(ABORT, 'x')"
+   ],
+   [
+    "SELECT a FROM t HAVING a > 0"
+   ],
+   [
+    "SELECT ?1000000"
+   ],
+   [
+    "INSERT INTO t SELECT * FROM t"
+   ],
+   [
+    "INSERT INTO t VALUES(5,'z',9,1) ON CONFLICT(b) DO NOTHING"
+   ],
+   [
+    "INSERT INTO t VALUES(5,'z',9,1) ON CONFLICT(zz) DO NOTHING"
+   ],
+   [
+    "SELECT 1 WHERE 1 IN (SELECT 1, 2)"
+   ],
+   [
+    "SELECT (1,2) = (1,2,3)"
+   ],
+   [
+    "SELECT * FROM t WHERE (a, b) = 1"
+   ],
+   [
+    "SELECT json_object('a')"
+   ],
+   [
+    "SELECT printf('%', 1)"
+   ],
+   [
+    "SELECT date('now', 'bogus') IS NULL"
+   ],
+   [
+    "SELECT 1 FROM t AS x JOIN t AS x"
+   ],
+   [
+    "VALUES(1),(1,2)"
+   ],
+   [
+    "SELECT * FROM (VALUES(1),(1,2))"
+   ],
+   [
+    "SELECT avg(DISTINCT a, b) FROM t"
+   ],
+   [
+    "SELECT group_concat(DISTINCT a, ',') FROM t"
+   ],
+   [
+    "SELECT min(DISTINCT a) OVER () FROM t"
+   ],
+   [
+    "SELECT a FROM t WINDOW w AS (), w AS ()"
+   ],
+   [
+    "SELECT sum(a) OVER w FROM t"
+   ],
+   [
+    "SELECT * FROM t ORDER BY zz"
+   ],
+   [
+    "SELECT * FROM t ORDER BY 0"
+   ],
+   [
+    "UPDATE t SET zz = 1"
+   ],
+   [
+    "UPDATE t SET a = 1, a = 2"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK(zz > 0))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (zz))"
+   ],
+   [
+    "CREATE TABLE sqlite_x(a)"
+   ],
+   [
+    "CREATE TABLE q AS SELECT zz"
+   ]
+  ]
+ },
+ {
+  "topic": "CHECK constraint names",
+  "setup": [],
+  "cases": [
+   [
+    "CREATE TABLE q(a CHECK( a  >  0 ))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0) CHECK(a<10))",
+    "INSERT INTO q VALUES(20)"
+   ],
+   [
+    "CREATE TABLE q(a CONSTRAINT c1 CHECK(a>0) CHECK(a<10))",
+    "INSERT INTO q VALUES(20)"
+   ],
+   [
+    "CREATE TABLE q(a CONSTRAINT c1 NOT NULL CHECK(a<10))",
+    "INSERT INTO q VALUES(20)"
+   ],
+   [
+    "CREATE TABLE q(a CONSTRAINT c1 CHECK(a>0), b CHECK(b>0))",
+    "INSERT INTO q VALUES(1,0)"
+   ],
+   [
+    "CREATE TABLE q(a, CONSTRAINT \"my ck\" CHECK(a>0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CONSTRAINT [x y] CHECK(a>0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK(a /* c */ > 0 -- d\n))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK((a>0)))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a NOT NULL CHECK(a>0))",
+    "INSERT INTO q VALUES(NULL)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0) NOT NULL)",
+    "INSERT INTO q VALUES(NULL)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0), b NOT NULL)",
+    "INSERT INTO q VALUES(0, NULL)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0), b UNIQUE)",
+    "INSERT INTO q VALUES(1, 1)",
+    "INSERT INTO q VALUES(0, 1)"
+   ],
+   [
+    "CREATE TABLE q(a)",
+    "ALTER TABLE q ADD COLUMN b CHECK(b > 1)",
+    "INSERT INTO q VALUES(1, 0)"
+   ],
+   [
+    "CREATE TABLE q(a)",
+    "ALTER TABLE q ADD COLUMN b CONSTRAINT bb CHECK(b > 1)",
+    "INSERT INTO q VALUES(1, 0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a > 0))",
+    "ALTER TABLE q RENAME COLUMN a TO z",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(\"A b\" CHECK(\"A b\" > 0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0)) STRICT",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CONSTRAINT k CHECK(a>0), CONSTRAINT k CHECK(a>5))",
+    "INSERT INTO q VALUES(3)"
+   ],
+   [
+    "CREATE TABLE q(a CONSTRAINT k PRIMARY KEY CHECK(a>0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CONSTRAINT k UNIQUE(a), CHECK(a>0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(\n  a > 0\n))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a > 0)\t)",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a > 0 AND\ta < 9))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK(a > 'é'))",
+    "INSERT INTO q VALUES('a')"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0))",
+    "CREATE TRIGGER tr AFTER INSERT ON q BEGIN SELECT 1; END",
+    "INSERT INTO q VALUES(0)"
+   ]
+  ]
+ },
+ {
+  "topic": "STRICT columns",
+  "setup": [
+   "CREATE TABLE s(i INT, n INTEGER, r REAL, t TEXT, b BLOB, a ANY) STRICT"
+  ],
+  "cases": [
+   [
+    "INSERT INTO s(i) VALUES('x')"
+   ],
+   [
+    "INSERT INTO s(i) VALUES(1.5)"
+   ],
+   [
+    "INSERT INTO s(i) VALUES(x'00')"
+   ],
+   [
+    "INSERT INTO s(n) VALUES('1x')"
+   ],
+   [
+    "INSERT INTO s(r) VALUES('x')"
+   ],
+   [
+    "INSERT INTO s(r) VALUES(x'01')"
+   ],
+   [
+    "INSERT INTO s(t) VALUES(1)"
+   ],
+   [
+    "INSERT INTO s(t) VALUES(x'01')"
+   ],
+   [
+    "INSERT INTO s(b) VALUES(1)"
+   ],
+   [
+    "INSERT INTO s(b) VALUES('x')"
+   ],
+   [
+    "INSERT INTO s(b) VALUES(1.5)"
+   ],
+   [
+    "INSERT INTO s(i) VALUES(1)",
+    "UPDATE s SET i = 'q'"
+   ],
+   [
+    "INSERT INTO s(i, t) VALUES('a', 2)"
+   ]
+  ]
+ },
+ {
+  "topic": "schema objects: names taken, kinds, targets and definitions",
+  "setup": [
+   "CREATE TABLE t(a INTEGER PRIMARY KEY, b)",
+   "CREATE INDEX ib ON t(b)",
+   "CREATE VIEW v AS SELECT * FROM t",
+   "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END"
+  ],
+  "cases": [
+   [
+    "CREATE TABLE ib(x)"
+   ],
+   [
+    "CREATE TABLE v(x)"
+   ],
+   [
+    "CREATE TABLE tr(x)"
+   ],
+   [
+    "CREATE INDEX t ON t(b)"
+   ],
+   [
+    "CREATE INDEX v ON t(b)"
+   ],
+   [
+    "CREATE INDEX tr ON t(b)"
+   ],
+   [
+    "CREATE VIEW t AS SELECT 1"
+   ],
+   [
+    "CREATE VIEW ib AS SELECT 1"
+   ],
+   [
+    "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TRIGGER t AFTER INSERT ON t BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TABLE T(x)"
+   ],
+   [
+    "CREATE TABLE \"t\"(x)"
+   ],
+   [
+    "CREATE INDEX IB ON t(b)"
+   ],
+   [
+    "CREATE VIEW V AS SELECT 1"
+   ],
+   [
+    "DROP INDEX t"
+   ],
+   [
+    "DROP INDEX v"
+   ],
+   [
+    "DROP TRIGGER nosuch"
+   ],
+   [
+    "DROP TRIGGER t"
+   ],
+   [
+    "DROP TABLE ib"
+   ],
+   [
+    "DROP VIEW ib"
+   ],
+   [
+    "DROP TABLE tr"
+   ],
+   [
+    "INSERT INTO v VALUES(1,2)"
+   ],
+   [
+    "INSERT INTO v SELECT 1,2"
+   ],
+   [
+    "DELETE FROM v WHERE a = 1"
+   ],
+   [
+    "UPDATE v SET b = 1"
+   ],
+   [
+    "INSERT INTO V VALUES(1, 2)"
+   ],
+   [
+    "INSERT INTO t(zz) VALUES(1)"
+   ],
+   [
+    "INSERT INTO t(a, zz) VALUES(1, 1)"
+   ],
+   [
+    "INSERT INTO t(zz, yy) VALUES(1, 1)"
+   ],
+   [
+    "INSERT INTO t(ZZ) VALUES(1)"
+   ],
+   [
+    "INSERT INTO t(\"zz\") VALUES(1)"
+   ],
+   [
+    "INSERT INTO t(a,b) VALUES('x', 1)"
+   ],
+   [
+    "INSERT INTO t VALUES(1.5, 1)"
+   ],
+   [
+    "UPDATE t SET a = 'x'"
+   ],
+   [
+    "INSERT INTO t VALUES(x'01', 1)"
+   ],
+   [
+    "CREATE TABLE q(a PRIMARY KEY, b PRIMARY KEY)"
+   ],
+   [
+    "CREATE TABLE q(a PRIMARY KEY, PRIMARY KEY(a))"
+   ],
+   [
+    "CREATE TABLE q(a, b, PRIMARY KEY(a), PRIMARY KEY(b))"
+   ],
+   [
+    "CREATE TABLE Q2(a PRIMARY KEY, b PRIMARY KEY)"
+   ],
+   [
+    "CREATE TABLE q(a TEXT PRIMARY KEY AUTOINCREMENT)"
+   ],
+   [
+    "CREATE TABLE q(a INT PRIMARY KEY AUTOINCREMENT)"
+   ],
+   [
+    "CREATE TABLE q(a INTEGER PRIMARY KEY AUTOINCREMENT) WITHOUT ROWID"
+   ],
+   [
+    "CREATE TABLE q(a) WITHOUT ROWID"
+   ],
+   [
+    "CREATE TABLE Qx(a) WITHOUT ROWID"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (zz))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (random() + zz))"
+   ],
+   [
+    "CREATE TABLE q(\"A b\" DEFAULT (zz))"
+   ],
+   [
+    "CREATE TRIGGER tr2 AFTER INSERT ON nosuch BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE INDEX i2 ON nosuch(a)"
+   ],
+   [
+    "CREATE INDEX i2 ON v(a)"
+   ],
+   [
+    "CREATE TRIGGER tr2 AFTER INSERT ON v BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TRIGGER tr2 INSTEAD OF INSERT ON t BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE INDEX i2 ON t(zz)"
+   ],
+   [
+    "CREATE INDEX i2 ON t(b, zz)"
+   ],
+   [
+    "ALTER TABLE v ADD COLUMN z"
+   ],
+   [
+    "ALTER TABLE ib RENAME TO z"
+   ]
+  ]
+ },
+ {
+  "topic": "CHECK names through quoting, ALTER and comments; STRICT names",
+  "setup": [],
+  "cases": [
+   [
+    "CREATE TABLE q(a, CHECK(a>0))",
+    "ALTER TABLE q ADD COLUMN b CHECK(b>0)",
+    "SELECT sql FROM sqlite_schema"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK(a>0))",
+    "ALTER TABLE q ADD COLUMN b CHECK(b>0)",
+    "INSERT INTO q VALUES(0,0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a > 0), b)",
+    "ALTER TABLE q RENAME COLUMN a TO \"z z\"",
+    "SELECT sql FROM sqlite_schema"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>5), CHECK(a>0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0), CHECK(a>5))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, b CHECK(b>0), CHECK(a>5))",
+    "INSERT INTO q VALUES(0, 0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK('x' = a))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK([a] > 0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK(`a` > 0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK('it''s' <> a))",
+    "INSERT INTO q VALUES('it''s')"
+   ],
+   [
+    "CREATE TABLE q(a, CONSTRAINT 'str' CHECK(a > 0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CONSTRAINT \"a\"\"b\" CHECK(a > 0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, CHECK(a>0), CHECK(a>5))"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0) CONSTRAINT k CHECK(a>5))",
+    "INSERT INTO q VALUES(3)"
+   ],
+   [
+    "CREATE TABLE q(a)",
+    "INSERT INTO q VALUES(0)",
+    "ALTER TABLE q ADD COLUMN b CHECK(b > 1)"
+   ],
+   [
+    "CREATE TABLE q(a)",
+    "INSERT INTO q VALUES(0)",
+    "ALTER TABLE q ADD COLUMN b NOT NULL DEFAULT 1 CHECK(b > 1)"
+   ],
+   [
+    "CREATE TABLE q(a)",
+    "INSERT INTO q VALUES(0)",
+    "ALTER TABLE q ADD COLUMN b CONSTRAINT nm CHECK(b > 1) DEFAULT 0"
+   ],
+   [
+    "CREATE TABLE q(a INTEGER PRIMARY KEY, b) STRICT",
+    "INSERT INTO q VALUES('x', 1)"
+   ],
+   [
+    "CREATE TABLE q(a INTEGER PRIMARY KEY, b) ",
+    "INSERT INTO q VALUES('x', 1)"
+   ],
+   [
+    "CREATE TABLE q(a int, b) STRICT"
+   ],
+   [
+    "CREATE TABLE q(a int, b any) STRICT",
+    "INSERT INTO q VALUES('x', 1)"
+   ],
+   [
+    "CREATE TABLE \"Q r\"(a int) STRICT",
+    "INSERT INTO \"Q r\" VALUES('x')"
+   ],
+   [
+    "CREATE TABLE q(\"A\"\"b\" int) STRICT",
+    "INSERT INTO q VALUES('x')"
+   ],
+   [
+    "CREATE TABLE q(a INTEGER PRIMARY KEY, b TEXT) STRICT",
+    "INSERT INTO q VALUES(1, 'a')",
+    "UPDATE q SET a = 'z'"
+   ],
+   [
+    "CREATE TABLE q(a TEXT PRIMARY KEY, b INT) STRICT, WITHOUT ROWID",
+    "INSERT INTO q VALUES(1, 'a')"
+   ]
+  ]
+ },
+ {
+  "topic": "schema object names as written",
+  "setup": [
+   "CREATE TABLE t(a INTEGER PRIMARY KEY, b)",
+   "CREATE INDEX ib ON t(b)",
+   "CREATE VIEW v AS SELECT * FROM t",
+   "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END"
+  ],
+  "cases": [
+   [
+    "CREATE INDEX \"ib\" ON t(b)"
+   ],
+   [
+    "CREATE INDEX [IB] ON t(b)"
+   ],
+   [
+    "CREATE TRIGGER \"tr\" AFTER INSERT ON t BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TRIGGER [TR] AFTER INSERT ON t BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TABLE [T](x)"
+   ],
+   [
+    "CREATE TABLE `t`(x)"
+   ],
+   [
+    "CREATE VIEW \"v\" AS SELECT 1"
+   ],
+   [
+    "CREATE VIEW [V] AS SELECT 1"
+   ],
+   [
+    "CREATE TABLE \"ib\"(x)"
+   ],
+   [
+    "CREATE INDEX \"T\" ON t(b)"
+   ],
+   [
+    "CREATE TABLE q AS SELECT 1"
+   ],
+   [
+    "CREATE TABLE t AS SELECT 1"
+   ],
+   [
+    "CREATE TABLE sqlite_master(x)"
+   ],
+   [
+    "CREATE TABLE sqlite_x(x)"
+   ],
+   [
+    "CREATE INDEX sqlite_i ON t(b)"
+   ],
+   [
+    "INSERT INTO T(zz) VALUES(1)"
+   ],
+   [
+    "INSERT INTO \"t\"(zz) VALUES(1)"
+   ],
+   [
+    "UPDATE t SET zz = 1"
+   ],
+   [
+    "UPDATE t SET b = 1, zz = 2"
+   ],
+   [
+    "INSERT INTO t(b) SELECT 1 FROM t WHERE zz"
+   ],
+   [
+    "INSERT INTO t(zz) SELECT 1"
+   ],
+   [
+    "INSERT INTO t(b, zz) VALUES(1)"
+   ],
+   [
+    "INSERT INTO t(b) VALUES(1, 2)"
+   ],
+   [
+    "INSERT INTO t VALUES(1)"
+   ],
+   [
+    "INSERT INTO t VALUES(1,2,3)"
+   ],
+   [
+    "INSERT INTO t VALUES(1,2),(3)"
+   ],
+   [
+    "INSERT INTO t SELECT 1"
+   ],
+   [
+    "INSERT INTO t(b) SELECT 1, 2"
+   ],
+   [
+    "INSERT INTO t DEFAULT VALUES"
+   ],
+   [
+    "INSERT INTO t(rowid, b) VALUES(5, 1)"
+   ],
+   [
+    "INSERT INTO t(oid) VALUES(5)"
+   ],
+   [
+    "DELETE FROM v"
+   ],
+   [
+    "UPDATE V SET a = 1"
+   ],
+   [
+    "INSERT INTO v DEFAULT VALUES"
+   ],
+   [
+    "REPLACE INTO v VALUES(1,2)"
+   ],
+   [
+    "ALTER TABLE t ADD COLUMN b"
+   ],
+   [
+    "ALTER TABLE t ADD COLUMN B"
+   ],
+   [
+    "ALTER TABLE t RENAME COLUMN zz TO y"
+   ],
+   [
+    "ALTER TABLE t RENAME COLUMN a TO b"
+   ],
+   [
+    "ALTER TABLE t DROP COLUMN zz"
+   ],
+   [
+    "ALTER TABLE t DROP COLUMN a"
+   ],
+   [
+    "ALTER TABLE t RENAME TO v"
+   ],
+   [
+    "ALTER TABLE t RENAME TO ib"
+   ],
+   [
+    "ALTER TABLE nosuch RENAME TO z"
+   ],
+   [
+    "ALTER TABLE t ADD COLUMN c PRIMARY KEY"
+   ],
+   [
+    "ALTER TABLE t ADD COLUMN c UNIQUE"
+   ],
+   [
+    "ALTER TABLE t ADD COLUMN c NOT NULL"
+   ]
+  ]
+ },
+ {
+  "topic": "function errors",
+  "setup": [
+   "CREATE TABLE t(a, b)",
+   "INSERT INTO t VALUES(1, 2)"
+  ],
+  "cases": [
+   [
+    "SELECT NoSuch(1)"
+   ],
+   [
+    "SELECT ABS()"
+   ],
+   [
+    "SELECT Abs(1, 2)"
+   ],
+   [
+    "SELECT \"abs\"(1, 2)"
+   ],
+   [
+    "SELECT SUM()"
+   ],
+   [
+    "SELECT Count(1, 2)"
+   ],
+   [
+    "SELECT a FROM t WHERE SUM(a) > 0"
+   ],
+   [
+    "SELECT a FROM t WHERE Count(*) > 0"
+   ],
+   [
+    "SELECT Row_Number()"
+   ],
+   [
+    "SELECT a FROM t WHERE row_number() OVER () > 0"
+   ],
+   [
+    "SELECT nosuch1(), nosuch2()"
+   ],
+   [
+    "SELECT abs(), nosuch()"
+   ],
+   [
+    "SELECT nosuch(), abs()"
+   ],
+   [
+    "SELECT zz, nosuch() FROM t"
+   ],
+   [
+    "SELECT nosuch(), zz FROM t"
+   ],
+   [
+    "SELECT nosuch(zz) FROM t"
+   ],
+   [
+    "SELECT abs(zz, 1) FROM t"
+   ],
+   [
+    "SELECT * FROM t WHERE nosuch(a)"
+   ],
+   [
+    "SELECT * FROM t ORDER BY nosuch(a)"
+   ],
+   [
+    "SELECT * FROM t GROUP BY nosuch(a)"
+   ],
+   [
+    "SELECT count(*) FROM t HAVING nosuch(1)"
+   ],
+   [
+    "INSERT INTO t VALUES(nosuch(), 1)"
+   ],
+   [
+    "UPDATE t SET a = nosuch()"
+   ],
+   [
+    "DELETE FROM t WHERE nosuch()"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(nosuch(a)))"
+   ],
+   [
+    "CREATE VIEW vv AS SELECT nosuch()"
+   ],
+   [
+    "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT nosuch(); END"
+   ],
+   [
+    "SELECT nosuch(*)"
+   ],
+   [
+    "SELECT abs(*)"
+   ],
+   [
+    "SELECT nosuch(DISTINCT a) FROM t"
+   ],
+   [
+    "SELECT sum(DISTINCT a, b) FROM t"
+   ],
+   [
+    "SELECT count(DISTINCT a, b) FROM t"
+   ],
+   [
+    "SELECT group_concat(DISTINCT a, ',') FROM t"
+   ],
+   [
+    "SELECT abs(a) FILTER (WHERE a) FROM t"
+   ],
+   [
+    "SELECT nosuch(a) OVER () FROM t"
+   ],
+   [
+    "SELECT abs(a) OVER () FROM t"
+   ],
+   [
+    "SELECT upper(a) OVER () FROM t"
+   ],
+   [
+    "SELECT min()"
+   ],
+   [
+    "SELECT max()"
+   ],
+   [
+    "SELECT min(1, 2)"
+   ],
+   [
+    "SELECT coalesce()"
+   ],
+   [
+    "SELECT concat()"
+   ],
+   [
+    "SELECT concat_ws(',')"
+   ],
+   [
+    "SELECT iif(1)"
+   ],
+   [
+    "SELECT iif(1, 2, 3, 4)"
+   ],
+   [
+    "SELECT iif(1, 2, 3, 4, 5)"
+   ],
+   [
+    "SELECT if(1,2)"
+   ],
+   [
+    "SELECT json_object(1)"
+   ],
+   [
+    "SELECT json_object('a', 1, 'b')"
+   ],
+   [
+    "SELECT json_array(1, 2)"
+   ],
+   [
+    "SELECT printf()"
+   ],
+   [
+    "SELECT format()"
+   ],
+   [
+    "SELECT char()"
+   ],
+   [
+    "SELECT likely()"
+   ],
+   [
+    "SELECT lag()"
+   ],
+   [
+    "SELECT lag(a, 1, 2, 3) OVER () FROM t"
+   ],
+   [
+    "SELECT ntile() OVER ()"
+   ],
+   [
+    "SELECT nth_value(a) OVER () FROM t"
+   ],
+   [
+    "SELECT json_group_object(a) FROM t"
+   ],
+   [
+    "SELECT string_agg(a) FROM t"
+   ],
+   [
+    "SELECT group_concat(a, ',', 1) FROM t"
+   ],
+   [
+    "SELECT median(a, b) FROM t"
+   ],
+   [
+    "SELECT percentile(a) FROM t"
+   ],
+   [
+    "SELECT total() FROM t"
+   ],
+   [
+    "SELECT count(a) FILTER (WHERE nosuch()) FROM t"
+   ],
+   [
+    "SELECT \"nosuch\"()"
+   ],
+   [
+    "SELECT [Nosuch]()"
+   ]
+  ]
+ },
+ {
+  "topic": "CHECK names after CONSTRAINT names and ALTER; constant DEFAULT",
+  "setup": [],
+  "cases": [
+   [
+    "CREATE TABLE q(a CONSTRAINT k NOT NULL, CHECK(a>0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a, b CONSTRAINT k NULL, CHECK(a>0))",
+    "INSERT INTO q VALUES(0, 0)"
+   ],
+   [
+    "CREATE TABLE q(a, b CONSTRAINT k NULL, CHECK(a>0), CHECK(a>5))",
+    "INSERT INTO q VALUES(3, 0)"
+   ],
+   [
+    "CREATE TABLE q(a, b CONSTRAINT k NULL, CONSTRAINT u UNIQUE(a), CHECK(a>0))",
+    "INSERT INTO q VALUES(0, 0)"
+   ],
+   [
+    "CREATE TABLE q(a CONSTRAINT k NULL, b CHECK(b>0))",
+    "INSERT INTO q VALUES(0, 0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a > 0))",
+    "ALTER TABLE q RENAME TO r",
+    "INSERT INTO r VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(q.a > 0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a > 0))",
+    "ALTER TABLE q ADD COLUMN \"b c\" CHECK(\"b c\" < 5)",
+    "INSERT INTO q VALUES(1, 9)"
+   ],
+   [
+    "create table Q(a check ( a>0 ))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0) /* x */)",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(/* lead */ a>0))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a>0\n-- tail\n))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a IN (1, 2)))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(a > ')'))",
+    "INSERT INTO q VALUES('(')"
+   ],
+   [
+    "CREATE TABLE q(a CHECK(\"a\" > 0 AND \"x)\" IS NULL))",
+    "INSERT INTO q VALUES(0)"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (?))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT abc)",
+    "INSERT INTO q DEFAULT VALUES",
+    "SELECT a FROM q"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (a))"
+   ],
+   [
+    "CREATE TABLE q(a, b DEFAULT (a + 1))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (1 + abs(-1)))",
+    "INSERT INTO q DEFAULT VALUES",
+    "SELECT a FROM q"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (\"a\"))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (\"zz\"))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (+zz))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (CASE WHEN 1 THEN zz END))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (x.a))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (EXISTS (SELECT 1)))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (1 IN (SELECT 1)))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (:p))"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (random()))",
+    "SELECT 1"
+   ],
+   [
+    "CREATE TABLE q(a DEFAULT (current_timestamp))",
+    "SELECT 1"
+   ]
+  ]
+ },
+ {
+  "topic": "DROP kinds and the order of errors across clauses",
+  "setup": [
+   "CREATE TABLE t(a INTEGER PRIMARY KEY, b)",
+   "CREATE VIEW v AS SELECT * FROM t",
+   "CREATE INDEX ib ON t(b)"
+  ],
+  "cases": [
+   [
+    "DROP VIEW T"
+   ],
+   [
+    "DROP VIEW \"t\""
+   ],
+   [
+    "DROP TABLE V"
+   ],
+   [
+    "DROP TABLE [v]"
+   ],
+   [
+    "DROP VIEW IF EXISTS t"
+   ],
+   [
+    "DROP TABLE IF EXISTS v"
+   ],
+   [
+    "DROP INDEX IF EXISTS t"
+   ],
+   [
+    "SELECT nosuch1(nosuch2())"
+   ],
+   [
+    "SELECT nosuch() + zz FROM t"
+   ],
+   [
+    "SELECT abs(1,2) + nosuch()"
+   ],
+   [
+    "SELECT abs(nosuch(), 2)"
+   ],
+   [
+    "SELECT zz + nosuch() FROM t"
+   ],
+   [
+    "SELECT nosuch(a), zz FROM t"
+   ],
+   [
+    "SELECT * FROM t WHERE nosuch() AND zz"
+   ],
+   [
+    "SELECT nosuch() FROM nosuchtable"
+   ],
+   [
+    "SELECT nosuch() FROM t WHERE zz"
+   ],
+   [
+    "SELECT sum(a) FROM t WHERE nosuch()"
+   ],
+   [
+    "SELECT a FROM t WHERE sum(a) AND zz"
+   ],
+   [
+    "SELECT count(*) FROM t GROUP BY nosuch()"
+   ],
+   [
+    "SELECT nosuch() FROM t ORDER BY zz"
+   ],
+   [
+    "SELECT a FROM t ORDER BY nosuch()"
+   ],
+   [
+    "SELECT nosuch() FROM t GROUP BY zz"
+   ],
+   [
+    "SELECT 1 FROM t WHERE nosuch() GROUP BY zz"
+   ],
+   [
+    "SELECT (SELECT nosuch())"
+   ],
+   [
+    "SELECT (SELECT zz) FROM t WHERE nosuch()"
+   ],
+   [
+    "INSERT INTO v(a) VALUES(1)"
+   ],
+   [
+    "INSERT INTO t(zz) SELECT nosuch()"
+   ],
+   [
+    "DELETE FROM v WHERE nosuch()"
+   ],
+   [
+    "CREATE INDEX i2 ON v(nosuch)"
+   ],
+   [
+    "CREATE TRIGGER tr2 BEFORE INSERT ON v BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TRIGGER tr2 INSTEAD OF UPDATE ON t BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TRIGGER tr2 INSTEAD OF DELETE ON nosuch BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TRIGGER tr2 AFTER INSERT ON \"nosuch\" BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE INDEX i2 ON [NoSuch](a)"
+   ]
+  ]
+ },
+ {
+  "topic": "column names, row values, joins, HAVING, parameters, JSON paths",
+  "setup": [
+   "CREATE TABLE t(a, b)",
+   "INSERT INTO t VALUES(1, 2)",
+   "CREATE TABLE p(a, c)"
+  ],
+  "cases": [
+   [
+    "SELECT ZZ FROM t"
+   ],
+   [
+    "SELECT t.ZZ FROM t"
+   ],
+   [
+    "SELECT T.zz FROM t"
+   ],
+   [
+    "SELECT X.a FROM t"
+   ],
+   [
+    "SELECT \"ZZ\" FROM t"
+   ],
+   [
+    "SELECT t.\"zz\" FROM t"
+   ],
+   [
+    "SELECT [zz] FROM t"
+   ],
+   [
+    "SELECT `zz` FROM t"
+   ],
+   [
+    "SELECT \"zz\" FROM t WHERE 0"
+   ],
+   [
+    "SELECT a FROM t, p"
+   ],
+   [
+    "SELECT A FROM t, p"
+   ],
+   [
+    "SELECT \"A\" FROM t, p"
+   ],
+   [
+    "SELECT (1,2)"
+   ],
+   [
+    "SELECT (1,2) = (1,2,3)"
+   ],
+   [
+    "SELECT (1,2) IN (SELECT 1)"
+   ],
+   [
+    "SELECT (1,2) IN (SELECT 1,2,3)"
+   ],
+   [
+    "SELECT (1,2) IN ((1,2,3))"
+   ],
+   [
+    "SELECT (1,2) IN (1,2)"
+   ],
+   [
+    "SELECT 1 IN (SELECT 1,2)"
+   ],
+   [
+    "SELECT (SELECT 1,2,3)"
+   ],
+   [
+    "SELECT (1,2) = (SELECT 1)"
+   ],
+   [
+    "SELECT (1,2) = (SELECT 1,2,3)"
+   ],
+   [
+    "SELECT * FROM t WHERE (a, b) = 1"
+   ],
+   [
+    "SELECT * FROM t WHERE (a, b) = (SELECT 1)"
+   ],
+   [
+    "SELECT (1,2) + 1"
+   ],
+   [
+    "SELECT abs((1,2))"
+   ],
+   [
+    "SELECT (1,2) IS NULL"
+   ],
+   [
+    "SELECT CASE (1,2) WHEN 1 THEN 1 END"
+   ],
+   [
+    "SELECT EXISTS (SELECT 1,2)"
+   ],
+   [
+    "SELECT * FROM t NATURAL JOIN p ON 1"
+   ],
+   [
+    "SELECT * FROM t NATURAL JOIN p USING (a)"
+   ],
+   [
+    "SELECT * FROM t JOIN p USING (zz)"
+   ],
+   [
+    "SELECT * FROM t JOIN p USING (c)"
+   ],
+   [
+    "SELECT a FROM t HAVING a > 0"
+   ],
+   [
+    "SELECT a FROM t HAVING count(*) > 0"
+   ],
+   [
+    "SELECT ?1000000"
+   ],
+   [
+    "SELECT ?0"
+   ],
+   [
+    "SELECT ?32767"
+   ],
+   [
+    "SELECT json_extract('{}', 'a')"
+   ],
+   [
+    "SELECT json_set('{}', 'a', 1)"
+   ],
+   [
+    "SELECT json_set('{}', '$.a')"
+   ],
+   [
+    "SELECT json_insert('{}')"
+   ],
+   [
+    "SELECT json_remove('{}', 'x')"
+   ],
+   [
+    "SELECT '{}' -> 'a['"
+   ],
+   [
+    "SELECT json_array_length('[]', 'x')"
+   ],
+   [
+    "SELECT json_type('{}', 'x')"
+   ],
+   [
+    "SELECT json('x')"
+   ],
+   [
+    "SELECT json_extract('x', '$')"
+   ],
+   [
+    "SELECT '[1' -> '$'"
+   ],
+   [
+    "SELECT json_object(1, 2)"
+   ],
+   [
+    "SELECT json_group_object(1, 2) FROM t"
+   ],
+   [
+    "SELECT json_patch('x', '{}')"
+   ],
+   [
+    "SELECT * FROM t WHERE a = nosuch()"
+   ],
+   [
+    "SELECT nosuch() FROM t WHERE zz"
+   ],
+   [
+    "SELECT abs(nosuch(), zz) FROM t"
+   ],
+   [
+    "SELECT abs(1, nosuch()) FROM t"
+   ],
+   [
+    "SELECT nosuch(sum(a)) FROM t"
+   ],
+   [
+    "SELECT nosuch(row_number() OVER ()) FROM t"
+   ],
+   [
+    "SELECT sum(nosuch()) FROM t"
+   ],
+   [
+    "SELECT nosuch((SELECT zz)) FROM t"
+   ],
+   [
+    "SELECT nosuch(), (SELECT zz)"
+   ],
+   [
+    "SELECT abs(*)"
+   ],
+   [
+    "SELECT nosuch(*)"
+   ]
+  ]
+ },
+ {
+  "topic": "which function error a walk reports",
+  "setup": [
+   "CREATE TABLE t(a, b)",
+   "INSERT INTO t VALUES(1, 2)"
+  ],
+  "cases": [
+   [
+    "SELECT nosuch(1) + abs()"
+   ],
+   [
+    "SELECT abs() + nosuch(1)"
+   ],
+   [
+    "SELECT abs(lower())"
+   ],
+   [
+    "SELECT nosuch(abs())"
+   ],
+   [
+    "SELECT nosuch1(nosuch2())"
+   ],
+   [
+    "SELECT nosuch1(1) + nosuch2(1)"
+   ],
+   [
+    "SELECT abs(1, nosuch())"
+   ],
+   [
+    "SELECT abs(nosuch(), 1)"
+   ],
+   [
+    "SELECT a FROM t WHERE nosuch(sum(a))"
+   ],
+   [
+    "SELECT a FROM t WHERE sum(nosuch())"
+   ],
+   [
+    "SELECT a FROM t WHERE sum(a) + nosuch()"
+   ],
+   [
+    "SELECT a FROM t WHERE nosuch() + sum(a)"
+   ],
+   [
+    "SELECT a FROM t WHERE sum(a) + abs()"
+   ],
+   [
+    "SELECT a FROM t WHERE abs() + sum(a)"
+   ],
+   [
+    "SELECT abs(a) OVER () + nosuch() FROM t"
+   ],
+   [
+    "SELECT nosuch() + abs(a) OVER () FROM t"
+   ],
+   [
+    "SELECT nosuch(abs(a) OVER ()) FROM t"
+   ],
+   [
+    "SELECT abs(nosuch()) OVER () FROM t"
+   ],
+   [
+    "SELECT nosuch() + zz FROM t"
+   ],
+   [
+    "SELECT zz + nosuch() FROM t"
+   ],
+   [
+    "SELECT abs() + zz FROM t"
+   ],
+   [
+    "SELECT zz + abs() FROM t"
+   ],
+   [
+    "SELECT zz1 + zz2 FROM t"
+   ],
+   [
+    "SELECT CASE WHEN nosuch() THEN abs() END"
+   ],
+   [
+    "SELECT nosuch() IN (abs())"
+   ],
+   [
+    "SELECT abs() BETWEEN nosuch() AND 1"
+   ],
+   [
+    "SELECT row_number() + nosuch() FROM t"
+   ],
+   [
+    "SELECT nosuch() + row_number() FROM t"
+   ],
+   [
+    "SELECT json_object(1) + nosuch()"
+   ],
+   [
+    "SELECT nosuch() + json_object(1)"
+   ]
+  ]
+ },
+ {
+  "topic": "where a walk stops after a function error",
+  "setup": [
+   "CREATE TABLE t(a, b)",
+   "INSERT INTO t VALUES(1, 2)"
+  ],
+  "cases": [
+   [
+    "SELECT abs(1, zz) FROM t"
+   ],
+   [
+    "SELECT abs(1, 2, nosuch())"
+   ],
+   [
+    "SELECT abs(1, nosuch(), 2)"
+   ],
+   [
+    "SELECT abs(nosuch(), 2, 3)"
+   ],
+   [
+    "SELECT lower(1, nosuch())"
+   ],
+   [
+    "SELECT nosuch1(1, nosuch2())"
+   ],
+   [
+    "SELECT nosuch1(nosuch2(), 1)"
+   ],
+   [
+    "SELECT abs(a, nosuch()) FROM t"
+   ],
+   [
+    "SELECT abs(1 + 1, nosuch())"
+   ],
+   [
+    "SELECT abs('x', nosuch())"
+   ],
+   [
+    "SELECT abs(NULL, nosuch())"
+   ],
+   [
+    "SELECT abs(1, nosuch(), nosuch2())"
+   ],
+   [
+    "SELECT abs(1, lower())"
+   ],
+   [
+    "SELECT abs(lower(), 1)"
+   ],
+   [
+    "SELECT 1 + nosuch()"
+   ],
+   [
+    "SELECT coalesce(1, nosuch())"
+   ],
+   [
+    "SELECT ifnull(1, nosuch())"
+   ],
+   [
+    "SELECT max(1, nosuch())"
+   ],
+   [
+    "SELECT iif(1, 2, nosuch())"
+   ],
+   [
+    "SELECT abs(2, nosuch())"
+   ],
+   [
+    "SELECT abs(0, nosuch())"
+   ],
+   [
+    "SELECT abs(-1, nosuch())"
+   ],
+   [
+    "SELECT substr(1, 2, 3, nosuch())"
+   ],
+   [
+    "SELECT substr(1, nosuch())"
+   ]
+  ]
+ },
+ {
+  "topic": "subqueries, JSON argument counts, VALUES and compounds",
+  "setup": [
+   "CREATE TABLE t(a, b)",
+   "INSERT INTO t VALUES(1, 2)"
+  ],
+  "cases": [
+   [
+    "SELECT zz IN (SELECT nosuch())"
+   ],
+   [
+    "SELECT nosuch() IN (SELECT zz)"
+   ],
+   [
+    "SELECT zz IN (SELECT 1, 2) FROM t"
+   ],
+   [
+    "SELECT (zz, 1) IN (SELECT 1) FROM t"
+   ],
+   [
+    "SELECT nosuch(1 IN (SELECT zz))"
+   ],
+   [
+    "SELECT nosuch(EXISTS (SELECT zz))"
+   ],
+   [
+    "SELECT abs(1, (SELECT zz))"
+   ],
+   [
+    "SELECT abs((SELECT zz), 1)"
+   ],
+   [
+    "SELECT json_set('{}', '$.a')"
+   ],
+   [
+    "SELECT json_insert('{}', '$.a')"
+   ],
+   [
+    "SELECT json_replace('{}', '$.a')"
+   ],
+   [
+    "SELECT jsonb_set('{}', '$.a')"
+   ],
+   [
+    "SELECT jsonb_insert('{}', '$.a')"
+   ],
+   [
+    "SELECT json_array_insert('[]', '$[0]')"
+   ],
+   [
+    "SELECT json_set('{}')"
+   ],
+   [
+    "SELECT json_remove('{}')"
+   ],
+   [
+    "SELECT json_array_length()"
+   ],
+   [
+    "SELECT json()"
+   ],
+   [
+    "SELECT json_object('a')"
+   ],
+   [
+    "SELECT jsonb_object('a')"
+   ],
+   [
+    "SELECT '{}' -> ''"
+   ],
+   [
+    "SELECT '{}' ->> ''"
+   ],
+   [
+    "SELECT json_extract('{}', '')"
+   ],
+   [
+    "SELECT json_extract('{}', 'it''s')"
+   ],
+   [
+    "SELECT * FROM json_each('{}', 'x')"
+   ],
+   [
+    "SELECT * FROM json_tree('{}', 'x')"
+   ],
+   [
+    "SELECT * FROM json_each('[1]', '$[x]')"
+   ],
+   [
+    "VALUES(1),(1,2)"
+   ],
+   [
+    "SELECT * FROM (VALUES(1),(1,2))"
+   ],
+   [
+    "INSERT INTO t VALUES(1,2),(1)"
+   ],
+   [
+    "VALUES(1,2),(3)"
+   ],
+   [
+    "SELECT 1 UNION ALL SELECT 1, 2"
+   ],
+   [
+    "SELECT 1 UNION SELECT 1, 2"
+   ],
+   [
+    "SELECT 1 INTERSECT SELECT 1, 2"
+   ],
+   [
+    "SELECT 1 EXCEPT SELECT 1, 2"
+   ],
+   [
+    "INSERT INTO t VALUES(1)"
+   ],
+   [
+    "INSERT INTO t VALUES(1, 2, 3)"
+   ],
+   [
+    "INSERT INTO t(a) VALUES(1, 2)"
+   ],
+   [
+    "INSERT INTO t SELECT 1"
+   ],
+   [
+    "INSERT INTO t(a) SELECT 1, 2"
+   ],
+   [
+    "SELECT ?99999999999999999999"
+   ]
+  ]
+ },
+ {
+  "topic": "f(*) as a call without arguments; window calls of a count SQLite lacks",
+  "setup": [
+   "CREATE TABLE t(a)",
+   "INSERT INTO t VALUES(1), (NULL)"
+  ],
+  "cases": [
+   [
+    "SELECT row_number(*) OVER () FROM t"
+   ],
+   [
+    "SELECT rank(*) OVER (ORDER BY a) FROM t"
+   ],
+   [
+    "SELECT json_object(*), json_array(*)"
+   ],
+   [
+    "SELECT changes(*)"
+   ],
+   [
+    "SELECT count(*) FROM t"
+   ],
+   [
+    "SELECT abs(*)"
+   ],
+   [
+    "SELECT sum(*) FROM t"
+   ],
+   [
+    "SELECT total(*) FROM t"
+   ],
+   [
+    "SELECT nosuch(*)"
+   ],
+   [
+    "SELECT row_number(*) FROM t"
+   ],
+   [
+    "SELECT sum(*) FILTER (WHERE 1) FROM t"
+   ],
+   [
+    "SELECT ntile(*) OVER () FROM t"
+   ],
+   [
+    "SELECT sum(*) OVER () FROM t"
+   ],
+   [
+    "SELECT abs(*) OVER () FROM t"
+   ],
+   [
+    "SELECT Abs(1, 2) OVER () FROM t"
+   ],
+   [
+    "SELECT min() OVER () FROM t"
+   ],
+   [
+    "SELECT max(a, 1, 2) OVER () FROM t"
+   ],
+   [
+    "SELECT count(1, 2) OVER () FROM t"
+   ],
+   [
+    "SELECT group_concat() OVER () FROM t"
+   ],
+   [
+    "SELECT lag() OVER () FROM t"
+   ],
+   [
+    "SELECT row_number(1) OVER () FROM t"
+   ],
+   [
+    "SELECT nosuch(*) OVER () FROM t"
+   ]
+  ]
+ }
+]

@@ -464,8 +464,10 @@ fn validate_grouped_selection(
   let grouped = !select.groups.is_empty() ||
     select.projections.any(p => aggregate(p.expression))
   if !grouped {
-    guard select.having is Literal(Integer(1L)) &&
-      !select.orders.any(o => aggregate(o.expression)) else {
+    guard select.having is Literal(Integer(1L)) else {
+      fail("HAVING clause on a non-aggregate query")
+    }
+    guard !select.orders.any(o => aggregate(o.expression)) else {
       fail("unsupported SQL: aggregate context outside aggregate SELECT")
     }
     return

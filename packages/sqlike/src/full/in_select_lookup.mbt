@@ -97,7 +97,7 @@ fn in_select_metadata(
   let source = if row { select } else { subquery_metadata_selection(select) }
   let right = selection_template(source, ctx.nested())
   guard fields.length() == right.length() else {
-    fail("row value size mismatch")
+    fail(sub_select_width(right.length(), fields.length()))
   }
   {
     expression: e,

@@ -40,15 +40,15 @@ fn sqlite_misuse(message : String) -> SqliteError {
 
 ///|
 fn interface_error(message : String) -> SqliteError {
-  let extended = if message.contains("UNIQUE constraint") {
+  let extended = if message.has_prefix("UNIQUE constraint failed") {
     Some(ExtendedCode::ConstraintUnique)
-  } else if message.contains("NOT NULL constraint") {
+  } else if message.has_prefix("NOT NULL constraint failed") {
     Some(ExtendedCode::ConstraintNotNull)
-  } else if message.contains("CHECK constraint") {
+  } else if message.has_prefix("CHECK constraint failed") {
     Some(ExtendedCode::ConstraintCheck)
-  } else if message.contains("datatype constraint") {
+  } else if message.has_prefix("cannot store ") {
     Some(ExtendedCode::ConstraintDatatype)
-  } else if message.contains("FOREIGN KEY constraint") {
+  } else if message.has_prefix("FOREIGN KEY constraint failed") {
     Some(ExtendedCode::ConstraintForeignKey)
   } else {
     None

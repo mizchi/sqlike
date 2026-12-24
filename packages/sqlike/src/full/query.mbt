@@ -2030,6 +2030,8 @@ fn selection_source_context(
   parts~ : SourceParts? = None,
   keep~ : Ref[SourceParts?] = Ref(None),
 ) -> Evaluation raise SqlError {
+  let outer = prepare_isolate()
+  defer prepare_restore(outer)
   guard context.depth <= 16 else { fail("SQL query recursion limit") }
   let ctes : Map[String, Relation] = match parts {
     Some(parts) => parts.ctes
@@ -2114,6 +2116,9 @@ fn selection_template(
   resolved~ : Bool = false,
   parts~ : SourceParts? = None,
 ) -> Environment raise SqlError {
+  // A subquery's expressions resolve apart from the expression holding it.
+  let outer = prepare_isolate()
+  defer prepare_restore(outer)
   let keep = Ref(parts)
   let select = if resolved {
     select

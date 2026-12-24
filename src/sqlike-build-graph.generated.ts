@@ -287,6 +287,7 @@ export const sqlikeBuildGraph = {
         "compound.mbt",
         "cte.mbt",
         "data.mbt",
+        "error_text.mbt",
         "evaluate.mbt",
         "execute.mbt",
         "experimental_rows.mbt",

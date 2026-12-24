@@ -61,7 +61,7 @@ try {
         foreignKeyActions: !js
           .toString()
           .includes("foreign key cascade depth limit"),
-        strictTypeChecks: !js.toString().includes("datatype constraint failed"),
+        strictTypeChecks: !js.toString().includes('" value in "'),
         usingJoin: !js.toString().includes("cannot join using column"),
         primaryKeyMap: !js.toString().includes("primary__value__key("),
         sqlJson: !js.toString().includes("json__call("),

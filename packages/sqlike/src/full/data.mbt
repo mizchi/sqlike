@@ -88,7 +88,7 @@ fn execute_data_statement(
       guard CAP_STATEMENT_DELETE else {
         fail("catalog capability disabled: delete")
       }
-      let table = get_table(store, name)
+      let table = dml_table(store, name)
       let with_triggers = store.objects.any(o => {
         o.kind == "trigger" &&
         matches_identifier(o.table, identifier(table.name))

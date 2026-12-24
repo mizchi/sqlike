@@ -329,7 +329,7 @@ test("statement preparation rejects unknown RETURNING/UPSERT expressions even wi
     "INSERT INTO t VALUES(1,'x') ON CONFLICT(id) DO UPDATE SET v=missing_column",
     "INSERT INTO t VALUES(1,'x') RETURNING unknown(v)",
   ]) {
-    assert.throws(() => db.run(sql), /unsupported|no such column/, sql);
+    assert.throws(() => db.run(sql), /no such (function|column)/, sql);
     assert.equal(db.dump(), before, sql);
   }
 });

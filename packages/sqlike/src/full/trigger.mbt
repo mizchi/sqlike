@@ -252,14 +252,14 @@ fn prepare_write_program(
           }
           prepare_insert_program(
             store,
-            get_table(store, insertion.table),
+            dml_table(store, insertion.table),
             insertion,
             seen,
             nested=true,
           )
         }
         PreparedUpdate(name, setters, _, _) => {
-          let target = get_table(store, name)
+          let target = dml_table(store, name)
           let names = setters.map(p => p.0)
           prepare_write_program(
             store,
@@ -273,7 +273,7 @@ fn prepare_write_program(
         PreparedDelete(name, _, _) =>
           prepare_write_program(
             store,
-            get_table(store, name),
+            dml_table(store, name),
             DeleteRows,
             [],
             seen,

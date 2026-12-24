@@ -519,9 +519,10 @@ fn check_row(
   }
   if !table.checks.is_empty() {
     let ctx = evaluation(store, params, row_environment(table, row, table.name))
-    for check in table.checks {
+    for i, check in table.checks {
       if !check_passes(check, ctx) {
-        fail("CHECK constraint failed: " + table.name)
+        let name = check_constraint_name(table.sql, i).unwrap_or(table.name)
+        fail("CHECK constraint failed: " + name)
       }
     }
   }
@@ -759,7 +760,7 @@ fn finish_updated_row(
 ) -> StoredRow raise SqlError {
   let id = if ipk >= 0 {
     guard values[ipk] is Integer(id) else {
-      fail("datatype mismatch: INTEGER PRIMARY KEY")
+      fail("datatype mismatch")
     }
     id
   } else {
@@ -986,13 +987,13 @@ fn insert_rows(
   guard stmt.values.all(row => row.length() == stmt.values[0].length()) else {
     fail("all VALUES must have the same number of terms")
   }
-  let table = get_table(store, stmt.table)
+  let table = dml_table(store, stmt.table)
   // A table the statement's programs did not name reads its counter here.
   sequence_register(store, table)
   let columns = if stmt.columns.is_empty() {
     insert_columns(table)
   } else {
-    stmt.columns.map(n => insertion_column(table, n))
+    stmt.columns.map(n => insertion_column(table, n, written=stmt.table))
   }
   guard columns.length() ==
     columns.filter(i => columns.filter(j => i == j).length() == 1).length() else {
@@ -1190,11 +1191,11 @@ fn insert_rows(
     }
     let id = if !(explicit_id is Null) {
       let explicit_id = apply_affinity(explicit_id, "integer")
-      guard explicit_id is Integer(n) else { fail("datatype mismatch: rowid") }
+      guard explicit_id is Integer(n) else { fail("datatype mismatch") }
       n
     } else if ipk >= 0 && !(values[ipk] is Null) {
       guard values[ipk] is Integer(n) else {
-        fail("datatype mismatch: INTEGER PRIMARY KEY")
+        fail("datatype mismatch")
       }
       n
     } else {
@@ -1807,6 +1808,7 @@ fn schema_name_available(
   kind : String,
   name : String,
   optional : Bool,
+  sql~ : String = "",
 ) -> Bool raise SqlError {
   guard !identifier(name).has_prefix("sqlite_") else {
     fail("object name reserved for internal use: " + name)
@@ -1829,7 +1831,7 @@ fn schema_name_available(
   let same_kind = existing == kind ||
     (["table", "view"].contains(kind) && ["table", "view"].contains(existing))
   guard optional && same_kind else {
-    fail("schema object already exists: " + name)
+    fail(schema_exists_message(kind, existing, name, sql))
   }
   false
 }
@@ -1869,7 +1871,13 @@ fn execute_statement(
     CreateTable(table, optional) => {
       validate_table_features(table)
       validate_generated_table(store, table)
-      if schema_name_available(store, "table", table.name, optional) {
+      if schema_name_available(
+          store,
+          "table",
+          table.name,
+          optional,
+          sql=table.sql,
+        ) {
         // Resolve every constraint expression before installing the table.
         let template = row_environment(
           table,
@@ -1903,10 +1911,28 @@ fn execute_statement(
         Some(t) if identifier(t.name).has_prefix("sqlite_") => Some(t.name)
         _ => None
       }
+      // `sqlite3SrcListLookup` of the target, fixed to the main schema.
+      let view = store.objects.any(o => {
+        o.kind == "view" && identifier(o.name) == identifier(object.table)
+      })
+      if object.kind == "index" || object.kind == "trigger" {
+        guard view || sequence_lookup(store, object.table) is Some(_) else {
+          fail("no such table: main." + object.table)
+        }
+      }
       if object.kind == "index" && system is Some(name) {
         fail("table \{name} may not be indexed")
       }
-      if schema_name_available(store, object.kind, object.name, optional) {
+      if object.kind == "index" && view {
+        fail("views may not be indexed")
+      }
+      if schema_name_available(
+          store,
+          object.kind,
+          object.name,
+          optional,
+          sql=object.sql,
+        ) {
         if object.kind == "index" {
           let table = get_table(store, object.table)
           validate_index_definition(store, table, object)
@@ -1938,10 +1964,25 @@ fn execute_statement(
             }
           }
         } else if object.kind == "trigger" {
-          let table = get_table(store, object.table)
           guard system is None else {
             fail("cannot create trigger on system table")
           }
+          // `sqlite3BeginTrigger`: INSTEAD OF only, and only, on a view.
+          let timing = match object.trigger {
+            Some(t) => t.timing
+            None => ""
+          }
+          if view && timing != "instead" {
+            fail(
+              "cannot create \{timing.to_upper()} trigger on view: " +
+              object.table,
+            )
+          }
+          guard view || timing != "instead" else {
+            fail("cannot create INSTEAD OF trigger on table: " + object.table)
+          }
+          guard !view else { fail("unsupported INSTEAD OF trigger") }
+          let table = get_table(store, object.table)
           validate_trigger_metadata(table, object)
           store.objects.push(object)
         } else {
@@ -1957,13 +1998,19 @@ fn execute_statement(
         is_sequence_table(table) {
         fail("table \{table.name} may not be dropped")
       }
-      guard !(kind == "table" &&
-        store.objects.any(o => {
-          o.kind == "view" && identifier(o.name) == identifier(name)
-        })) &&
-        !(kind == "view" &&
-        store.tables.any(t => identifier(t.name) == identifier(name))) else {
-        fail("use DROP TABLE/VIEW for the object's actual kind: " + name)
+      // `sqlite3DropTable` names the object as the schema stores it.
+      if kind == "table" {
+        for o in store.objects {
+          if o.kind == "view" && identifier(o.name) == identifier(name) {
+            fail("use DROP VIEW to delete view " + o.name)
+          }
+        }
+      } else if kind == "view" {
+        for t in store.tables {
+          if identifier(t.name) == identifier(name) {
+            fail("use DROP TABLE to delete table " + t.name)
+          }
+        }
       }
       if kind == "table" {
         let tables = store.tables.filter(t => {

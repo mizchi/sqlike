@@ -79,8 +79,7 @@ fn public_error_json(error : Error) -> Json {
     json is Object(fields) {
     fields["code"] = "SQLITE_CONSTRAINT_TRIGGER"
   }
-  if public_error(error).contains("datatype constraint") &&
-    json is Object(fields) {
+  if public_error(error).has_prefix("cannot store ") && json is Object(fields) {
     fields["code"] = "SQLITE_CONSTRAINT_DATATYPE"
   }
   json

@@ -1,7 +1,57 @@
 ///|
 /// Resolve names and reject unsupported expressions before changing any row.
 /// This phase does not execute scalar functions (an empty result may skip them).
+/// As in `resolveExprStep`, a function's error waits for the rest of the
+/// expression, whose own resolution errors replace it.
 fn prepare_expression(
+  e : Expr,
+  ctx : Evaluation,
+  aggregates : Bool,
+  windows : Bool,
+) -> Unit raise SqlError {
+  if CAP_CATALOG_SPECIALIZED {
+    prepare_expression_step(e, ctx, aggregates, windows)
+    return
+  }
+  if prepare_depth.val > 0 {
+    // `resolveExprStep` stops at any other node once an error is recorded,
+    // after it resolves the SELECT of a subquery.
+    if pending_function_error.val is Some(_) && walk_stops_at(e) {
+      match e {
+        InSelect(_, select) | ScalarSelect(select) | Exists(select) =>
+          if CAP_EXPRESSION_SUBQUERY {
+            ignore(selection_template(select, ctx.nested()))
+          }
+        _ => ()
+      }
+      raise SqlError(prepare_abort)
+    }
+    prepare_expression_step(e, ctx, aggregates, windows)
+    return
+  }
+  prepare_depth.val = 1
+  pending_function_error.val = None
+  prepare_expression_step(e, ctx, aggregates, windows) catch {
+    error => {
+      prepare_depth.val = 0
+      let pending = pending_function_error.val
+      pending_function_error.val = None
+      match (pending, error) {
+        (Some(message), SqlError(raised)) if raised == prepare_abort ||
+          !resolution_error(raised) => fail(message)
+        _ => raise error
+      }
+    }
+  }
+  prepare_depth.val = 0
+  if pending_function_error.val is Some(message) {
+    pending_function_error.val = None
+    fail(message)
+  }
+}
+
+///|
+fn prepare_expression_step(
   e : Expr,
   ctx : Evaluation,
   aggregates : Bool,
@@ -65,8 +115,9 @@ fn prepare_expression(
         (row_value_expression(a) || row_value_expression(b)) {
         guard comparison_operator(op) else { fail("row value misused") }
         let width = prepare_row_value(a, ctx, aggregates, windows)
-        guard prepare_row_value(b, ctx, aggregates, windows) == width else {
-          fail("row value size mismatch")
+        guard prepare_row_value(b, ctx, aggregates, windows, expected=width) ==
+          width else {
+          fail("row value misused")
         }
         return
       }
@@ -86,9 +137,11 @@ fn prepare_expression(
       if CAP_EXPRESSION_BETWEEN {
         if FEATURE_ROW_VALUES && row_value_expression(e) {
           let width = prepare_row_value(e, ctx, aggregates, windows)
-          guard prepare_row_value(a, ctx, aggregates, windows) == width &&
-            prepare_row_value(b, ctx, aggregates, windows) == width else {
-            fail("row value size mismatch")
+          guard prepare_row_value(a, ctx, aggregates, windows, expected=width) ==
+            width &&
+            prepare_row_value(b, ctx, aggregates, windows, expected=width) ==
+            width else {
+            fail("row value misused")
           }
           return
         }
@@ -103,9 +156,15 @@ fn prepare_expression(
         if FEATURE_ROW_VALUES && base is Some(e) && row_value_expression(e) {
           let width = prepare_row_value(e, ctx, aggregates, windows)
           for (condition, value) in arms {
-            guard prepare_row_value(condition, ctx, aggregates, windows) ==
+            guard prepare_row_value(
+                condition,
+                ctx,
+                aggregates,
+                windows,
+                expected=width,
+              ) ==
               width else {
-              fail("row value size mismatch")
+              fail("row value misused")
             }
             prepare_expression(value, ctx, aggregates, windows)
           }
@@ -126,25 +185,23 @@ fn prepare_expression(
     InSelect(value, select) =>
       if CAP_EXPRESSION_SUBQUERY && CAP_QUERY_IN_SELECT {
         validate_runtime_query_part("inSelect")
+        // `resolveExprStep` resolves the SELECT before the left operand.
         if FEATURE_ROW_VALUES && row_value_expression(value) {
+          let columns = row_select_metadata(select, ctx).length()
           let width = prepare_row_value(value, ctx, aggregates, windows)
-          guard row_select_metadata(select, ctx).length() == width else {
-            fail("row value size mismatch")
-          }
+          guard columns == width else { fail(sub_select_width(columns, width)) }
           return
         }
+        let columns = selection_template(select, ctx.nested()).length()
         prepare_expression(value, ctx, aggregates, windows)
-        guard selection_template(select, ctx.nested()).length() == 1 else {
-          fail("sub-select returns more than one column")
-        }
+        guard columns == 1 else { fail(sub_select_width(columns, 1)) }
       } else {
         fail("catalog capability disabled: query inSelect")
       }
     ScalarSelect(select) =>
       if CAP_EXPRESSION_SUBQUERY {
-        guard selection_template(select, ctx.nested()).length() == 1 else {
-          fail("sub-select returns more than one column")
-        }
+        let columns = selection_template(select, ctx.nested()).length()
+        guard columns == 1 else { fail(sub_select_width(columns, 1)) }
       } else {
         fail("catalog capability disabled: expression subquery")
       }
@@ -157,7 +214,16 @@ fn prepare_expression(
     Window(name, args, partitions, orders, frame) => {
       guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
       if window_reference_parts(frame) is Some((target, _)) {
-        guard windows else { fail("misuse of window function: " + name) }
+        guard windows else {
+          defer_function_error(
+            "misuse of window function " + call_spelling(name) + "()",
+            args,
+            ctx,
+            aggregates,
+            windows,
+          )
+          return
+        }
         fail("no such window: " + target)
       }
       guard window_frame_kind(frame.kind).0 != "" else {
@@ -176,8 +242,25 @@ fn prepare_expression(
           "RANGE with offset PRECEDING/FOLLOWING requires one ORDER BY expression",
         )
       }
-      guard windows && window_arity(name, args.length()) else {
-        fail("misuse of window function: " + name)
+      guard window_arity(name, args.length()) else {
+        defer_function_error(
+          window_call_error(name, args.length()),
+          args,
+          ctx,
+          aggregates,
+          windows,
+        )
+        return
+      }
+      guard windows else {
+        defer_function_error(
+          "misuse of window function " + call_spelling(name) + "()",
+          args,
+          ctx,
+          aggregates,
+          windows,
+        )
+        return
       }
       guard !args.any(e => filter_input(e) is Call("$distinct", _)) else {
         fail("DISTINCT is not supported for window functions")
@@ -249,9 +332,18 @@ fn prepare_expression(
         if FEATURE_ROW_VALUES && name == "in" && args.any(row_value_expression) {
           let width = prepare_row_value(args[0], ctx, aggregates, windows)
           for i in 1..<args.length() {
-            guard prepare_row_value(args[i], ctx, aggregates, windows) == width else {
-              fail("row value size mismatch")
+            // sqlite3ExprCheckIN counts a value that is not a row as one term.
+            let terms = if args[i] is Call("$row", fields) {
+              fields.length()
+            } else {
+              1
             }
+            guard terms == width else {
+              fail(
+                "IN(...) element has \{terms} term\{if terms == 1 { "" } else { "s" }} - expected \{width}",
+              )
+            }
+            ignore(prepare_row_value(args[i], ctx, aggregates, windows))
           }
           return
         }
@@ -277,8 +369,7 @@ fn prepare_expression(
         }
         let grouped = aggregate_name(name, args.length())
         if grouped {
-          guard aggregates &&
-            (
+          guard (
               args.length() == 1 ||
               (
                 (
@@ -291,7 +382,24 @@ fn prepare_expression(
             ) &&
             (name != "string_agg" || args.length() == 2) &&
             (name != "json_group_object" || args.length() == 2) else {
-            fail("misuse of aggregate function: " + name)
+            defer_function_error(
+              function_call_error(name, args.length()),
+              args,
+              ctx,
+              aggregates,
+              windows,
+            )
+            return
+          }
+          guard aggregates else {
+            defer_function_error(
+              "misuse of aggregate function " + call_spelling(name) + "()",
+              args,
+              ctx,
+              aggregates,
+              windows,
+            )
+            return
           }
         } else {
           let valid = match name {
@@ -308,7 +416,12 @@ fn prepare_expression(
               datetime_arity(name, args.length())
           }
           guard valid else {
-            fail("unsupported SQL function or arity: " + name)
+            // json.c refuses this when it runs, after names resolve.
+            let message = json_count_error(name, args.length()).unwrap_or(
+              function_call_error(name, args.length()),
+            )
+            defer_function_error(message, args, ctx, aggregates, windows)
+            return
           }
           // SQLite accepts only a floating-point literal token here. Without
           // the group, scalar_call rejects the call, so the check is dropped.
@@ -326,12 +439,25 @@ fn prepare_expression(
           } else if i == 0 && arg is Call("$aggregate-order", _) {
             prepare_ordered_argument(arg, ctx, name, false, args.length())
           } else if arg is Star(_) {
+            // SQLite calls `f(*)` with no arguments.
             guard name == "count" else {
+              if !CAP_CATALOG_SPECIALIZED &&
+                sqlite_function_types(name, 0) == "" {
+                defer_function_error(
+                  function_call_error(name, 0),
+                  [],
+                  ctx,
+                  aggregates,
+                  windows,
+                )
+                return
+              }
               fail("unsupported function * argument")
             }
           } else if arg is Call("$distinct", [e]) {
-            guard grouped && args.length() == 1 else {
-              fail("DISTINCT aggregates require one argument")
+            guard grouped else { fail("unsupported SQL DISTINCT on " + name) }
+            guard args.length() == 1 else {
+              fail("DISTINCT aggregates must have exactly one argument")
             }
             prepare_expression(e, ctx, false, false)
           } else {
