@@ -473,6 +473,7 @@ pub fn database_restore(db : Database, image : String) -> String {
       fail("unsupported Moon SQL image")
     }
     let restored : Store = @json.from_json(state)
+    sequence_restore(restored, saved=true)
     validate_image(restored, storage=true)
     db.store = restored
     db.schema_epoch += 1L

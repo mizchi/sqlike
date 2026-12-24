@@ -310,6 +310,7 @@ pub fn aot_snapshot_finish(reader : AotSnapshotReader) -> String {
         fail("logical snapshot missing rows")
       }
     }
+    sequence_restore(h.state, saved=true)
     validate_store_rows(h.state, storage=true)
     publish_flush(connection.database, h.state, h.serial)
     reader.finished = true

@@ -317,25 +317,9 @@ fn sqlite_import(data : Bytes) -> Store raise SqlError {
       fail("corrupt SQLite: index/table records disagree")
     }
   }
-  let sequences = candidate.tables.filter(t => {
-    identifier(t.name) == "sqlite_sequence"
-  })
-  if !sequences.is_empty() {
-    let sequence = sequences[0]
-    let name = column_index(sequence, "name")
-    let number = column_index(sequence, "seq")
-    for row in sequence.rows {
-      guard row.values[name] is Text(name) && row.values[number] is Integer(n) else {
-        fail("corrupt SQLite: AUTOINCREMENT sequence")
-      }
-      for table in candidate.tables {
-        if table.autoincrement && identifier(table.name) == identifier(name) {
-          table.sequence = table.sequence.max(n)
-          table.sequence_present = Some(true)
-        }
-      }
-    }
-  }
+  // `sqlite_sequence` stays an ordinary table: SQL may have written any
+  // value to it, and its rows give the counters.
+  sequence_restore(candidate, saved=false)
   let cookie = disk_cursor(data, 40, 44).word()
   guard cookie <= 2147483647L else {
     fail("unsupported SQLite schema cookie range")

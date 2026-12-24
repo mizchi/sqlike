@@ -12,7 +12,7 @@ priv enum AlterSubject {
 fn system_table_name(store : Store, key : String) -> String? {
   if key == "sqlite_master" || key == "sqlite_schema" {
     Some("sqlite_master")
-  } else if key == "sqlite_sequence" && store.tables.any(t => t.autoincrement) {
+  } else if key == "sqlite_sequence" && sequence_table(store) is Some(_) {
     Some("sqlite_sequence")
   } else {
     None
@@ -819,9 +819,11 @@ fn alter_rewrite(
   next : String,
   quote : Bool,
 ) -> AlterEdits raise SqlError {
+  // As `renameTableFunc` is applied, to every table but SQLite's own.
   let tables = r.store.tables.map(t => {
     match trace_lex(t.sql, names) {
       None => t.sql
+      Some(_) if identifier(t.name).has_prefix("sqlite_") => t.sql
       Some(p) =>
         alter_guard("table", t.name, "", () => {
           guard parse_statement(p) is CreateTable(def, _) else {
@@ -1028,7 +1030,9 @@ fn alter_rename_table(
   alter_test(store, "")
   let rename = alter_rename(store, table, -1)
   let edits = alter_rewrite(rename, [rename.table, "excluded"], next, true)
+  let previous = table.name
   alter_reload(store, table, edits, "rename", Kept, renamed=next)
+  sequence_renamed(store, previous, next)
   alter_test(store, "rename")
 }
 

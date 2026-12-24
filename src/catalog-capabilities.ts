@@ -69,7 +69,8 @@ export const catalogQueryConstants = {
   "compound": "CAP_QUERY_COMPOUND",
   "inSelect": "CAP_QUERY_IN_SELECT",
   "aggregateRepresentative": "CAP_QUERY_AGGREGATE_REPRESENTATIVE",
-  "indexOrder": "CAP_QUERY_INDEX_ORDER"
+  "indexOrder": "CAP_QUERY_INDEX_ORDER",
+  "autoincrement": "CAP_QUERY_AUTOINCREMENT"
 } as const;
 export type CatalogFunctionGroup = keyof typeof catalogFunctionConstants;
 export type CatalogExpressionGroup = keyof typeof catalogExpressionConstants;

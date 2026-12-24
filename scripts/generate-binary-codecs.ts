@@ -124,7 +124,7 @@ for (const [type, fields] of Object.entries(wire.structs).filter(
   ([t]) => !["Store", "StorageTree", "StorageField", "StoredRow"].includes(t),
 ))
   checks.push(
-    `///|\nimpl FeatureCheck for ${type} with fn check(value) {\n${type === "Selection" ? "for part in runtime_selection_parts(value) { validate_runtime_query_part(part) }\n" : type === "Table" ? 'if runtime_table_index_order(value) { validate_runtime_query_part("indexOrder") }\n' : type === "SchemaObject" ? 'if value.kind == "index" { validate_runtime_query_part("indexOrder") }\n' : ""}${fields.map((f) => `FeatureCheck::check(value.${f.name})`).join("\n")}\n}`,
+    `///|\nimpl FeatureCheck for ${type} with fn check(value) {\n${type === "Selection" ? "for part in runtime_selection_parts(value) { validate_runtime_query_part(part) }\n" : type === "Table" ? 'if runtime_table_index_order(value) { validate_runtime_query_part("indexOrder") }\nif runtime_table_autoincrement(value) { validate_runtime_query_part("autoincrement") }\n' : type === "SchemaObject" ? 'if value.kind == "index" { validate_runtime_query_part("indexOrder") }\n' : ""}${fields.map((f) => `FeatureCheck::check(value.${f.name})`).join("\n")}\n}`,
   );
 for (const [type, variants] of Object.entries(wire.enums).filter(([t]) => t !== "RowEdit")) {
   checks.push(

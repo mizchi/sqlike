@@ -987,6 +987,8 @@ fn insert_rows(
     fail("all VALUES must have the same number of terms")
   }
   let table = get_table(store, stmt.table)
+  // A table the statement's programs did not name reads its counter here.
+  sequence_register(store, table)
   let columns = if stmt.columns.is_empty() {
     insert_columns(table)
   } else {
@@ -1198,7 +1200,13 @@ fn insert_rows(
     } else {
       let maximum = maximum_rowid(store, table)
       guard maximum < 9223372036854775807L else {
-        fail("rowid allocation limit")
+        fail(
+          if table.autoincrement {
+            "database or disk is full"
+          } else {
+            "rowid allocation limit"
+          },
+        )
       }
       maximum + 1L
     }
@@ -1883,11 +1891,21 @@ fn execute_statement(
           prepare_default(store, c)
         }
         store.tables.push(table)
+        sequence_created(store, table)
         schema_changed(store)
       }
       []
     }
     CreateObject(object, optional) => {
+      // SQLite refuses an index on a system table before it checks the name,
+      // and a trigger on one after.
+      let system = match sequence_lookup(store, object.table) {
+        Some(t) if identifier(t.name).has_prefix("sqlite_") => Some(t.name)
+        _ => None
+      }
+      if object.kind == "index" && system is Some(name) {
+        fail("table \{name} may not be indexed")
+      }
       if schema_name_available(store, object.kind, object.name, optional) {
         if object.kind == "index" {
           let table = get_table(store, object.table)
@@ -1920,7 +1938,11 @@ fn execute_statement(
             }
           }
         } else if object.kind == "trigger" {
-          validate_trigger_metadata(get_table(store, object.table), object)
+          let table = get_table(store, object.table)
+          guard system is None else {
+            fail("cannot create trigger on system table")
+          }
+          validate_trigger_metadata(table, object)
           store.objects.push(object)
         } else {
           store.objects.push(object)
@@ -1930,6 +1952,11 @@ fn execute_statement(
       []
     }
     Drop(kind, name, optional) => {
+      if ["table", "view"].contains(kind) &&
+        sequence_lookup(store, name) is Some(table) &&
+        is_sequence_table(table) {
+        fail("table \{table.name} may not be dropped")
+      }
       guard !(kind == "table" &&
         store.objects.any(o => {
           o.kind == "view" && identifier(o.name) == identifier(name)
@@ -1947,7 +1974,10 @@ fn execute_statement(
         }
         if !tables.is_empty() {
           store.transactions.foreign_statement = 0
+          sequence_drop_begin(store, tables[0])
           foreign_drop_table(store, tables[0])
+          sequence_end(store)
+          sequence_dropped(store, tables[0])
           let remaining = store.tables.filter(t => {
             identifier(t.name) != identifier(name)
           })

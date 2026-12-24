@@ -29,6 +29,7 @@ pub fn pack_program_binary(artifact : String) -> BinaryCatalog {
     }
     let compiled : CompiledProgram = @json.from_json(@json.parse(artifact))
     ignore(prepare_compiled_program(compiled, ""))
+    sequence_strip(compiled.schema)
     // The legacy compiler omits declaration spelling when no metadata query
     // needs it. Recover it at build time so schema identity depends on DDL,
     // independently of which prepared statements the application includes.
@@ -128,6 +129,7 @@ fn binary_program(
     }
   }
   schema_reader.finish()
+  sequence_restore(store, saved=false)
   let schema_id = binary_id(schema)
   let query_reader = binary_reader(statements, 2, 1048576)
   let required_schema : String = Binary::read(query_reader)

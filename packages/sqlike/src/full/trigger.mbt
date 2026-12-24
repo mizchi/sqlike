@@ -26,6 +26,11 @@ priv struct TriggerRuntime {
   // The rows of each child table per key of a foreign key, for counting the
   // children of a parent row (`foreign_child_count`); kept as rows change.
   foreign_buckets : Map[String, Array[ForeignBuckets]]
+  // The AUTOINCREMENT counters the running statement read (`sequence_begin`).
+  mut sequence_slots : Array[SequenceSlot]
+  /// SQL wrote `sqlite_sequence` in the running statement, whose counters
+  /// `sequence_end` then reads again.
+  mut sequence_written : Bool
 }
 
 ///|
@@ -42,6 +47,8 @@ fn trigger_runtime() -> TriggerRuntime {
     frames: no_statement_frames(),
     programs: {},
     foreign_buckets: {},
+    sequence_slots: [],
+    sequence_written: false,
   }
 }
 

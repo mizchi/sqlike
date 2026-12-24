@@ -196,6 +196,7 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
     }
     guard json is { "state": state, .. } else { fail("missing flush snapshot") }
     let store : Store = @json.from_json(state)
+    sequence_restore(store, saved=true)
     return (store, serial, true)
   }
   guard json is { "base": base, "meta": meta, "edits": edits, .. } else {
@@ -214,8 +215,12 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
   guard meta.cookie == db.store.cookie &&
     meta.encoding == db.store.encoding &&
     meta.changes >= 0 &&
-    !meta.deferred &&
-    meta.sequences.length() == db.store.tables.length() else {
+    !meta.deferred else {
+    fail("flush metadata mismatch")
+  }
+  // A delta written before `sqlite_sequence` lists every other table.
+  let legacy = sequence_legacy_tables(db.store, meta.sequences.length())
+  guard meta.sequences.length() == db.store.tables.length() || legacy is Some(_) else {
     fail("flush metadata mismatch")
   }
   // FromJson[Int32] truncates fractions. Validate wire positions before typed
@@ -243,11 +248,18 @@ fn decode_flush(db : Database, text : String) -> (Store, Int32, Bool) raise {
     fail("invalid flush patch version")
   }
   apply_materialized_edits(store, edits)
+  let tables = match legacy {
+    Some(_) => store.tables.filter(t => !is_sequence_table(t))
+    None => store.tables
+  }
   for i, (name, sequence, present) in meta.sequences {
-    let table = store.tables[i]
+    let table = tables[i]
     guard table.name == name else { fail("flush table mismatch") }
     table.sequence = sequence
     table.sequence_present = present
+  }
+  if legacy is Some(_) {
+    sequence_rebuild(store)
   }
   store.user_version = meta.user_version.unwrap_or(0)
   store.changes = meta.changes

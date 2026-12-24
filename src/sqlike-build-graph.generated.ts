@@ -1176,6 +1176,24 @@ export const sqlikeBuildGraph = {
       ]
     },
     {
+      "id": "unit/autoincrement",
+      "kind": "implementation",
+      "requires": [
+        "unit/engine"
+      ],
+      "files": [
+        "sequence_table.mbt"
+      ]
+    },
+    {
+      "id": "query/autoincrement",
+      "kind": "query",
+      "constant": "CAP_QUERY_AUTOINCREMENT",
+      "requires": [
+        "unit/autoincrement"
+      ]
+    },
+    {
       "id": "query/groupBy",
       "kind": "query",
       "constant": "CAP_QUERY_GROUP_BY",
@@ -1356,7 +1374,8 @@ export const sqlikeBuildGraph = {
       "join",
       "inSelect",
       "aggregateRepresentative",
-      "indexOrder"
+      "indexOrder",
+      "autoincrement"
     ],
     "optimizers": [
       "pointProjection",

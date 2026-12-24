@@ -625,6 +625,7 @@ fn prepare_compiled_program(
     program.schema.encoding.unwrap_or(1) == 1 else {
     fail("unsupported compiled program")
   }
+  sequence_restore(program.schema, saved=true)
   validate_store_rows(program.schema)
   for object in program.schema.objects {
     if object.kind == "view" {

@@ -179,3 +179,10 @@ fn validate_runtime_json_values(
     }
   }
 }
+
+///|
+/// The table counts its rowids in `sqlite_sequence` (an AUTOINCREMENT table, or
+/// `sqlite_sequence` itself), which only `autoincrement` runtimes keep.
+fn runtime_table_autoincrement(table : Table) -> Bool {
+  table.autoincrement || identifier(table.name) == "sqlite_sequence"
+}
