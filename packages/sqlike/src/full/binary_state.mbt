@@ -55,19 +55,22 @@ fn defined_restore_checked(db : DefinedDatabase, bytes : Bytes) -> Unit raise {
   let foreign_keys : Bool = Binary::read(r)
   let count = r.length()
   let store = copy_store(program.schema)
+  // A snapshot written before `sqlite_sequence` lists every other table.
+  let legacy = sequence_legacy_tables(store, count)
   guard serial >= 0 &&
     changes >= 0 &&
-    count == store.tables.length() &&
+    (count == store.tables.length() || legacy is Some(_)) &&
     foreign_keys == store.foreign_keys else {
     fail("invalid defined snapshot metadata")
   }
-  for table in store.tables {
+  for table in legacy.unwrap_or(store.tables) {
     table.sequence = Binary::read(r)
     table.sequence_present = Binary::read(r)
     let rows : Array[StoredRow] = Binary::read(r)
     table.rows = row_pages(rows)
   }
   r.finish()
+  sequence_applied(store, legacy is Some(_))
   store.changes = changes
   store.last_rowid = last_rowid
   validate_store_rows(store, storage=true)
@@ -137,21 +140,30 @@ pub fn defined_apply_delta(db : DefinedDatabase, bytes : Bytes) -> String {
     let sequences : Array[(Int64, Bool?)] = Binary::read(r)
     let edits : Array[RowEdit] = Binary::read(r)
     r.finish()
+    let legacy = sequence_legacy_tables(database.store, sequences.length())
     guard schema_id == db.schema_id &&
       base == database.serial &&
       serial > base &&
       changes >= 0 &&
-      sequences.length() == database.store.tables.length() &&
+      (
+        sequences.length() == database.store.tables.length() ||
+        legacy is Some(_)
+      ) &&
       foreign_keys == database.store.foreign_keys else {
       fail("defined delta schema/serial mismatch")
     }
     let store = copy_store(database.store)
     store.dirty = dirty_state()
     apply_materialized_edits(store, edits)
-    for i, (sequence, present) in sequences {
-      store.tables[i].sequence = sequence
-      store.tables[i].sequence_present = present
+    let tables = match legacy {
+      Some(_) => store.tables.filter(t => !is_sequence_table(t))
+      None => store.tables
     }
+    for i, (sequence, present) in sequences {
+      tables[i].sequence = sequence
+      tables[i].sequence_present = present
+    }
+    sequence_applied(store, legacy is Some(_))
     store.changes = changes
     store.last_rowid = last_rowid
     publish_flush(database, store, serial)

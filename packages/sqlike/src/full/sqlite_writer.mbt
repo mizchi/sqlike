@@ -402,6 +402,9 @@ fn sqlite_storage_rows(
   store : Store,
   tree : StorageTree,
 ) -> Array[StoredRow] raise SqlError {
+  if tree.kind == "sequence" && sequence_table(store) is Some(sequence) {
+    return sequence.rows.copy()
+  }
   if tree.kind == "sequence" {
     let tables = store.tables.filter(t => {
       t.autoincrement &&

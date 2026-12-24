@@ -180,6 +180,7 @@ fn aot_restore_checked(db : AotDatabase, image : String) -> Unit raise {
   guard schema_identity(candidate) == schema_identity(program.schema) else {
     fail("AOT image schema mismatch")
   }
+  sequence_restore(candidate, saved=true)
   validate_store_rows(candidate, storage=true)
   connection.database.store = candidate
   connection.database.serial = serial.to_int()

@@ -625,6 +625,7 @@ fn prepare_compiled_program(
     program.schema.encoding.unwrap_or(1) == 1 else {
     fail("unsupported compiled program")
   }
+  sequence_restore(program.schema, saved=true)
   validate_store_rows(program.schema)
   for object in program.schema.objects {
     if object.kind == "view" {
@@ -701,8 +702,12 @@ pub fn Program::load(input : String) -> Program raise SqliteError {
       fail("compiled program resource limit")
     }
     let program : CompiledProgram = @json.from_json(@json.parse(input))
+    let added = sequence_table(program.schema) is None
     let validated = prepare_compiled_program(program, "")
-    { ..validated, id: program_id(@json.to_json(program).stringify()), }
+    let id = sequence_unrestored(program.schema, added, () => {
+      program_id(@json.to_json(program).stringify())
+    })
+    { ..validated, id, }
   } catch {
     error =>
       raise interface_error(

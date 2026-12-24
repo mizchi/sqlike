@@ -34,6 +34,7 @@ fn validate_store_rows(
   let names : Map[String, Bool] = Map([])
   for table in store.tables {
     validate_table_features(table)
+    sequence_validate(table)
     for col in table.columns {
       prepare_default(store, col)
     }
@@ -144,7 +145,11 @@ fn schema_identity(store : Store) -> Json {
   {
     "encoding": store.encoding.unwrap_or(1),
     "cookie": store.cookie,
-    "tables": store.tables.map(table => {
+    // `sqlite_sequence` follows from the AUTOINCREMENT tables; states saved
+    // before SQLike kept it gain it when they are read.
+    "tables": store.tables
+    .filter(table => !is_sequence_table(table))
+    .map(table => {
       ({ "sql": table.sql, "definition": table_definition(table) } : Json)
     }),
     "objects": @json.to_json(store.objects),

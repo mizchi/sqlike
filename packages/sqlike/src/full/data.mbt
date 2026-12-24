@@ -16,6 +16,7 @@ fn execute_data_statement(
   }
   if top_write {
     store.transactions.foreign_statement = 0
+    sequence_begin(store, statement)
   }
   // Each INSERT / UPDATE / DELETE installs its own once-evaluated subqueries;
   // a trigger body statement must not replace the firing statement's.
@@ -190,6 +191,7 @@ fn execute_data_statement(
     }
   }
   if top_write {
+    sequence_end(store)
     foreign_statement_end(store)
   }
   result

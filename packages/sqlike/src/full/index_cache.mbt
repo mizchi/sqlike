@@ -143,6 +143,7 @@ fn invalidate_table_indexes(store : Store, table : Table) -> Unit {
 
 ///|
 fn append_table_row(store : Store, table : Table, row : StoredRow) -> Unit {
+  sequence_written(store, table)
   update_table_indexes(store, table, None, Some(row))
   table.rows.push(row)
   dirty_edit(store, AppendRow(table.name, persistent_generated_row(table, row)))
@@ -178,6 +179,7 @@ fn replace_table_row(
     same_stored_values(current.values, next.values) {
     return
   }
+  sequence_written(store, table)
   update_table_indexes(store, table, Some(previous), Some(next))
   table.rows.set_slot(position, next)
   dirty_replace(store, table, previous, next)
@@ -194,6 +196,7 @@ fn remove_table_row(store : Store, table : Table, row : StoredRow) -> Unit {
     .map(pair => pair.0)
   }
   guard position is Some(position) else { return }
+  sequence_written(store, table)
   update_table_indexes(store, table, Some(row), None)
   if table.rows.remove_slot(position) {
     // Stable slots survive ordinary deletes; repacking invalidates this root only.

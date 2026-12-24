@@ -64,6 +64,7 @@
 | [index-order.md](index-order.md) | 1つの表を読むSELECTの索引の選択（WHEREの項・loopの候補・経路の選択・DISTINCT / GROUP BY / window）と行の順、`indexOrder`の能力、サイズと速さ、残る差 |
 | [write-order.md](write-order.md) | UPDATE / DELETEの対象を書く順（rowid・主キーの索引の順）、RETURNING・trigger・外部キーのactionの順、順が見えない文の保存順の書き込みと最初の失敗、TEXTの比較、残る差 |
 | [evaluation-order.md](evaluation-order.md) | 本家が計算しない式と読まない行：値と条件のAND / OR、WHEREの項の順、LIMIT / OFFSETの計算の順と走査・groupの打ち切り、scalar subqueryの暗黙のLIMIT、UNION ALLのLIMIT / OFFSETの共有、残る差 |
+| [sqlite-sequence.md](sqlite-sequence.md) | `sqlite_sequence`の表（作る時と形、文が読み書きする計数器と順、DROP / RENAMEと拒否、保存形式と0.3.0の状態、compileしたcatalog、`autoincrement`の能力）、サイズと速さ、残る差 |
 | [decimal-text.md](decimal-text.md) | 10進の文字列をREALに読む規則（本家の`sqlite3AtoF`が読む有効数字と指数、変換が正しく丸めることの確認）、SQLikeの対応、サイズと速さ、残る差 |
 | [random-and-pragma.md](random-and-pragma.md) | random / randomblobの乱数源と鍵入れ、文1回のsubqueryと平坦化による再計算の拒否、`PRAGMA user_version` / `journal_mode`と値の構文、容量 |
 | [sqlike-app-features.md](sqlike-app-features.md) | 一般的なアプリ向けの追加機能 |

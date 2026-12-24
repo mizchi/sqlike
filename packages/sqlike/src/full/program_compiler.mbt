@@ -92,6 +92,7 @@ pub fn compile_program(request : String) -> String {
         }
       }
     }
+    sequence_strip(db.store)
     let program : CompiledProgram = {
       format: "moon-aot@1",
       schema: db.store,
