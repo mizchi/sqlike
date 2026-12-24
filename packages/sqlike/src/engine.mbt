@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: a7076fb9d2716afc4f814c06b804da013385f776e7ae74cbbf2904f5c4a2e68a
+// Source SHA256: 43a03befcaa5ce0b4547239137ac362dcbe42a6be32cf738804cad509e6f2b33
 
 // Source: aggregate_filter.mbt
 
@@ -47016,9 +47016,68 @@ fn shift_value(op : String, a : Value, b : Value) -> Value {
 }
 
 ///|
-/// Grammar has already been checked. The core parser rejects overflow whereas
-/// SQLite represents it as IEEE infinity; underflow remains signed zero.
+/// Grammar has already been checked. SQLite's sqlite3AtoF reads digits into
+/// an unsigned 64-bit significand only while it is below (2^64 - 10) / 10 and
+/// drops the remaining ones without rounding, so at most 20 digits count. Its
+/// exponent stops at 10000 once a digit would take it past that. The
+/// conversion of what it kept is correctly rounded, so rounding that decimal
+/// gives SQLite's REAL. A text whose dropped digits are zeros, with a short
+/// exponent, keeps its value and is read as it is.
 fn decimal_double(text : String) -> Double {
+  let limit = 1844674407370955160UL
+  let mut significand = 0UL
+  let mut power = 0
+  let mut exponent = 0
+  let mut negative_exponent = false
+  let mut part = 0
+  let mut exact = true
+  for c in text {
+    if c >= '0' && c <= '9' {
+      let digit = c.to_int() - '0'.to_int()
+      if part == 2 {
+        if exponent < 10000 {
+          exponent = exponent * 10 + digit
+        } else {
+          exponent = 10000
+          exact = false
+        }
+      } else if significand < limit {
+        significand = significand * 10UL + digit.to_uint64()
+        if part == 1 {
+          power -= 1
+        }
+      } else {
+        if part == 0 {
+          power += 1
+        }
+        if digit != 0 {
+          exact = false
+        }
+      }
+    } else if c == '.' {
+      part = 1
+    } else if c == 'e' || c == 'E' {
+      part = 2
+    } else if c == '-' && part == 2 {
+      negative_exponent = true
+    }
+  }
+  if exact {
+    return rounded_decimal(text)
+  }
+  let power = power + (if negative_exponent { -exponent } else { exponent })
+  rounded_decimal(
+    (if text.has_prefix("-") { "-" } else { "" }) +
+    significand.to_string() +
+    "e" +
+    power.to_string(),
+  )
+}
+
+///|
+/// The core parser rejects overflow whereas SQLite represents it as IEEE
+/// infinity; underflow remains signed zero.
+fn rounded_decimal(text : String) -> Double {
   @string.parse_double(text) catch {
     _ => {
       let lower = identifier(text)
