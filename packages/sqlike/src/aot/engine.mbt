@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 7b27b1036e52484a6b4a5321f7297b079d261262ba24827e658c0371770b1fd6
+// Source SHA256: 8e56a53c1c5a256adb9f097d179a0829ede38ea1a9a1be80393aa79f261ac4b4
 
 // Source: aggregate_filter.mbt
 
@@ -36526,10 +36526,11 @@ fn plan_select_scan_in(
     None => 0
   }
   // sqlite3WhereMinMaxOptEarlyOut: after the first row, the next IN value
-  // or the end. Each rowid an IN names is one row.
+  // or the end. Each rowid an IN names is one row, so where the seeks reach
+  // the rowid (-1), the last of an index's columns, every row is read.
   let first_only = (request.flags & (WANT_MIN | WANT_MAX)) != 0 &&
     ordered > 0 &&
-    !(index.kind == 0 && prefix > 0)
+    !index.raw_columns[:prefix].contains(-1)
   Some({
     index,
     reverse,

@@ -37,7 +37,7 @@ SELECT a FROM t;
 ## SQLikeの対応
 
 - **計画**: `plan_select_scan`が上の規則を1つの表について移植した計画を作り、選んだ索引・向き・満たした項の数・GROUP BYを満たすか・min() / max()の最初の行だけを読むかを返す。項の分析は`scan_plan_terms.mbt`、索引の定義は`scan_plan_index.mbt`、候補は`scan_plan_loops.mbt`、選択は`scan_plan_solver.mbt`、見積もりの計算は`scan_plan_cost.mbt`。本家と同じ`LogEst`の整数で計算し、同じ費用の候補は本家と同じ順に比べる。
-- **行の順**: 計画があれば、表の行を選んだ索引の順（`IndexRows`のblockを逆にも読む）に読み、WHEREで絞ってから以前と同じ安定な並べ替えをする。索引が満たしたORDER BYの項は同じ順なので、並べ替えは残りの項の同点を本家と同じ順に保つ。GROUP BYを満たす計画ではgroupを並べない。min() / max()の最初の行だけを読む計画では、IN の値ごとの最初の行だけを残す。
+- **行の順**: 計画があれば、表の行を選んだ索引の順（`IndexRows`のblockを逆にも読む）に読み、WHEREで絞ってから以前と同じ安定な並べ替えをする。索引が満たしたORDER BYの項は同じ順なので、並べ替えは残りの項の同点を本家と同じ順に保つ。GROUP BYを満たす計画ではgroupを並べない。min() / max()の最初の行だけを読む計画では、IN の値ごとの最初の行だけを残す。rowidのINは値ごとに1行なので、seekがrowidに届く計画は全ての行を読む。bare columnはその残した行から取るので、極値の同点も本家と同じ行の値になる。
 - **速い経路との関係**: 1つの表の単純な走査（`simple_relation`）と索引の範囲（`secondary_range`）は、計画と同じ索引・向きを読むときだけ使う。rowidの順に読む計画と、索引の全ての列を等号で決める計画（その行はrowidの順に並ぶ）ではrowidの順の経路を使う。
 - **再利用**: 相関するsubqueryは外側の行ごとに実行されるので、同じ文の同じSELECTの計画を`Store.scan_plans`に64件まで保持する。schemaの変更とtransactionの取消で捨てる。
 - **計画しないSELECT**: 結合、compoundのarm、EXISTS、FROMのsubquery・view・CTEの本体（本家が平坦化しうる）、rowid以外の索引を持たないrowid表は以前と同じrowidの順に読む。移植していない形（下の残る差）では計画をやめ、以前と同じ順に読む。計画は失敗せず、成功した値・型・列名とエラーは変えない。
@@ -64,7 +64,7 @@ SELECT a FROM t;
 
 [テスト](../../tests/sqlike-index-order.test.ts)で本家と比べる。
 
-- 6経路（SQLike JS / Wasm、AOT JS / Wasm、defined JS / Wasm）の61文: 逆に読む走査の同点、DESCの列を持つ索引の範囲・等号、NOCASEの索引、UNIQUE制約の索引、INの値の順、covering index、索引で満たすDISTINCT・GROUP BY（DESCの主キーを含む）とgroupの行の連結の順、`count(DISTINCT …)`・`group_concat(DISTINCT …)`、min() / max()、window、同値類、相関するsubquery、IN subqueryのLIMIT、INSERT SELECTのrowid、#23の例のDELETE。この変更の前のmainでは30文が違う。
+- 6経路（SQLike JS / Wasm、AOT JS / Wasm、defined JS / Wasm）の66文: 逆に読む走査の同点、DESCの列を持つ索引の範囲・等号、NOCASEの索引、UNIQUE制約の索引、INの値の順、covering index、索引で満たすDISTINCT・GROUP BY（DESCの主キーを含む）とgroupの行の連結の順、`count(DISTINCT …)`・`group_concat(DISTINCT …)`、min() / max()（rowidのIN、極値の同点のbare column）、window、同値類、相関するsubquery、IN subqueryのLIMIT、INSERT SELECTのrowid、#23の例のDELETE。この変更の前のmainでは33文が違う。
 - 両版の一致: 上の全ての文で本家Node（3.53.4）と公式SQLite WASM（3.54.1）が同じ結果になること。
 - 能力: 索引の種類ごとの`indexOrder`の推論、索引のないcatalogのruntimeに計画がないことと索引を持つcatalogの拒否、索引を持つcatalogのruntimeの結果（AOT / defined、JS / Wasm）。
 - 乱択の比較: 4列の表（rowid、INTEGER PRIMARY KEY、DESCを含むWITHOUT ROWIDの主キー、UNIQUE・NOCASE・DESCの索引）と、比較・IN・BETWEEN・IS NULL・LIKE・列どうしの比較・IN subquery・OR・集約・GROUP BY・DISTINCT・window・相関するsubquery・LIMIT / OFFSETを組み合わせた文を、4つの種で計約14,000文、本家と比べた。mainで一致した文が違った例は0、mainで違って一致するようになった文は種ごとに約180〜290だった。残る違い（種ごとに約10文）は全てORの項。INSERT SELECT・IN subqueryのLIMITを持つDELETE・相関するsubqueryのUPDATEの約3,000文でも、mainで一致した文が違った例は0だった。
@@ -92,7 +92,7 @@ SELECT a FROM t;
 - **EXISTS**: WHEREのEXISTSを結合に変える形（`existsToJoin`）とEXISTSのsubquery自体。
 - **window**: 集約の結果のwindow、subqueryを持つwindow。
 - **subqueryの外側の集約**: subqueryの中から外側の集約を読むSELECT。
-- **min() / max()の同点**: 集約の代表行の同点は以前と同じく拒否する（`unsupported ambiguous aggregate representative`）。NULLを持ちうる列のmin()（`BIGNULL`）、NULLS FIRST / LASTを索引で満たす走査、自動索引も計画しない。
+- **min() / max()の同点**: 最初の行だけを読む計画のない同点は、以前と同じく拒否する（`unsupported ambiguous aggregate representative`）。NULLを持ちうる列のmin()（`BIGNULL`）、NULLS FIRST / LASTを索引で満たす走査、自動索引も計画しない。
 - **UPDATE / DELETEの対象の順**: 書く順は以前と同じ走査の順（[残る差](write-order.md#残る差)）。SETの相関するsubqueryが前の行の書いた値を読むとき、本家の索引の順と違う値になる。
 - **集約の順**: 索引を持つ表の単純な集約（`simple_aggregate`）は以前と同じくrowidの順に読むので、浮動小数点の和の丸めと`integer overflow`になる行が違いうる。
 - **本家の版**: 見積もりと費用は3.53.4 / 3.54.1のもの。本家が費用を変えれば計画が変わりうる。

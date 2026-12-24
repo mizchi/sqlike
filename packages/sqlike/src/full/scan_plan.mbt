@@ -659,10 +659,11 @@ fn plan_select_scan_in(
     None => 0
   }
   // sqlite3WhereMinMaxOptEarlyOut: after the first row, the next IN value
-  // or the end. Each rowid an IN names is one row.
+  // or the end. Each rowid an IN names is one row, so where the seeks reach
+  // the rowid (-1), the last of an index's columns, every row is read.
   let first_only = (request.flags & (WANT_MIN | WANT_MAX)) != 0 &&
     ordered > 0 &&
-    !(index.kind == 0 && prefix > 0)
+    !index.raw_columns[:prefix].contains(-1)
   Some({
     index,
     reverse,

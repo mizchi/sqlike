@@ -92,6 +92,14 @@ const queries = [
   "SELECT group_concat(DISTINCT a) FROM t WHERE a > 1",
   "SELECT count(DISTINCT name), group_concat(DISTINCT name) FROM u",
   "SELECT min(a) FROM t",
+  // min() / max() keep the first row of each IN value, and each rowid an IN
+  // names is one row.
+  "SELECT max(a) FROM t WHERE a = 2 AND rowid IN (1, 3)",
+  "SELECT min(a) FROM t WHERE a = 2 AND rowid IN (3, 1)",
+  // The bare columns of tied extrema come from the row SQLite reads first.
+  "SELECT max(a), d FROM t",
+  "SELECT id, max(a) FROM t WHERE a < 3",
+  "SELECT max(a), d FROM t WHERE a IN (1, 2)",
   // Windows read the rows in the order of the scan under their sort.
   "SELECT id, a, row_number() OVER (ORDER BY a) FROM t",
   "SELECT id, b, group_concat(id) OVER (PARTITION BY b) FROM t",
