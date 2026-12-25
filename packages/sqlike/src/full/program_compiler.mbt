@@ -20,10 +20,12 @@ fn catalog_database(schema : Array[String]) -> Database raise SqlError {
   let db = database_open()
   for sql in schema {
     let parser = lex(sql)
+    parser.deferring = true
     let statement = parse_statement(parser)
     guard parser.parameter == 0 &&
       (
         statement is CreateTable(_, _) ||
+        statement is RefusedTable(_, _, _, _) ||
         statement is CreateTableAs(_, _, _) ||
         statement is CreateObject(_, _)
       ) else {

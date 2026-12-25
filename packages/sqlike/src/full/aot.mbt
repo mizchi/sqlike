@@ -78,8 +78,9 @@ fn public_error_json(error : Error) -> Json {
     ) &&
     json is Object(fields) {
     fields["code"] = "SQLITE_CONSTRAINT_TRIGGER"
-  }
-  if public_error(error).has_prefix("cannot store ") && json is Object(fields) {
+  } else if public_error(error).has_prefix("cannot store ") &&
+    json is Object(fields) {
+    // A RAISE message that reads the same keeps the trigger's code.
     fields["code"] = "SQLITE_CONSTRAINT_DATATYPE"
   }
   json

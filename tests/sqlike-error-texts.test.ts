@@ -145,6 +145,49 @@ test("error texts read as SQLite writes them", () => {
   for (const [query, message] of cases) assert.deepEqual(run(query), { error: message }, query);
 });
 
+// A RAISE message that reads like a datatype error keeps the trigger's code
+// on the paths that report one; a STRICT error keeps the datatype code.
+test("error codes follow the error, not its text", async () => {
+  const definitions = [
+    "CREATE TABLE g(a)",
+    "CREATE TRIGGER gt BEFORE INSERT ON g BEGIN SELECT RAISE(ABORT, 'cannot store custom'); END",
+    "CREATE TABLE s(x INT) STRICT",
+  ];
+  const queries = ["INSERT INTO g VALUES(1)", "INSERT INTO s VALUES('a')"];
+  const steps = queries.map((sql, i) => ({ name: `q${i}`, sql, write: true }));
+  const codes: Record<number, string> = { 1811: "SQLITE_CONSTRAINT_TRIGGER", 3091: "SQLITE_CONSTRAINT_DATATYPE" };
+  const paths = await sixPaths(definitions, steps);
+  const native = new DatabaseSync(":memory:");
+  try {
+    for (const sql of definitions) native.exec(sql);
+    for (const step of steps) {
+      let expected: { message: string; code: string | undefined } = { message: "", code: undefined };
+      try {
+        native.prepare(step.sql).run();
+      } catch (error) {
+        const e = error as Error & { errcode: number };
+        expected = { message: e.message, code: codes[e.errcode] };
+      }
+      assert.ok(expected.code, step.sql);
+      let reported = 0;
+      for (const [i, path] of paths.entries()) {
+        const got = await path.execute(step.name).then(
+          () => ({ message: "", code: undefined }),
+          (error: Error & { code?: string }) => ({ message: error.message, code: error.code }),
+        );
+        assert.equal(got.message, expected.message, `${i}: ${step.sql}`);
+        if (got.code === undefined) continue;
+        reported++;
+        assert.equal(got.code, expected.code, `${i}: ${step.sql}`);
+      }
+      assert.ok(reported > 0, step.sql);
+    }
+  } finally {
+    native.close();
+    await Promise.all(paths.map((p) => p.close()));
+  }
+});
+
 // Where SQLite would run the statement and SQLike cannot, the refusal stays
 // SQLike's own and names what is missing.
 test("error texts: SQLike's own refusals do not read as SQLite's", () => {

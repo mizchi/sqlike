@@ -216,6 +216,9 @@ priv enum DataStatement {
 priv enum ParsedStatement {
   Transaction(String, String)
   CreateTable(Table, Bool)
+  // A CREATE TABLE SQLite refuses once it finds the name free: the name, IF
+  // NOT EXISTS, the CREATE text through the name, and the error.
+  RefusedTable(String, Bool, String, String)
   CreateTableAs(String, Selection, Bool)
   CreateObject(SchemaObject, Bool)
   Drop(String, String, Bool)

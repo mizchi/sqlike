@@ -26,6 +26,15 @@ fn prepare_expression(
       }
       raise SqlError(prepare_abort)
     }
+    if prepare_function_node(e) {
+      // A function returns `WRC_Prune` whatever the walk of its arguments
+      // returned, so the walk goes on after it.
+      prepare_expression_step(e, ctx, aggregates, windows) catch {
+        SqlError(raised) if raised == prepare_abort => ()
+        error => raise error
+      }
+      return
+    }
     prepare_expression_step(e, ctx, aggregates, windows)
     return
   }
@@ -82,7 +91,15 @@ fn prepare_expression_step(
       if q == "" && !ctx.result_names.is_empty() {
         check_result_name_scope(ctx, n)
       }
-      let found = resolve_context(ctx, q, n)
+      let found = resolve_context(ctx, q, n) catch {
+        SqlError(message) if q == "" &&
+          message == "no such column: " + n &&
+          double_quoted(e) =>
+          fail(
+            "no such column: \"\{n}\" - should this be a string literal in single-quotes?",
+          )
+        error => raise error
+      }
       guard !FEATURE_JSON_TABLE ||
         !ctx.forbid_json_inputs ||
         !found.hidden ||
@@ -130,8 +147,10 @@ fn prepare_expression_step(
       ].contains(op) else {
         fail("unsupported SQL binary operator: " + op)
       }
-      prepare_expression(a, ctx, aggregates, windows)
-      prepare_expression(b, ctx, aggregates, windows)
+      // `x LIKE y` is like(y, x), whose arguments SQLite resolves in order.
+      let (first, second) = if op == "like" { (b, a) } else { (a, b) }
+      prepare_expression(first, ctx, aggregates, windows)
+      prepare_expression(second, ctx, aggregates, windows)
     }
     Between(e, a, b) =>
       if CAP_EXPRESSION_BETWEEN {
@@ -216,7 +235,9 @@ fn prepare_expression_step(
       if window_reference_parts(frame) is Some((target, _)) {
         guard windows else {
           defer_function_error(
-            "misuse of window function " + call_spelling(name) + "()",
+            "misuse of window function " +
+            call_spelling(name, args.length()) +
+            "()",
             args,
             ctx,
             aggregates,
@@ -254,7 +275,9 @@ fn prepare_expression_step(
       }
       guard windows else {
         defer_function_error(
-          "misuse of window function " + call_spelling(name) + "()",
+          "misuse of window function " +
+          call_spelling(name, args.length()) +
+          "()",
           args,
           ctx,
           aggregates,
@@ -393,7 +416,9 @@ fn prepare_expression_step(
           }
           guard aggregates else {
             defer_function_error(
-              "misuse of aggregate function " + call_spelling(name) + "()",
+              "misuse of aggregate function " +
+              call_spelling(name, args.length()) +
+              "()",
               args,
               ctx,
               aggregates,

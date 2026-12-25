@@ -152,13 +152,9 @@ fn resolve_context(
     }
     None =>
       fail(
-        if qualifier == "" && double_quoted(name) {
-          "no such column: \"\{name}\" - should this be a string literal in single-quotes?"
-        } else {
-          "no such column: " +
-          (if qualifier == "" { "" } else { qualifier + "." }) +
-          name
-        },
+        "no such column: " +
+        (if qualifier == "" { "" } else { qualifier + "." }) +
+        name,
       )
   }
 }

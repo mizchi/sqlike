@@ -1868,9 +1868,13 @@ fn execute_statement(
       }
       []
     }
+    RefusedTable(name, optional, sql, message) => {
+      if schema_name_available(store, "table", name, optional, sql~) {
+        fail(message)
+      }
+      []
+    }
     CreateTable(table, optional) => {
-      validate_table_features(table)
-      validate_generated_table(store, table)
       if schema_name_available(
           store,
           "table",
@@ -1878,6 +1882,8 @@ fn execute_statement(
           optional,
           sql=table.sql,
         ) {
+        validate_table_features(table)
+        validate_generated_table(store, table)
         // Resolve every constraint expression before installing the table.
         let template = row_environment(
           table,
@@ -2128,6 +2134,7 @@ fn database_exec_inner(
       }
       None => {
         let parser = lex(sql)
+        parser.deferring = true
         let statement = parse_statement(parser)
         (statement, parser.parameter)
       }
@@ -2139,7 +2146,10 @@ fn database_exec_inner(
     let params = params_json.map(json_value) catch {
       _ => fail("invalid SQL bindings")
     }
-    guard count == params.length() else { fail("SQL binding count mismatch") }
+    // SQLite refuses the definition while it prepares.
+    guard count == params.length() || stmt is RefusedTable(_, _, _, _) else {
+      fail("SQL binding count mismatch")
+    }
     let read = match stmt {
       Select(_) | Pragma(_, _, None) => true
       _ => false

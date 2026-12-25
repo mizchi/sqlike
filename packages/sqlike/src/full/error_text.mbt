@@ -203,26 +203,36 @@ fn check_constraint_name(sql : String, index : Int32) -> String? {
 
 ///|
 /// The name token of a schema object's CREATE text as written, quotes
-/// included (the text SQLite prints with `%T`): the token after the object
-/// kind, which SQLike's CREATE text puts first.
+/// included (the text SQLite prints with `%T`). SQLike's CREATE text reads
+/// `CREATE [UNIQUE] kind name`, and of `schema.name` SQLite prints the name.
 fn created_name_token(sql : String) -> String? {
   let mut i = 0
   let mut words = 0
+  let mut name_at = 2
+  let mut name : String? = None
   while i < sql.length() {
     if sqlite_space(sql.unsafe_get(i)) {
       i += 1
       continue
     }
     let end = sql_token_end(sql, i)
-    let word = identifier(sql.unsafe_substring(start=i, end~))
-    if words >= 1 &&
-      !["unique", "table", "view", "index", "trigger"].contains(word) {
-      return Some(sql.unsafe_substring(start=i, end~))
+    let token = sql.unsafe_substring(start=i, end~)
+    i = end
+    if token.has_prefix("--") || token.has_prefix("/*") {
+      continue
+    }
+    if name is Some(_) {
+      guard token == "." else { return name }
+      name = None
+      name_at = words + 1
+    } else if words == name_at {
+      name = Some(token)
+    } else if words == 1 && identifier(token) == "unique" {
+      name_at = 3
     }
     words += 1
-    i = end
   }
-  None
+  name
 }
 
 ///|
@@ -376,53 +386,55 @@ fn sqlite_window_only(name : String) -> Bool {
 }
 
 ///|
-/// How the SQL last parsed spells each function name, for errors that print
-/// the name as written (`%#T`): the first spelling in a parse, which `lex`
-/// numbers. A name a later parse does not use keeps its older spelling, so a
-/// view or trigger parsed while a statement is prepared leaves it.
-let call_spellings : Map[String, (Int32, String)] = Map([])
+/// How the SQL last parsed spells each function name with each count of
+/// arguments, for errors that print the name as written (`%#T`): the first
+/// spelling in a parse, which `lex` numbers. One kept for a later parse that
+/// does not use it lets a view or trigger parsed while a statement is
+/// prepared leave it; the count tells `abs(1)` from `ABS()`.
+let call_spellings : Map[(String, Int32), (Int32, String)] = Map([])
 
 ///|
 let spelling_parse : Ref[Int32] = Ref(0)
 
 ///|
-fn remember_spelling(name : String, word : String) -> Unit {
-  match call_spellings.get(name) {
+fn remember_spelling(name : String, arity : Int32, word : String) -> Unit {
+  guard !CAP_CATALOG_SPECIALIZED else { return }
+  match call_spellings.get((name, arity)) {
     Some((parse, _)) if parse == spelling_parse.val => ()
     _ => {
       if call_spellings.length() >= 1024 {
         call_spellings.clear()
       }
-      call_spellings[name] = (spelling_parse.val, word)
+      call_spellings[(name, arity)] = (spelling_parse.val, word)
     }
   }
 }
 
 ///|
-/// The names the SQL last parsed writes in double quotes, for the hint SQLite
-/// adds when one is not a column (`EP_DblQuoted`). A name some other parse
-/// quoted gives no hint.
-let double_quoted_names : Map[String, Int32] = Map([])
+/// The column references written in double quotes, for the hint SQLite adds
+/// when one is not a column (`EP_DblQuoted`): the parser's nodes, so the same
+/// name written bare gives none.
+let double_quoted_columns : Array[Expr] = []
 
 ///|
-fn remember_double_quoted(name : String) -> Unit {
-  if double_quoted_names.length() >= 1024 {
-    double_quoted_names.clear()
+fn remember_double_quoted(column : Expr) -> Unit {
+  guard !CAP_CATALOG_SPECIALIZED else { return }
+  if double_quoted_columns.length() >= 1024 {
+    double_quoted_columns.clear()
   }
-  double_quoted_names[name] = spelling_parse.val
+  double_quoted_columns.push(column)
 }
 
 ///|
-fn double_quoted(name : String) -> Bool {
+fn double_quoted(column : Expr) -> Bool {
   !CAP_CATALOG_SPECIALIZED &&
-  double_quoted_names.get(name) is Some(parse) &&
-  parse == spelling_parse.val
+  double_quoted_columns.iter().any(c => physical_equal(c, column))
 }
 
 ///|
-fn call_spelling(name : String) -> String {
+fn call_spelling(name : String, arity : Int32) -> String {
   guard !CAP_CATALOG_SPECIALIZED else { return name }
-  match call_spellings.get(name) {
+  match call_spellings.get((name, arity)) {
     Some((_, word)) => word
     None => name
   }
@@ -440,7 +452,7 @@ fn function_call_error(name : String, arity : Int32) -> String {
     return "row value misused"
   }
   guard !name.has_prefix("$") else { return unsupported }
-  let spelled = call_spelling(name)
+  let spelled = call_spelling(name, arity)
   if sqlite_function_entries(name) == "" {
     "no such function: " + spelled
   } else if sqlite_function_types(name, arity) == "" {
@@ -458,7 +470,7 @@ fn function_call_error(name : String, arity : Int32) -> String {
 fn window_call_error(name : String, arity : Int32) -> String {
   let unsupported = "unsupported SQL window function: " + name
   guard !CAP_CATALOG_SPECIALIZED else { return unsupported }
-  let spelled = call_spelling(name)
+  let spelled = call_spelling(name, arity)
   let types = sqlite_function_types(name, arity)
   let entries = sqlite_function_entries(name)
   // For a count it does not take, `resolveExprStep` reads the name's first
@@ -527,6 +539,28 @@ fn walk_stops_at(e : Expr) -> Bool {
     Window(_, _, _, _, _) => false
     Call(name, _) => name == "in" || name.has_prefix("$")
     _ => true
+  }
+}
+
+///|
+/// The CREATE TABLE definition error being raised. `sqlite3StartTable`
+/// checks the name before the definition, which it skips if the name is
+/// taken; the parser carries the error to that check.
+let definition_refusal : Ref[String?] = Ref(None)
+
+///|
+fn[X] refuse_definition(message : String) -> X raise SqlError {
+  definition_refusal.val = Some(message)
+  fail(message)
+}
+
+///|
+/// The nodes SQLite resolves as functions: LIKE is like(y, x).
+fn prepare_function_node(e : Expr) -> Bool {
+  match e {
+    Window(_, _, _, _, _) | Binary("like", _, _) => true
+    Call(name, _) => name != "in" && !name.has_prefix("$")
+    _ => false
   }
 }
 

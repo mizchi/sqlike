@@ -1982,5 +1982,209 @@
     "SELECT nosuch(*) OVER () FROM t"
    ]
   ]
+ },
+ {
+  "topic": "a CREATE TABLE checks its name first; spellings and quotes per call; walks past valid calls",
+  "setup": [
+   "CREATE TABLE t(x INT)",
+   "INSERT INTO t VALUES(1)"
+  ],
+  "cases": [
+   [
+    "CREATE TABLE IF NOT EXISTS t(a DEFAULT (missing))"
+   ],
+   [
+    "CREATE TABLE t(a DEFAULT (missing))"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a PRIMARY KEY, b PRIMARY KEY)"
+   ],
+   [
+    "CREATE TABLE t(a PRIMARY KEY, b PRIMARY KEY)"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a TEXT PRIMARY KEY AUTOINCREMENT)"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a INTEGER PRIMARY KEY DESC AUTOINCREMENT)"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a) WITHOUT ROWID"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a, a)"
+   ],
+   [
+    "CREATE TABLE T(a, a)"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a, PRIMARY KEY(zz))"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a, FOREIGN KEY(zz) REFERENCES p)"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a REFERENCES p(x, y))"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a) STRICT"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a DEFAULT (?))"
+   ],
+   [
+    "CREATE TABLE \"t\"(a DEFAULT (?))"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a GENERATED ALWAYS AS (zz))"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a COLLATE nosuch)"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a AS (1) AS (2))"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a DEFAULT 1 AS (2))"
+   ],
+   [
+    "CREATE TABLE IF NOT EXISTS t(a PRIMARY KEY AS (2))"
+   ],
+   [
+    "CREATE TABLE sqlite_x(a, a)"
+   ],
+   [
+    "CREATE TABLE n(a, a, ,)"
+   ],
+   [
+    "CREATE TABLE n(a DEFAULT (b))",
+    "CREATE TABLE n(a)"
+   ],
+   [
+    "CREATE TABLE n(a, PRIMARY KEY(zz))",
+    "CREATE TABLE n(a) WITHOUT ROWID",
+    "CREATE TABLE n(a)"
+   ],
+   [
+    "CREATE TABLE n(a, FOREIGN KEY(zz) REFERENCES p)",
+    "CREATE TABLE n(a TEXT PRIMARY KEY AUTOINCREMENT)",
+    "CREATE TABLE IF NOT EXISTS n(a)"
+   ],
+   [
+    "CREATE TABLE view(a)",
+    "CREATE TABLE view(b)",
+    "CREATE TABLE [VIEW](b)",
+    "CREATE VIEW view AS SELECT 1"
+   ],
+   [
+    "CREATE TRIGGER view AFTER INSERT ON t BEGIN SELECT 1; END",
+    "CREATE TRIGGER view AFTER INSERT ON t BEGIN SELECT 1; END"
+   ],
+   [
+    "CREATE TABLE trigger(a)",
+    "CREATE TABLE trigger(a)",
+    "CREATE VIEW \"table\" AS SELECT 1",
+    "CREATE VIEW \"table\" AS SELECT 1"
+   ],
+   [
+    "SELECT abs(1), ABS()"
+   ],
+   [
+    "SELECT Abs(1), aBs(1, 2)"
+   ],
+   [
+    "SELECT abs(1) + ABS()"
+   ],
+   [
+    "SELECT ABS(1) OVER (), aBs(1, 2) OVER () FROM t"
+   ],
+   [
+    "SELECT count(*), COUNT(1, 2)"
+   ],
+   [
+    "SELECT Sum(x), sum(1, 2) FROM t"
+   ],
+   [
+    "SELECT Row_Number() OVER (), row_number(1) OVER () FROM t"
+   ],
+   [
+    "SELECT y AS \"y\" FROM t"
+   ],
+   [
+    "SELECT y, \"y\" FROM t"
+   ],
+   [
+    "SELECT y FROM t WHERE \"y\" = 1"
+   ],
+   [
+    "SELECT \"y\", y FROM t"
+   ],
+   [
+    "SELECT x FROM t ORDER BY \"y\""
+   ],
+   [
+    "UPDATE t SET x = \"y\""
+   ],
+   [
+    "INSERT INTO t VALUES(\"q\")"
+   ],
+   [
+    "SELECT t.\"y\" FROM t"
+   ],
+   [
+    "SELECT `y` FROM t"
+   ],
+   [
+    "SELECT [y] FROM t"
+   ],
+   [
+    "SELECT x FROM t GROUP BY \"y\""
+   ],
+   [
+    "DELETE FROM t WHERE \"y\""
+   ],
+   [
+    "SELECT \"x\" FROM t WHERE y = 1"
+   ],
+   [
+    "SELECT coalesce(abs(), 1) + missing"
+   ],
+   [
+    "SELECT abs(coalesce(nosuch(), 1)) + missing"
+   ],
+   [
+    "SELECT (abs() LIKE 'x') + missing"
+   ],
+   [
+    "SELECT abs() LIKE nosuch()"
+   ],
+   [
+    "SELECT zz LIKE yy FROM t"
+   ],
+   [
+    "SELECT (abs() GLOB 'x') + missing"
+   ],
+   [
+    "SELECT ifnull(nosuch(), 1) * missing FROM t"
+   ],
+   [
+    "SELECT upper(lower(abs())) || missing"
+   ],
+   [
+    "SELECT x FROM t WHERE abs() LIKE 'a' AND missing"
+   ],
+   [
+    "SELECT abs() NOT LIKE nosuch()"
+   ],
+   [
+    "SELECT (abs() NOT LIKE 'x') + missing"
+   ],
+   [
+    "SELECT abs() LIKE 'x' ESCAPE nosuch()"
+   ],
+   [
+    "SELECT ('a' -> abs()) + missing"
+   ]
+  ]
  }
 ]

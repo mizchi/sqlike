@@ -19,6 +19,9 @@ priv struct Parser {
   // The column names of PRIMARY KEY, UNIQUE and FOREIGN KEY table
   // constraints, which a table keeps only as column positions.
   listed : Array[String]
+  // For a statement to run: a CREATE TABLE definition error becomes a
+  // `RefusedTable`, which checks the name first. Stored SQL keeps the error.
+  mut deferring : Bool
 }
 
 ///|
@@ -145,9 +148,6 @@ fn lex(sql : String) -> Parser raise SqlError {
       }
       guard closed else { fail("unterminated SQL quote") }
       let word = @utf8.decode_lossy(b.to_bytes())
-      if c == 34 {
-        remember_double_quoted(word)
-      }
       tokens.push({ word, kind: if c == 39 { 1 } else { 2 }, start, end: i, })
     } else if c == 58 || c == 64 || c == 36 {
       i += 1
@@ -289,6 +289,7 @@ fn lex(sql : String) -> Parser raise SqlError {
     parameter_names: Map([]),
     depth: 0,
     listed: [],
+    deferring: false,
   }
 }
 
@@ -629,7 +630,6 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
       guard !token.word.has_prefix("$") && identifier(token.word) != "in" else {
         fail("unsupported SQL reserved function name")
       }
-      remember_spelling(identifier(token.word), token.word)
       let arguments : Array[Expr] = []
       let distinct_argument = p.take("distinct")
       let mut aggregate_orders : Array[Ordering] = []
@@ -696,6 +696,7 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
         p.expect(")")
         arguments[0] = Call("$filter", [arguments[0], predicate])
       }
+      remember_spelling(identifier(token.word), arguments.length(), token.word)
       if p.take("over") {
         let name = identifier(token.word)
         if p.take("(") {
@@ -725,7 +726,11 @@ fn Parser::expression(p : Parser, minimum : Int32) -> Expr raise SqlError {
         Column(token.word, p.name())
       }
     } else {
-      Column("", token.word)
+      let column = Column("", token.word)
+      if token.kind == 2 && p.source[token.start] == b'"' {
+        remember_double_quoted(column)
+      }
+      column
     }
   } else {
     fail("SQL syntax: unexpected " + token.word)
@@ -1422,7 +1427,7 @@ fn Parser::column_def(
       p.expect("as")
       p.expect("(")
       guard generated is None else {
-        fail("duplicate generated column expression")
+        refuse_definition("duplicate generated column expression")
       }
       generated = Some(p.expression(1))
       p.expect(")")
@@ -1440,7 +1445,7 @@ fn Parser::column_def(
         p.expect(")")
         // `sqlite3AddDefaultValue`: a name, parameter or subquery.
         guard !default_reads(e) else {
-          fail(
+          refuse_definition(
             "default value of column [\{trace_unmarked(name)}] is not constant",
           )
         }
@@ -1493,7 +1498,7 @@ fn Parser::column_def(
     } else if p.take("collate") {
       collation = identifier(p.name())
       guard ["binary", "nocase", "rtrim"].contains(collation) else {
-        fail("unsupported SQL collation")
+        refuse_definition("unsupported SQL collation")
       }
     } else if p.take("references") {
       foreign = Some(p.foreign_reference())
@@ -1503,9 +1508,11 @@ fn Parser::column_def(
   }
   if generated is Some(expression) {
     guard default_source == Some("") else {
-      fail("cannot use DEFAULT on a generated column")
+      refuse_definition("cannot use DEFAULT on a generated column")
     }
-    guard !primary else { fail("generated column cannot be PRIMARY KEY") }
+    guard !primary else {
+      refuse_definition("generated column cannot be PRIMARY KEY")
+    }
     default_value = Call("$generated-virtual", [expression])
   }
   (
@@ -1603,162 +1610,216 @@ fn parse_statement(
       let optional = p.if_exists(true)
       let name_start = p.tokens[p.position].start
       let name = p.name()
+      let name_end = p.tokens[p.position - 1].end
       if p.take("as") {
         CreateTableAs(name, p.selection(), optional)
       } else {
-        p.expect("(")
-        let columns : Array[ColumnDef] = []
-        let uniques : Array[Array[String]] = []
-        let primary : Array[String] = []
-        let checks : Array[Expr] = []
-        let foreign_keys : Array[ForeignKey] = []
-        let references : Array[(Array[String], ForeignReference)] = []
-        let mut autoincrement = false
-        while true {
-          if p.take("constraint") {
-            p.constraint_name()
-          }
-          if p.take("foreign") {
-            p.expect("key")
-            let names = p.names()
-            p.listed.append(names)
-            p.expect("references")
-            references.push((names, p.foreign_reference()))
-          } else if p.take("primary") {
-            p.expect("key")
-            guard primary.is_empty() else { fail(more_than_one_primary(name)) }
-            for n in p.names(ordered=true) {
-              primary.push(n)
-              p.listed.push(n)
+        definition_refusal.val = None
+        try {
+          p.expect("(")
+          let columns : Array[ColumnDef] = []
+          let uniques : Array[Array[String]] = []
+          let primary : Array[String] = []
+          let checks : Array[Expr] = []
+          let foreign_keys : Array[ForeignKey] = []
+          let references : Array[(Array[String], ForeignReference)] = []
+          let mut autoincrement = false
+          while true {
+            if p.take("constraint") {
+              p.constraint_name()
             }
-          } else if p.take("unique") {
-            let names = p.names()
-            p.listed.append(names)
-            uniques.push(names)
-          } else if p.take("check") {
-            p.expect("(")
-            checks.push(p.expression(1))
-            p.expect(")")
-          } else {
-            let (col, unique, auto, col_checks, fk, stored) = p.column_def()
-            guard !stored else { fail("unsupported STORED generated column") }
-            guard !columns.any(c => identifier(c.name) == identifier(col.name)) else {
-              fail("duplicate column name: " + trace_unmarked(col.name))
-            }
-            let index = columns.length()
-            columns.push(col)
-            if col.primary > 0 {
+            if p.take("foreign") {
+              p.expect("key")
+              let names = p.names()
+              p.listed.append(names)
+              p.expect("references")
+              references.push((names, p.foreign_reference()))
+            } else if p.take("primary") {
+              p.expect("key")
               guard primary.is_empty() else {
-                fail(more_than_one_primary(name))
+                refuse_definition(more_than_one_primary(name))
               }
-              primary.push(col.name)
+              for n in p.names(ordered=true) {
+                primary.push(n)
+                p.listed.push(n)
+              }
+            } else if p.take("unique") {
+              let names = p.names()
+              p.listed.append(names)
+              uniques.push(names)
+            } else if p.take("check") {
+              p.expect("(")
+              checks.push(p.expression(1))
+              p.expect(")")
+            } else {
+              let (col, unique, auto, col_checks, fk, stored) = p.column_def()
+              guard !stored else { fail("unsupported STORED generated column") }
+              guard !columns.any(c => identifier(c.name) == identifier(col.name)) else {
+                refuse_definition(
+                  "duplicate column name: " + trace_unmarked(col.name),
+                )
+              }
+              let index = columns.length()
+              columns.push(col)
+              if col.primary > 0 {
+                guard primary.is_empty() else {
+                  refuse_definition(more_than_one_primary(name))
+                }
+                primary.push(col.name)
+              }
+              if unique {
+                uniques.push([col.name])
+              }
+              autoincrement = autoincrement || auto
+              for e in col_checks {
+                checks.push(e)
+              }
+              if fk is Some(reference) {
+                foreign_keys.push(
+                  make_foreign_key([index], reference) catch {
+                    SqlError(message) => refuse_definition(message)
+                    error => raise error
+                  },
+                )
+              }
             }
-            if unique {
-              uniques.push([col.name])
-            }
-            autoincrement = autoincrement || auto
-            for e in col_checks {
-              checks.push(e)
-            }
-            if fk is Some(reference) {
-              foreign_keys.push(make_foreign_key([index], reference))
+            if !p.take(",") {
+              break
             }
           }
-          if !p.take(",") {
-            break
-          }
-        }
-        p.expect(")")
-        for (names, reference) in references {
-          let indices = names.map(name => {
-            let mut i = -1
-            for pos, col in columns {
-              if identifier(col.name) == identifier(name) {
-                i = pos
-                break
+          p.expect(")")
+          for (names, reference) in references {
+            let indices = names.map(name => {
+              let mut i = -1
+              for pos, col in columns {
+                if identifier(col.name) == identifier(name) {
+                  i = pos
+                  break
+                }
               }
+              guard i >= 0 else {
+                refuse_definition(
+                  "unknown column \"" +
+                  trace_unmarked(name) +
+                  "\" in foreign key definition",
+                )
+              }
+              i
+            })
+            foreign_keys.push(
+              make_foreign_key(indices, reference) catch {
+                SqlError(message) => refuse_definition(message)
+                error => raise error
+              },
+            )
+          }
+          let mut without_rowid = false
+          let mut strict = false
+          while true {
+            if p.take("without") {
+              guard !without_rowid else { fail("duplicate WITHOUT ROWID") }
+              p.expect("rowid")
+              without_rowid = true
+            } else if p.take("strict") {
+              guard !strict else { fail("duplicate STRICT") }
+              strict = true
+            } else {
+              break
             }
-            guard i >= 0 else {
-              fail(
-                "unknown column \"" +
-                trace_unmarked(name) +
-                "\" in foreign key definition",
+            if !p.take(",") {
+              break
+            }
+          }
+          if strict {
+            validate_strict_columns(name, columns) catch {
+              SqlError(message) => refuse_definition(message)
+              error => raise error
+            }
+          }
+          guard !without_rowid || !primary.is_empty() else {
+            refuse_definition(
+              "PRIMARY KEY missing on table " + trace_unmarked(name),
+            )
+          }
+          let end = p.tokens[p.position - 1].end
+          let sql = "CREATE TABLE " +
+            @utf8.decode_lossy(p.source[name_start:end])
+          let table : Table = {
+            name,
+            sql,
+            columns,
+            unique_keys: [],
+            checks,
+            foreign_keys,
+            without_rowid,
+            strict: if strict {
+              Some(true)
+            } else {
+              None
+            },
+            autoincrement,
+            sequence: 0L,
+            sequence_present: None,
+            rows: row_pages([]),
+          }
+          for pos, name in primary {
+            let index = column_index(table, name) catch {
+              SqlError(message) => refuse_definition(message)
+              error => raise error
+            }
+            table.columns[index].primary = pos + 1
+          }
+          if !primary.is_empty() {
+            uniques.push(primary)
+          }
+          for names in uniques {
+            table.unique_keys.push(names.map(n => column_index(table, n)))
+          }
+          guard !autoincrement ||
+            (
+              primary.length() == 1 &&
+              table.columns[column_index(table, primary[0])].declared ==
+              "INTEGER" &&
+              !without_rowid &&
+              integer_primary(table) >= 0
+            ) else {
+            // `sqlite3AddPrimaryKey` refuses another key while it parses;
+            // `sqlite3EndTable` refuses WITHOUT ROWID after.
+            let key = table.columns[column_index(table, primary[0])]
+            guard primary.length() == 1 &&
+              key.declared == "INTEGER" &&
+              key.primary_desc != Some(true) else {
+              refuse_definition(
+                "AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY",
               )
             }
-            i
-          })
-          foreign_keys.push(make_foreign_key(indices, reference))
-        }
-        let mut without_rowid = false
-        let mut strict = false
-        while true {
-          if p.take("without") {
-            guard !without_rowid else { fail("duplicate WITHOUT ROWID") }
-            p.expect("rowid")
-            without_rowid = true
-          } else if p.take("strict") {
-            guard !strict else { fail("duplicate STRICT") }
-            strict = true
-          } else {
-            break
+            refuse_definition(
+              "AUTOINCREMENT not allowed on WITHOUT ROWID tables",
+            )
           }
-          if !p.take(",") {
-            break
+          CreateTable(table, optional)
+        } catch {
+          SqlError(message) as error => {
+            guard p.deferring && definition_refusal.val == Some(message) else {
+              raise error
+            }
+            definition_refusal.val = None
+            // `sqlite3StartTable` checks the name first and, if it is taken,
+            // defines nothing: the error waits for that check, and the rest
+            // of the statement is not read for it.
+            while p.peek() != ";" && p.peek() != "" {
+              p.position += 1
+            }
+            RefusedTable(
+              name,
+              optional,
+              "CREATE TABLE " +
+              @utf8.decode_lossy(p.source[name_start:name_end]),
+              message,
+            )
           }
+          error => raise error
         }
-        if strict {
-          validate_strict_columns(name, columns)
-        }
-        guard !without_rowid || !primary.is_empty() else {
-          fail("PRIMARY KEY missing on table " + trace_unmarked(name))
-        }
-        let end = p.tokens[p.position - 1].end
-        let sql = "CREATE TABLE " + @utf8.decode_lossy(p.source[name_start:end])
-        let table : Table = {
-          name,
-          sql,
-          columns,
-          unique_keys: [],
-          checks,
-          foreign_keys,
-          without_rowid,
-          strict: if strict {
-            Some(true)
-          } else {
-            None
-          },
-          autoincrement,
-          sequence: 0L,
-          sequence_present: None,
-          rows: row_pages([]),
-        }
-        for pos, name in primary {
-          table.columns[column_index(table, name)].primary = pos + 1
-        }
-        if !primary.is_empty() {
-          uniques.push(primary)
-        }
-        for names in uniques {
-          table.unique_keys.push(names.map(n => column_index(table, n)))
-        }
-        guard !autoincrement ||
-          (
-            primary.length() == 1 &&
-            table.columns[column_index(table, primary[0])].declared == "INTEGER" &&
-            !without_rowid &&
-            integer_primary(table) >= 0
-          ) else {
-          // `sqlite3AddPrimaryKey` refuses another key while it parses;
-          // `sqlite3EndTable` refuses WITHOUT ROWID after.
-          let key = table.columns[column_index(table, primary[0])]
-          guard primary.length() == 1 &&
-            key.declared == "INTEGER" &&
-            key.primary_desc != Some(true) else {
-            fail("AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY")
-          }
-          fail("AUTOINCREMENT not allowed on WITHOUT ROWID tables")
-        }
-        CreateTable(table, optional)
       }
     } else if p.take("index") {
       let optional = p.if_exists(true)
