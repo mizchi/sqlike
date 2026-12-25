@@ -116,7 +116,16 @@ fn check_strict_values(
   guard FEATURE_STRICT else { fail("feature disabled: strictTables") }
   for i, col in table.columns {
     guard strict_value(col, values[i]) else {
-      fail("datatype constraint failed: " + table.name + "." + col.name)
+      // OP_TypeCheck names the value's type and the column's STRICT type.
+      let value = match values[i] {
+        Integer(_) => "INT"
+        Real(_) => "REAL"
+        Text(_) => "TEXT"
+        _ => "BLOB"
+      }
+      fail(
+        "cannot store \{value} value in \{col.declared} column \{table.name}.\{col.name}",
+      )
     }
   }
 }

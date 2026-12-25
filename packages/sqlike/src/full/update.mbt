@@ -13,7 +13,7 @@ fn execute_update(
   }
   let table = match prepared_update {
     Some(plan) => store.tables[plan.table_slot]
-    None => get_table(store, name)
+    None => dml_table(store, name)
   }
   let columns = match prepared_update {
     Some(plan) => plan.columns

@@ -142,12 +142,20 @@ fn prepare_row_value(
   ctx : Evaluation,
   aggregates : Bool,
   windows : Bool,
+  expected~ : Int32 = 0,
 ) -> Int32 raise SqlError {
-  guard e is Call("$row", fields) &&
-    fields.length() >= 2 &&
-    fields.length() <= 1000 else {
-    fail("row value misused or unsupported subquery operand")
+  guard e is Call("$row", fields) && fields.length() >= 2 else {
+    // A subquery SQLite could compare is refused here; one of another width
+    // is SQLite's error, as is any other operand.
+    if CAP_EXPRESSION_SUBQUERY && e is ScalarSelect(select) {
+      let columns = selection_template(select, ctx.nested()).length()
+      if columns >= 2 && (expected == 0 || columns == expected) {
+        fail("unsupported row value subquery operand")
+      }
+    }
+    fail("row value misused")
   }
+  guard fields.length() <= 1000 else { fail("SQL row value limit") }
   for field in fields {
     guard !has_subquery(field) else {
       fail("unsupported subquery in row value field")

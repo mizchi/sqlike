@@ -227,6 +227,14 @@ priv enum JsonSegment {
 
 ///|
 fn json_path(path : String) -> Array[JsonSegment] raise SqlError {
+  json_path_segments(path) catch {
+    SqlError("bad JSON path") => fail(bad_json_path(path))
+    error => raise error
+  }
+}
+
+///|
+fn json_path_segments(path : String) -> Array[JsonSegment] raise SqlError {
   let b = @utf8.encode(path)
   guard b.length() > 0 && b[0] == b'$' else { fail("bad JSON path") }
   let result : Array[JsonSegment] = []
@@ -520,7 +528,7 @@ fn json_call(
       }
       value => {
         let text = checked_text_value(value)
-        guard text != "" else { fail("bad JSON path") }
+        guard text != "" else { fail(bad_json_path(text)) }
         guard !text.contains("\u{0}") else {
           fail("unsupported JSON path with NUL")
         }

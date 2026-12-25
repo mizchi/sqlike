@@ -34,7 +34,7 @@ fn json_table_root(path : String) -> Array[JsonSegment] raise SqlError {
       guard bytes[start:bytes.length() - 1]
         .iter()
         .all(c => c >= b'0' && c <= b'9') else {
-        fail("bad JSON path")
+        fail(bad_json_path(path))
       }
     }
   }

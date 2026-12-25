@@ -164,3 +164,29 @@ test "integer column conversion uses SQLite decimal prefixes and clamps without 
   statement.finalize()
   db.close()
 }
+
+///|
+test "prepare checks a CREATE TABLE name before its definition, as SQLite does" {
+  let db = @full.Connection::open(":memory:")
+  let run = (sql : String) => {
+    try {
+      let statement = db.prepare(sql)
+      ignore(statement.step())
+      statement.finalize()
+      ""
+    } catch {
+      @full.SqliteError(msg~, ..) => msg
+    }
+  }
+  assert_eq(run("CREATE TABLE t(a)"), "")
+  assert_eq(run("CREATE TABLE IF NOT EXISTS t(a, a)"), "")
+  assert_eq(run("CREATE TABLE IF NOT EXISTS t(a DEFAULT (?))"), "")
+  assert_eq(run("CREATE TABLE t(a, a)"), "table t already exists")
+  assert_eq(run("CREATE TABLE n(a, a)"), "duplicate column name: a")
+  assert_eq(
+    run("CREATE TABLE n(a DEFAULT (?))"),
+    "default value of column [a] is not constant",
+  )
+  assert_eq(run("CREATE TABLE n(a)"), "")
+  db.close()
+}

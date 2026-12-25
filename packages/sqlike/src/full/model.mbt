@@ -216,6 +216,9 @@ priv enum DataStatement {
 priv enum ParsedStatement {
   Transaction(String, String)
   CreateTable(Table, Bool)
+  // A CREATE TABLE SQLite refuses once it finds the name free: the name, IF
+  // NOT EXISTS, the CREATE text through the name, and the error.
+  RefusedTable(String, Bool, String, String)
   CreateTableAs(String, Selection, Bool)
   CreateObject(SchemaObject, Bool)
   Drop(String, String, Bool)
@@ -548,7 +551,12 @@ pub fn database_serial(db : Database) -> Int32 {
 }
 
 ///|
-fn insertion_column(table : Table, name : String) -> Int32 raise SqlError {
+/// `written` is the target as the INSERT names it, which SQLite prints.
+fn insertion_column(
+  table : Table,
+  name : String,
+  written~ : String = table.name,
+) -> Int32 raise SqlError {
   let key = identifier(name)
   for i, col in table.columns {
     if identifier(col.name) == key {
@@ -561,7 +569,7 @@ fn insertion_column(table : Table, name : String) -> Int32 raise SqlError {
   if !table.without_rowid && ["rowid", "_rowid_", "oid"].contains(key) {
     return -1
   }
-  fail("no such column: " + name)
+  fail("table \{written} has no column named \{name}")
 }
 
 ///|

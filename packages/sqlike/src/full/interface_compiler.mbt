@@ -11,7 +11,13 @@ pub fn Connection::prepare(
   }
   try {
     let parser = lex(sql)
+    parser.deferring = true
     let statement = parse_statement(parser)
+    // `sqlite3StartTable` checks the name while it prepares.
+    if statement is RefusedTable(name, optional, sql, message) &&
+      schema_name_available(self.database.store, "table", name, optional, sql~) {
+      fail(message)
+    }
     let params = Array::make(parser.parameter, Value::Null)
     let names = match statement {
       Select(select) =>

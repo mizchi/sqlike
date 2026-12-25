@@ -119,7 +119,7 @@ fn prepare_update(
   guard CAP_STATEMENT_UPDATE else {
     fail("catalog capability disabled: update")
   }
-  let table = get_table(store, name)
+  let table = dml_table(store, name)
   let write = update_write(store, table, setters.map(p => p.0))
   let layout = match layouts.get(table.name) {
     Some(layout) => layout
@@ -462,14 +462,14 @@ fn prepared_names(
       guard CAP_STATEMENT_INSERT else {
         fail("catalog capability disabled: insert")
       }
-      let table = get_table(store, insertion.table)
+      let table = dml_table(store, insertion.table)
       let columns = if insertion.columns.is_empty() {
         insert_columns(table).map(i => table.columns[i].name)
       } else {
         insertion.columns
       }
       for name in columns {
-        ignore(insertion_column(table, name))
+        ignore(insertion_column(table, name, written=insertion.table))
       }
       if insertion.selection is Some(select) {
         guard selection_template(select, evaluation(store, params, [])).length() ==
@@ -530,7 +530,7 @@ fn prepared_names(
         )
         names
       } else {
-        let table = get_table(store, name)
+        let table = dml_table(store, name)
         let write = update_write(store, table, setters.map(p => p.0))
         let (with_clause, _) = update_with_parts(predicate)
         let (target_alias, predicate) = update_target(predicate)
@@ -578,7 +578,7 @@ fn prepared_names(
       guard CAP_STATEMENT_DELETE else {
         fail("catalog capability disabled: delete")
       }
-      let table = get_table(store, name)
+      let table = dml_table(store, name)
       let context = evaluation(
         store,
         params,

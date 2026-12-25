@@ -75,7 +75,8 @@ test("selected JS/Wasm AOT runtimes reject omitted features and never include th
       const js = await readFile(join(built.directory, "runtime.js"), "utf8");
       for (const marker of [
         "foreign key cascade depth limit",
-        "datatype constraint failed",
+        // The STRICT text's own literal; "cannot store " also names its code.
+        '" value in "',
         "cannot join using column",
       ])
         assert.equal(js.includes(marker), built !== minimal, marker);
@@ -123,7 +124,7 @@ test("selected JS/Wasm AOT runtimes reject omitted features and never include th
         else
           assert.throws(
             () => openCompiled(runtime, strict).execute("add", [1n, "bad"]),
-            /datatype/,
+            /cannot store TEXT value in INT column t\.v/,
           );
       }
     }

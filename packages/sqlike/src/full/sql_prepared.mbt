@@ -19,6 +19,7 @@ struct SqlPrepared {
 pub fn database_prepare(db : Database, sql : String) -> SqlPrepared {
   let (statement, parameters, error) = try {
     let parser = lex(sql)
+    parser.deferring = true
     let statement = parse_statement(parser)
     let statement = match statement {
       Select(_) | Insert(_) | Update(_, _, _, _) | Delete(_, _, _) =>

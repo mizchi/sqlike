@@ -1180,7 +1180,9 @@ fn constant_conjunct(select : Selection, scope : Evaluation) -> Bool {
   let terms : Array[Expr] = []
   and_terms(select.predicate, terms)
   terms.any(term => {
-    let resolved = Some(prepare_expression(term, masked, false, false)) catch {
+    let resolved = Some(
+      prepare_apart(() => prepare_expression(term, masked, false, false)),
+    ) catch {
       _ => None
     }
     resolved is Some(_)

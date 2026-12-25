@@ -34,7 +34,9 @@ fn prepare_ordered_argument(
   }
   let value = match input {
     Call("$distinct", [value]) => {
-      guard arity == 1 else { fail("DISTINCT aggregates require one argument") }
+      guard arity == 1 else {
+        fail("DISTINCT aggregates must have exactly one argument")
+      }
       value
     }
     _ => input

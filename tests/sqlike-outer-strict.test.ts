@@ -126,7 +126,10 @@ test("STRICT datatype violations cannot be swallowed by OR IGNORE or a trigger c
   for (const p of paths)
     for (const name of ["ignore", "trigger", "upsert"]) {
       const before = p.dump();
-      assert.throws(() => p.exec(name), /datatype/);
+      assert.throws(
+        () => p.exec(name),
+        /cannot store TEXT value in INT column s\.v/,
+      );
       const expected = JSON.parse(before);
       expected.state.last_rowid = name === "ignore" ? "1" : "3";
       assert.deepEqual(JSON.parse(p.dump()), expected);

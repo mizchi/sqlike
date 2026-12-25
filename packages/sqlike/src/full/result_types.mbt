@@ -1449,7 +1449,7 @@ fn Typing::statement(
     PreparedSelect(select) =>
       ("select", self.selection(select, evaluation(store, params, [])))
     PreparedInsert(insertion) => {
-      let table = get_table(store, insertion.table)
+      let table = dml_table(store, insertion.table)
       let columns = if insertion.columns.is_empty() {
         insert_columns(table)
       } else {
@@ -1493,7 +1493,7 @@ fn Typing::statement(
       )
     }
     PreparedUpdate(name, setters, predicate, returning) => {
-      let table = get_table(store, name)
+      let table = dml_table(store, name)
       let row = self.table_row(table, table.name)
       let returning_context = evaluation(store, params, row)
       if FEATURE_UPDATE_FROM && update_from_expression(predicate) {
@@ -1536,7 +1536,7 @@ fn Typing::statement(
       ("update", self.projections(returning, returning_context))
     }
     PreparedDelete(name, predicate, returning) => {
-      let table = get_table(store, name)
+      let table = dml_table(store, name)
       let context = evaluation(store, params, self.table_row(table, name))
       self.observe(predicate, context, scope)
       ("delete", self.projections(returning, context))

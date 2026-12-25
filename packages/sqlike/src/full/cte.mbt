@@ -155,13 +155,13 @@ fn execute_recursive_cte(
   // SQLite computes LIMIT, then OFFSET, before the seed; LIMIT 0 stops there.
   bind(query.limit)
   let limit = apply_affinity(evaluate(query.limit, body), "integer")
-  guard limit is Integer(count) else { fail("datatype mismatch: LIMIT/OFFSET") }
+  guard limit is Integer(count) else { fail("datatype mismatch") }
   if count == 0L {
     return { template, rows: [], }
   }
   bind(query.offset)
   let offset = apply_affinity(evaluate(query.offset, body), "integer")
-  guard offset is Integer(skip) else { fail("datatype mismatch: LIMIT/OFFSET") }
+  guard offset is Integer(skip) else { fail("datatype mismatch") }
   let every : Map[String, Bool] = Map([])
   for c in query.ctes {
     every[identifier(c.0)] = true
