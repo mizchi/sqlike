@@ -29,6 +29,8 @@ const queries = [
   "SELECT datetime('2026-01-05 03:04:05+09:00'), datetime('2026-01-05 03:04:05 -05:30'), datetime('2026-01-05 03:04:05Z'), datetime('2026-01-05 03:04:05 z '), datetime('2026-01-05 03:04:05+15:00'), datetime('2026-01-05 03:04:05+5:00'), datetime('2026-01-05+01:00'), datetime('2026-01-05 03:04 +00:00')",
   "SELECT time('12:34'), time('12:34:56'), time('12:34:59.9999'), datetime('12:34:56'), julianday('00:00'), time('12:60'), time('25:00'), time('12:34:5')",
   "SELECT time('12:34:56.7895', 'subsec'), strftime('%f', '12:34:59.9999'), datetime('2026-01-01 00:00:00.', 'subsec'), datetime('2026-01-01 00:00:00.5x'), datetime('2026-01-01 00:00:00.0004', 'subsec')",
+  // Long fractions that both versions read the same way.
+  `SELECT time('12:34:56.${"1".repeat(309)}'), time('12:34:56.${"9".repeat(308)}'), time('12:34:56.${"0".repeat(400)}'), time('12:34:56.${"1".repeat(310)}x')`,
   // Numbers are julian days; text is read as a number with sqlite3AtoF.
   "SELECT datetime(2460000.5), datetime('2460000.5'), datetime(' 2460000.5 '), datetime('+2460000.5'), datetime('.5e7'), datetime('5.'), julianday(0), datetime(-1), datetime(5373484.5), datetime(1700000000)",
   "SELECT datetime(x'323032362d30312d3031'), datetime('2026-01-01' || char(0) || 'x'), strftime('%Y' || char(0) || '%m', '2026-03-01'), date('2026-03-01', '+1 day' || char(0) || 'junk')",
@@ -90,6 +92,15 @@ const versioned = [
   "SELECT date('2026-01-07', 'weekday -0')",
   "SELECT date('2026-01-07', 'weekday 1e-0')",
 ];
+// A fraction of a second whose digits overflow a double makes the seconds
+// NaN, and C's conversion to an integer then depends on the CPU: INT64_MIN on
+// x86-64 (3.53.4 here), 0 in WASM (3.54.1). SQLike fails, also after
+// 'start of day', where both give the same value.
+const overflowed = [
+  `SELECT time('12:34:56.${"1".repeat(310)}')`,
+  `SELECT datetime('2026-01-01', '+12:34:56.${"1".repeat(310)}')`,
+  `SELECT datetime('2026-01-01 12:34:56.${"9".repeat(309)}', 'start of day')`,
+];
 // localtime, and utc of a time not known to be UTC, need the host time zone.
 const zoned = [
   "SELECT datetime('2026-01-01', 'localtime')",
@@ -102,13 +113,17 @@ test("date and time functions fail where SQLite versions or the host time zone d
   const native = new NodeDatabase(":memory:");
   const sqlite = await sqlite3InitModule();
   const official = new WasmDatabase(sqlite, new sqlite.oo1.DB(":memory:"));
-  const steps = [...versioned, ...zoned].map((sql, i) => ({ name: `q${i}`, sql }));
+  const steps = [...versioned, ...overflowed, ...zoned].map((sql, i) => ({ name: `q${i}`, sql }));
   const paths = await sixPaths([], steps);
   try {
     for (const sql of versioned) assert.notDeepEqual(official.values(sql), nativeValues(native, sql), sql);
+    if (process.arch === "x64")
+      for (const sql of overflowed.slice(0, 2))
+        assert.notDeepEqual(official.values(sql), nativeValues(native, sql), sql);
+    assert.deepEqual(official.values(overflowed[2]!), nativeValues(native, overflowed[2]!));
     for (const sql of zoned) assert.notEqual(nativeValues(native, sql)[0]![0], null, sql);
     for (const step of steps) {
-      const expected = versioned.includes(step.sql)
+      const expected = !zoned.includes(step.sql)
         ? /^unsupported SQL: .* differs across SQLite versions$/
         : /^unsupported date and time modifier: (localtime|utc)$/;
       for (const [i, path] of paths.entries())

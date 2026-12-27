@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 7482abaa3fcc1e6a8afa61235eaa24114787b056456ae2e0f170c54957a67298
+// Source SHA256: 0e0dc317c46c7c3db42032b0e11bd43e04254744443eb40f158b704f7b4ea2f8
 
 // Source: aggregate_filter.mbt
 
@@ -6910,6 +6910,13 @@ fn date_parse_hms(
   }
   if v[0] == 24 {
     date_hour_24()
+  }
+  // A fraction too long for a double makes the seconds NaN, which C turns
+  // into an int64 by the platform's rule (INT64_MIN on x86-64, 0 on WASM).
+  if ms.is_nan() {
+    fail(
+      "unsupported SQL: a fraction of a second beyond a double's range differs across SQLite versions",
+    )
   }
   true
 }
