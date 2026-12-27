@@ -38,6 +38,19 @@ const checked = <T>(text: string): T => {
     throw Object.assign(Error(result.error), { code: result.code });
   return result as T;
 };
+// One bound seed function per (export, object) pair: seedRandom keys each
+// source once, the export runs with its own object as `this`, and objects that
+// share one method (instances of a wrapper class) keep separate sources.
+type Seed = (seed: string) => string;
+const boundSeeds = new WeakMap<Seed, WeakMap<object, Seed>>();
+function boundSeed<D>(cell: DefinedCellRuntime<D>) {
+  const seed = cell.defined_seed_random!;
+  let byCell = boundSeeds.get(seed);
+  if (!byCell) boundSeeds.set(seed, (byCell = new WeakMap()));
+  let bound = byCell.get(cell);
+  if (!bound) byCell.set(cell, (bound = seed.bind(cell)));
+  return bound;
+}
 function validate(runtime: object, names: readonly string[], kind: string) {
   for (const name of names)
     if (typeof (runtime as Record<string, unknown>)[name] !== "function")
@@ -103,9 +116,8 @@ export function definedExecutorCell<D>(
       cell.defined_open_program_base64(toBase64(schema), toBase64(statements)),
     info: (db) => cell.defined_info(db),
     set_clock: (db, milliseconds) => cell.defined_set_clock(db, milliseconds),
-    // The export itself, so seedRandom keys this runtime instance once.
     ...(typeof cell.defined_seed_random === "function"
-      ? { seed_random: cell.defined_seed_random }
+      ? { seed_random: boundSeed(cell) }
       : {}),
     execute_typed(db, name, params) {
       const result = checked<

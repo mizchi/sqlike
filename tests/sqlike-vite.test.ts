@@ -335,6 +335,14 @@ test("Vite AOT binary catalogs run the typed defined entry without the JSON prog
       app.artifact.schema.length + app.artifact.statements.length,
       binary.artifactBytes,
     );
+    // Each read is a copy: changing one leaves what openDatabase reads intact.
+    assert.notEqual(app.artifact.schema, app.artifact.schema);
+    app.artifact.schema.fill(0);
+    app.artifact.statements.fill(0);
+    assert.ok(app.artifact.schema.some((byte: number) => byte !== 0));
+    assert.throws(() => {
+      app.artifact.schema = new Uint8Array();
+    }, TypeError);
     const db = app.openDatabase({ clock: () => 0 });
     const big = 9223372036854775807n;
     assert.equal(
@@ -368,7 +376,10 @@ test("Vite AOT binary catalogs run the typed defined entry without the JSON prog
       join(root, "src/sqlike-aot.generated.d.ts"),
       "utf8",
     );
-    assert.match(declarations, /artifact: import\([^)]*\)\.DefinedExecutorCatalog/);
+    assert.match(
+      declarations,
+      /artifact: Readonly<import\([^)]*\)\.DefinedExecutorCatalog>/,
+    );
     assert.match(declarations, /runtime: import\([^)]*\)\.DefinedExecutionRuntime/);
     await writeFile(
       join(root, "src/client/notes.sql"),

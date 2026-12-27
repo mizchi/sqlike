@@ -92,7 +92,7 @@ function declarations(
   const connection = result.metadata.api === "connection";
   const binary = result.metadata.catalogFormat === "binary";
   const host = connection ? "NativeCompiledConnection" : "AotExecutor";
-  const shared = `  export const artifact: ${binary ? `import(${core}).DefinedExecutorCatalog` : "string"};
+  const shared = `  export const artifact: ${binary ? `Readonly<import(${core}).DefinedExecutorCatalog>` : "string"};
   export const runtime: import(${core}).${connection ? "PortableAotRuntime" : binary ? "DefinedExecutionRuntime" : "AotExecutionRuntime"};
   export const metadata: import(${core}).SqlikeAotBuildInfo;
   export const queries: Readonly<{ ${result.metadata.queries.map((n) => `${JSON.stringify(n)}: ${JSON.stringify(n)}`).join("; ")} }>;
@@ -351,11 +351,14 @@ import { openDefinedExecutor } from "@mizchi/sqlike/aot/core";
 export { runtime };
 export { rowObjects } from "@mizchi/sqlike/aot/core";
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-export const artifact = /* @__PURE__ */ Object.freeze({ schema: bytes(${base64(result.artifact.schema)}), statements: bytes(${base64(result.artifact.statements)}) });
+// openDatabase reads these frames; artifact hands out copies, so no importer
+// can change what a later open reads.
+const frames = /* @__PURE__ */ Object.freeze({ schema: bytes(${base64(result.artifact.schema)}), statements: bytes(${base64(result.artifact.statements)}) });
+export const artifact = /* @__PURE__ */ Object.freeze({ get schema() { return frames.schema.slice(); }, get statements() { return frames.statements.slice(); } });
 export const queries = /* @__PURE__ */ Object.freeze(Object.fromEntries(${JSON.stringify(result.metadata.queries.map((q) => [q, q]))}));
 export const metadata = /* @__PURE__ */ Object.freeze(${JSON.stringify(result.metadata)});
 export function openDatabase(options) {
-  return openDefinedExecutor(runtime, artifact, options);
+  return openDefinedExecutor(runtime, frames, options);
 }\n`;
   }
   return `import * as runtime from ${JSON.stringify(runtimeId)};

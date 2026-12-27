@@ -31,6 +31,7 @@ const statements = {
   erase: "DELETE FROM t WHERE id=?",
   overflow: "SELECT abs(?)",
   clock: "SELECT CURRENT_TIMESTAMP",
+  random: "SELECT typeof(random()),length(randomblob(4))",
 } as const;
 type Name = keyof typeof statements;
 const catalog: CatalogSource = {
@@ -186,6 +187,7 @@ test("execute-only binary definitions match native SQLite on typed JS, Cell JS a
           db.execute("clock").rows,
           nativeRun(native, "SELECT datetime(0,'unixepoch')").rows,
         );
+        same("random");
         // Rejected bindings leave the database as it was. Cell JSON carries an
         // out-of-range integer as text and a lone surrogate as an escape: the
         // engine's JSON reader refuses both.
@@ -249,6 +251,54 @@ test("execute-only binary definitions match native SQLite on typed JS, Cell JS a
       /missing.*execute_typed/,
     );
     assert.equal(opened, false);
+    // Cell exports that need their own object as `this`: two instances of one
+    // wrapper class share each method, yet each instance keys its own source,
+    // once.
+    class Wrapped {
+      readonly #exports: WebAssembly.Exports;
+      seeds = 0;
+      constructor(exports: WebAssembly.Exports) {
+        this.#exports = exports;
+      }
+      #call(name: string, ...args: unknown[]): string {
+        return (this.#exports[name] as (...a: unknown[]) => string)(...args);
+      }
+      defined_open_program_base64(schema: string, statements: string) {
+        return this.#call("defined_open_program_base64", schema, statements);
+      }
+      defined_info(db: unknown) {
+        return this.#call("defined_info", db);
+      }
+      defined_set_clock(db: unknown, milliseconds: string) {
+        return this.#call("defined_set_clock", db, milliseconds);
+      }
+      defined_execute(db: unknown, name: string, params: string) {
+        return this.#call("defined_execute", db, name, params);
+      }
+      defined_seed_random(seed: string) {
+        this.seeds++;
+        return this.#call("defined_seed_random", seed);
+      }
+    }
+    const wrapped = [
+      new Wrapped(await wasmExports(join(dir, "cell/runtime.wasm"))),
+      new Wrapped(await wasmExports(join(dir, "cell/runtime.wasm"))),
+    ];
+    for (const target of wrapped) {
+      const runtime = definedExecutorCell(target as never);
+      for (const adapter of [runtime, definedExecutorCell(target as never)]) {
+        const db = openDefinedExecutor(adapter, {
+          schema: schemaBytes,
+          statements: statementBytes,
+        });
+        for (let i = 0; i < 2; i++)
+          assert.deepEqual(db.execute("random").rows, [["integer", 4n]]);
+      }
+    }
+    assert.deepEqual(
+      wrapped.map((target) => target.seeds),
+      [1, 1],
+    );
     // A full defined build links these; neither execute-only form does. The
     // typed form also has no JSON reader: Cell JSON needs one for bindings.
     for (const [file, symbols] of [

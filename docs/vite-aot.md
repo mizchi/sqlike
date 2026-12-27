@@ -97,7 +97,7 @@ The plugin writes `src/sqlike-aot.generated.d.ts` after a successful compilation
 | --- | --- |
 | `openDatabase` | Create an executor or connection, according to `api` |
 | `queries` | Frozen mapping from query names to their string keys |
-| `artifact` | Compiled program definition; with `catalogFormat: 'binary'`, its `schema` and `statements` bytes |
+| `artifact` | Compiled program definition; with `catalogFormat: 'binary'`, its `schema` and `statements` bytes, a new copy on each read |
 | `runtime` | The single selected engine namespace |
 | `metadata` | Requirements, exports, fingerprints and byte counts |
 | `rowObjects` | Turn result rows into objects keyed by column name |

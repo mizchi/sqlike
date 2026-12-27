@@ -167,7 +167,9 @@ export async function buildSqlikeRuntime(
       requirements,
       hasSecondaryIndexes,
       optimizers,
-      apiCapabilities: input.mode === "aot" ? apiCapabilities : undefined,
+      // Defined builds choose their exports above; SQL builds still reach the
+      // plan's "requires AOT" rejection.
+      apiCapabilities: input.mode === "defined" ? undefined : apiCapabilities,
       apiBackend: nativeResults && input.mode === "aot" ? "native" : "portable",
     },
   );

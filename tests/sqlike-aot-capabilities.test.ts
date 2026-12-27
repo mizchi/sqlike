@@ -60,6 +60,20 @@ test("AOT API dependencies select exports separately from SQL semantics", () => 
     /AOT/,
   );
 });
+test("SQL runtime builds reject API capabilities before compiling", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "sqlike-sql-capabilities-"));
+  try {
+    await assert.rejects(
+      buildSqlikeRuntime(fullSqlike(), {
+        outDir: join(dir, "out"),
+        apiCapabilities: [],
+      }),
+      /AOT/,
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 const catalog = {
   schema: ["CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER CHECK(n>0))"],
