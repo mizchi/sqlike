@@ -1,10 +1,10 @@
 // Compares the catalog formats an execute-only runtime could load: the JSON
 // program of the portable AOT executor and the binary definitions of the
 // defined runtime, each with the Cell JSON bind / result ABI and with the JS
-// typed ABI. Only the JSON + Cell JSON runtime is a product configuration. The
-// other three are built from a patched temporary copy of the sources so the
-// four differ only in the catalog reader and the value boundary. None of them
-// restores an image. See docs/internal/aot-catalog-format.md.
+// typed ABI. JSON + Cell JSON, binary + Cell JSON and binary + typed are
+// product configurations; JSON + typed is built from a patched temporary copy
+// of the sources so the four differ only in the catalog reader and the value
+// boundary. None of them restores an image. See docs/internal/aot-catalog-format.md.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -21,7 +21,7 @@ import { minifyRuntime } from "./oxc-runtime.ts";
 import { engineSourcePaths, sourceHashes } from "./measurement-manifest.ts";
 import { defineSqlike, primaryKeyIndex, type SqlikeFeature } from "../src/sqlike-features.ts";
 import type { SqlikeOptimizer } from "../src/sqlike-build-graph.ts";
-import { aotBindings, aotValue } from "../src/aot-values.ts";
+import { aotBindings, aotValue, toBase64 } from "../src/aot-values.ts";
 import type { CatalogSource } from "../src/aot-contract.ts";
 import type { Value } from "../src/contract.ts";
 
@@ -87,37 +87,16 @@ async function openWithoutImage(root: string) {
       "    ignore(image)\n",
     ),
   );
-  await patch(join(full(root), "binary_catalog.mbt"), (t) =>
-    t.replace(
-      /    if !image\.is_empty\(\) \{\n      defined_restore_checked\(db, image\)\n    \}\n/,
-      "    ignore(image)\n",
-    ) + "\n///|\npub fn defined_core(db : DefinedDatabase) -> AotDatabase {\n  db.core\n}\n",
-  );
 }
-const executeExports = ["defined_open", "defined_info", "defined_execute", "defined_set_clock", "defined_seed_random"];
-async function binaryCellSources() {
-  const root = await copySources("binary-cell");
-  await openWithoutImage(root);
-  await patch(join(root, "packages/sqlike/src/defined/moon.pkg"), (t) =>
-    t.replace(/"exports":\s*\[[^\]]+\]/g, `"exports": ${JSON.stringify(executeExports)}`),
-  );
-  return root;
-}
-// The typed entry's link exports are fixed; keep their names and leave the
+// The typed AOT entry's link exports are fixed; keep their names and leave the
 // functions outside open / info / clock / random / execute_typed empty.
-async function typedSources(kind: "json" | "binary") {
-  const root = await copySources("typed-" + kind);
+async function jsonTypedSources() {
+  const root = await copySources("typed-json");
   await openWithoutImage(root);
   const path = join(root, "packages/sqlike/src/experimental-aot-typed/aot.mbt");
   const text = await readFile(path, "utf8");
-  const helpers = text.slice(text.indexOf("///|\n/// The JS boundary"), text.indexOf("///|\npub fn values_typed"));
   const execute = text.slice(text.indexOf("///|\npub fn execute_typed"), text.indexOf("///|\npub fn copy_connection_state"));
-  assert.ok(helpers.includes("fn typed_bindings") && execute.includes("aot_native_execute(db,"));
-  const db = kind === "json" ? "@sqlike.AotDatabase" : "@sqlike.DefinedDatabase";
-  const core = kind === "json" ? "db" : "@sqlike.defined_core(db)";
-  const open = kind === "json"
-    ? "pub fn open(program : String, image : String) -> @sqlike.AotDatabase {\n  @sqlike.aot_open(program, image)\n}"
-    : 'pub fn open(schema : Bytes, statements : Bytes) -> @sqlike.DefinedDatabase {\n  @sqlike.defined_open(schema, statements, b"")\n}';
+  assert.ok(execute.includes("@native.typed_bindings(") && execute.includes("aot_native_execute(db,"));
   const linked = (await readFile(join(root, "packages/sqlike/src/experimental-aot-typed/moon.pkg"), "utf8"))
     .match(/"exports":\s*\[([^\]]+)\]/)![1]!.match(/"[a-z_]+"/g)!.map((s) => JSON.parse(s) as string);
   const stubs = linked
@@ -126,11 +105,11 @@ async function typedSources(kind: "json" | "binary") {
     .join("\n\n");
   await writeFile(
     path,
-    `///|\n${open}\n\n///|\npub fn info(db : ${db}) -> String {\n  @sqlike.${kind === "json" ? "aot" : "defined"}_info(db)\n}\n\n` +
-      `///|\npub fn set_clock(db : ${db}, millis : String) -> String {\n  @sqlike.aot_set_clock(${core}, millis)\n}\n\n` +
-      `///|\npub fn seed_random(seed : String) -> String {\n  @sqlike.aot_seed_random(seed)\n}\n\n` +
-      helpers +
-      execute.replace("db : @sqlike.AotDatabase", `db : ${db}`).replace("aot_native_execute(db,", `aot_native_execute(${core},`) +
+    "///|\npub fn open(program : String, image : String) -> @sqlike.AotDatabase {\n  @sqlike.aot_open(program, image)\n}\n\n" +
+      "///|\npub fn info(db : @sqlike.AotDatabase) -> String {\n  @sqlike.aot_info(db)\n}\n\n" +
+      "///|\npub fn set_clock(db : @sqlike.AotDatabase, millis : String) -> String {\n  @sqlike.aot_set_clock(db, millis)\n}\n\n" +
+      "///|\npub fn seed_random(seed : String) -> String {\n  @sqlike.aot_seed_random(seed)\n}\n\n" +
+      execute +
       stubs + "\n",
   );
   return root;
@@ -164,26 +143,27 @@ function rawGroups(code: string) {
 }
 
 type Variant = "json-cell" | "binary-cell" | "json-typed" | "binary-typed";
-const sources: Record<Variant, string> = {
-  "json-cell": resolve("."),
-  "binary-cell": await binaryCellSources(),
-  "json-typed": await typedSources("json"),
-  "binary-typed": await typedSources("binary"),
-};
 const rows = [];
 try {
+  // Inside the try, so a failed copy or patch still removes the work directory.
+  const sources: Record<Variant, string> = {
+    "json-cell": resolve("."),
+    "binary-cell": resolve("."),
+    "json-typed": await jsonTypedSources(),
+    "binary-typed": resolve("."),
+  };
   for (const sample of cases) {
     for (const variant of Object.keys(sources) as Variant[]) {
       const typed = variant.endsWith("typed");
       const binary = variant.startsWith("binary");
       const directory = join(work, "out", sample.name, variant);
       const built = await buildSqlikeRuntime(
-        defineSqlike({ mode: variant === "binary-cell" ? "defined" : "aot", features: sample.features }),
+        defineSqlike({ mode: binary ? "defined" : "aot", features: sample.features }),
         {
           outDir: directory,
           catalog: sample.catalog,
           optimizers: sample.optimizers,
-          ...(variant === "json-cell" ? { apiCapabilities: [] } : {}),
+          ...(typed ? {} : { apiCapabilities: [] }),
           ...(typed ? { nativeResults: true } : { targets: ["js", "wasm-gc"] as const }),
           minify: false,
           sourceRoot: sources[variant],
@@ -198,7 +178,7 @@ try {
       const db = typed
         ? binary ? engine.open(defined!.schema, defined!.statements) : engine.open(program, "")
         : binary
-          ? engine.defined_open(defined!.schema, defined!.statements, new Uint8Array())
+          ? engine.defined_open_program_base64(toBase64(defined!.schema), toBase64(defined!.statements))
           : engine.aot_open(program, "");
       const info = JSON.parse(typed ? engine.info(db) : binary ? engine.defined_info(db) : engine.aot_info(db));
       assert.equal(info.error, undefined, `${sample.name}/${variant}: ${info.error}`);
@@ -252,7 +232,7 @@ await writeFile(
       node: process.version,
       moon: execFileSync("moon", ["version", "--all", "--no-path"], { encoding: "utf8" }).trim(),
       scope:
-        "Execute-only engines without image restore. json-cell is the portable AOT executor (apiCapabilities []). binary-cell is the defined runtime linked with its five execute exports. json-typed and binary-typed are the JS typed-ABI entry reduced to open / info / set_clock / seed_random / execute_typed, built from a patched temporary copy. OXC minify and Brotli quality 11 per file; Wasm GC files are as linked. rawGroups are unminified function-body bytes, not additive compressed attribution.",
+        "Execute-only engines without image restore. json-cell is the portable AOT executor (apiCapabilities []). binary-cell is the execute-only defined runtime (mode defined, apiCapabilities []) and binary-typed its typed JS entry (nativeResults), as Vite's catalogFormat binary builds it. json-typed is the JS typed-ABI AOT entry reduced to open / info / set_clock / seed_random / execute_typed, built from a patched temporary copy. OXC minify and Brotli quality 11 per file; Wasm GC files are as linked. rawGroups are unminified function-body bytes, not additive compressed attribution.",
       verification:
         "Every JS engine ran the catalog against native node:sqlite, including exact int64 parameters and CRUD state transitions.",
       sources: sourceHashes([

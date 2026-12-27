@@ -106,16 +106,18 @@ test("malformed budgets are rejected", () => {
   assert.equal(validateSizeBudget(budget), budget);
 });
 
-test("the recorded budget is valid and covers JS and Wasm for each watched engine", () => {
+test("the recorded budget is valid and covers JS and Wasm for each watched engine, and JS alone for the typed ABI", () => {
   const recorded = validateSizeBudget(
     JSON.parse(readFileSync("size-budget.json", "utf8")),
   );
   const names = Object.keys(recorded.artifacts);
-  const profiles = [...new Set(names.map((n) => n.split("/")[0]))];
+  const profiles = [...new Set(names.map((n) => n.split("/")[0]!))];
   assert.ok(profiles.length >= 5);
   assert.deepEqual(
     names,
-    profiles.flatMap((p) => [`${p}/js`, `${p}/wasm`]),
+    profiles.flatMap((p) =>
+      p.endsWith("-typed") ? [`${p}/js`] : [`${p}/js`, `${p}/wasm`],
+    ),
   );
   assert.deepEqual(Object.keys(recorded.toolchain).sort(), ["moonc", "node"]);
 });

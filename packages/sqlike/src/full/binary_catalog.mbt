@@ -189,10 +189,19 @@ pub fn Program::load_binary(
 }
 
 ///|
-pub fn defined_open(
+fn defined_failure(error : Error) -> DefinedDatabase {
+  {
+    core: { connection: None, program: None, error: Some(public_error(error)), },
+    schema_id: "",
+  }
+}
+
+///|
+/// Open the definitions without an image. Execution-only entries call this
+/// rather than `defined_open`, so they link no image reader.
+pub fn defined_open_program(
   schema : Bytes,
   statements : Bytes,
-  image : Bytes,
 ) -> DefinedDatabase {
   try {
     let (program, schema_id) = binary_program(schema, statements)
@@ -201,18 +210,36 @@ pub fn defined_open(
       program: Some(program),
       error: None,
     }
-    let db = { core, schema_id, }
-    if !image.is_empty() {
-      defined_restore_checked(db, image)
-    }
-    db
+    { core, schema_id, }
   } catch {
-    e =>
-      {
-        core: { connection: None, program: None, error: Some(public_error(e)), },
-        schema_id: "",
-      }
+    e => defined_failure(e)
   }
+}
+
+///|
+pub fn defined_open(
+  schema : Bytes,
+  statements : Bytes,
+  image : Bytes,
+) -> DefinedDatabase {
+  let db = defined_open_program(schema, statements)
+  if image.is_empty() || db.core.error is Some(_) {
+    return db
+  }
+  defined_restore_checked(db, image) catch {
+    e => return defined_failure(e)
+  }
+  db
+}
+
+///|
+/// Execute with host values, as `aot_native_execute` does for a JSON program.
+pub fn defined_native_execute(
+  db : DefinedDatabase,
+  name : String,
+  bindings : Array[Value],
+) -> Result[AotNativeResult, String] {
+  aot_native_execute(db.core, name, bindings)
 }
 
 ///|

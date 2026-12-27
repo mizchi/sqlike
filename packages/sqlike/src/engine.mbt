@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: ad59abd6aec9e21c4010ce9ac71cf8a04771ea3aea2425c26b063a932d189650
+// Source SHA256: 0f39347a83a4577f7c20506fab8819a7642bae70fdf8e642b5e9028e889cea97
 
 // Source: aggregate_filter.mbt
 
@@ -1803,6 +1803,22 @@ fn defined_open_base64(
 }
 
 ///|
+/// `defined_open_program` through the string ABI, without an image.
+fn defined_open_program_base64(
+  schema : String,
+  statements : String,
+) -> DefinedDatabase {
+  try {
+    guard schema.length() <= 1398104 && statements.length() <= 1398104 else {
+      fail("binary transfer resource limit")
+    }
+    defined_open_program(@base64.decode(schema), @base64.decode(statements))
+  } catch {
+    e => defined_failure(e)
+  }
+}
+
+///|
 fn binary_data_base64(result : BinaryResult) -> String {
   @base64.encode(result.data)
 }
@@ -2024,11 +2040,17 @@ fn Program::load_binary(
 }
 
 ///|
-fn defined_open(
-  schema : Bytes,
-  statements : Bytes,
-  image : Bytes,
-) -> DefinedDatabase {
+fn defined_failure(error : Error) -> DefinedDatabase {
+  {
+    core: { connection: None, program: None, error: Some(public_error(error)), },
+    schema_id: "",
+  }
+}
+
+///|
+/// Open the definitions without an image. Execution-only entries call this
+/// rather than `defined_open`, so they link no image reader.
+fn defined_open_program(schema : Bytes, statements : Bytes) -> DefinedDatabase {
   try {
     let (program, schema_id) = binary_program(schema, statements)
     let core : AotDatabase = {
@@ -2036,18 +2058,36 @@ fn defined_open(
       program: Some(program),
       error: None,
     }
-    let db = { core, schema_id, }
-    if !image.is_empty() {
-      defined_restore_checked(db, image)
-    }
-    db
+    { core, schema_id, }
   } catch {
-    e =>
-      {
-        core: { connection: None, program: None, error: Some(public_error(e)), },
-        schema_id: "",
-      }
+    e => defined_failure(e)
   }
+}
+
+///|
+fn defined_open(
+  schema : Bytes,
+  statements : Bytes,
+  image : Bytes,
+) -> DefinedDatabase {
+  let db = defined_open_program(schema, statements)
+  if image.is_empty() || db.core.error is Some(_) {
+    return db
+  }
+  defined_restore_checked(db, image) catch {
+    e => return defined_failure(e)
+  }
+  db
+}
+
+///|
+/// Execute with host values, as `aot_native_execute` does for a JSON program.
+fn defined_native_execute(
+  db : DefinedDatabase,
+  name : String,
+  bindings : Array[Value],
+) -> Result[AotNativeResult, String] {
+  aot_native_execute(db.core, name, bindings)
 }
 
 ///|

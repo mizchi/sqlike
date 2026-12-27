@@ -1,0 +1,14 @@
+import {
+  "mizchi/sqlike/full" @sqlike,
+  "mizchi/sqlike/experimental-typed" @native,
+}
+
+options(
+  targets: { "defined.mbt": [ "js" ] },
+  link: {
+    "js": {
+      "exports": [ "open", "info", "set_clock", "seed_random", "execute_typed" ],
+      "format": "esm",
+    },
+  },
+)

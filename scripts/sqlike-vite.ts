@@ -29,6 +29,13 @@ export function sqlikeAotPlugin(
   )
     throw Error("unknown SQLike AOT API");
   if (
+    options.catalogFormat !== undefined &&
+    !["json", "binary"].includes(options.catalogFormat)
+  )
+    throw Error("catalogFormat must be json or binary");
+  if (options.catalogFormat === "binary" && (options.api ?? "execute") !== "execute")
+    throw Error('catalogFormat "binary" requires api "execute"');
+  if (
     options.schema !== undefined &&
     (!Array.isArray(options.schema) ||
       !options.schema.every((s) => typeof s === "string"))

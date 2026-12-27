@@ -26,6 +26,8 @@ test("Vite AOT rejects invalid configuration and output paths before compilation
     { reportFile: "../report.json" },
     { schema: "CREATE TABLE t(id INTEGER)" },
     { primaryKeyIndex: "yes" },
+    { catalogFormat: "cbor" },
+    { catalogFormat: "binary", api: "connection" },
   ])
     assert.throws(() =>
       sqlikeAotPlugin(options as unknown as SqlikeAotOptions, resolve(".")),
@@ -256,6 +258,126 @@ test("Vite AOT compiles scanned CRUD to a standalone parser-free bundle and expa
       runBuild(),
       /no_such_sql_function|unknown|unsupported/i,
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Vite AOT binary catalogs run the typed defined entry without the JSON program or parser", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sqlike-vite-binary-"));
+  const schema = ["CREATE TABLE t(id INTEGER PRIMARY KEY,v TEXT,b BLOB)"];
+  const outDir = join(root, "dist");
+  const runBuild = (catalogFormat: "json" | "binary") =>
+    build({
+      root,
+      configFile: false,
+      logLevel: "silent",
+      cacheDir: join(root, ".cache"),
+      resolve: {
+        alias: { "@mizchi/sqlike/aot/core": resolve("npm/sqlike/aot-core.ts") },
+      },
+      plugins: [
+        sqlikeAotPlugin(
+          { schema, include: "src/client/*.sql", catalogFormat },
+          resolve("."),
+        ),
+      ],
+      build: {
+        outDir,
+        lib: {
+          entry: join(root, "src/main.ts"),
+          formats: ["es"],
+          fileName: () => "app.js",
+        },
+        minify: "oxc",
+        target: "esnext",
+      },
+    });
+  const report = async () =>
+    JSON.parse(
+      await readFile(join(outDir, "sqlike-aot-report.json"), "utf8"),
+    ) as SqlikeAotBuildInfo;
+  try {
+    await writeFile(join(root, "package.json"), '{"type":"module"}');
+    await mkdir(join(root, "src/client"), { recursive: true });
+    await writeFile(
+      join(root, "src/client/notes.sql"),
+      "-- name: add\nINSERT INTO t VALUES(?,?,?);\n-- name: get\nSELECT v,b,id FROM t WHERE id=?;",
+    );
+    await writeFile(
+      join(root, "src/main.ts"),
+      "export {openDatabase, queries, metadata, artifact} from '@mizchi/sqlike/aot';",
+    );
+    await runBuild("json");
+    const json = await report();
+    assert.equal(json.catalogFormat, "json");
+    // The engine's JSON reader reports these; the binary form links none of it.
+    const jsonReader = /Invalid character|Unexpected end|invalid escape/;
+    assert.match(await readFile(join(outDir, "app.js"), "utf8"), jsonReader);
+    await runBuild("binary");
+    const binary = await report();
+    assert.equal(binary.catalogFormat, "binary");
+    assert.equal(binary.api, "execute");
+    assert.deepEqual(binary.exports, [
+      "execute_typed",
+      "info",
+      "open",
+      "seed_random",
+      "set_clock",
+    ]);
+    assert.notEqual(binary.engineHash, json.engineHash);
+    assert.ok(binary.artifactBytes < json.artifactBytes);
+    const app = await import(
+      pathToFileURL(join(outDir, "app.js")).href + "?binary"
+    );
+    assert.ok(app.artifact.schema instanceof Uint8Array);
+    assert.equal(
+      app.artifact.schema.length + app.artifact.statements.length,
+      binary.artifactBytes,
+    );
+    const db = app.openDatabase({ clock: () => 0 });
+    const big = 9223372036854775807n;
+    assert.equal(
+      db.execute(app.queries.add, [big, "日本語\0", Uint8Array.of(0, 255)])
+        .changes,
+      1,
+    );
+    assert.deepEqual(db.execute(app.queries.get, [big]), {
+      names: ["v", "b", "id"],
+      rows: [["日本語\0", Uint8Array.of(0, 255), big]],
+      readonly: true,
+      // changes() of the last write, as SQLite reports it after a SELECT.
+      changes: 1,
+    });
+    assert.throws(
+      () => db.execute(app.queries.add, [big, "again", null]),
+      /UNIQUE constraint failed: t\.id/,
+    );
+    assert.throws(() => db.execute(app.queries.get, [Number.NaN]), /finite/);
+    assert.deepEqual(db.execute(app.queries.get, [big]).rows, [
+      ["日本語\0", Uint8Array.of(0, 255), big],
+    ]);
+    db.close();
+    const code = await readFile(join(outDir, "app.js"), "utf8");
+    assert.doesNotMatch(
+      code,
+      /node:sqlite|node:fs|compile_program|parse__statement|defined_restore|CREATE TABLE|SELECT v,b,id/,
+    );
+    assert.doesNotMatch(code, jsonReader);
+    const declarations = await readFile(
+      join(root, "src/sqlike-aot.generated.d.ts"),
+      "utf8",
+    );
+    assert.match(declarations, /artifact: import\([^)]*\)\.DefinedExecutorCatalog/);
+    assert.match(declarations, /runtime: import\([^)]*\)\.DefinedExecutionRuntime/);
+    await writeFile(
+      join(root, "src/client/notes.sql"),
+      "-- name: add\nINSERT INTO t VALUES(?,?,?);\n-- name: get\nSELECT v||'!' AS v,b,id FROM t WHERE id=?;",
+    );
+    await runBuild("binary");
+    const edited = await report();
+    assert.equal(edited.engineHash, binary.engineHash);
+    assert.notEqual(edited.fingerprint, binary.fingerprint);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

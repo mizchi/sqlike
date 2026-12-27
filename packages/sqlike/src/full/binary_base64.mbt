@@ -27,6 +27,22 @@ pub fn defined_open_base64(
 }
 
 ///|
+/// `defined_open_program` through the string ABI, without an image.
+pub fn defined_open_program_base64(
+  schema : String,
+  statements : String,
+) -> DefinedDatabase {
+  try {
+    guard schema.length() <= 1398104 && statements.length() <= 1398104 else {
+      fail("binary transfer resource limit")
+    }
+    defined_open_program(@base64.decode(schema), @base64.decode(statements))
+  } catch {
+    e => defined_failure(e)
+  }
+}
+
+///|
 pub fn binary_data_base64(result : BinaryResult) -> String {
   @base64.encode(result.data)
 }

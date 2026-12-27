@@ -75,6 +75,18 @@ const profiles = [
     profile: defineSqlike({ mode: "aot", features: [primaryKeyIndex] }),
     options: { catalog: crud },
   },
+  // Execute-only binary definitions of the same catalog: the typed JS entry
+  // that Vite's `catalogFormat: "binary"` builds, and the Cell JSON exports.
+  {
+    name: "defined-crud-typed",
+    profile: defineSqlike({ mode: "defined", features: [primaryKeyIndex] }),
+    options: { catalog: crud, nativeResults: true },
+  },
+  {
+    name: "defined-crud",
+    profile: defineSqlike({ mode: "defined", features: [primaryKeyIndex] }),
+    options: { catalog: crud, apiCapabilities: [] },
+  },
 ];
 
 function brotli(bytes: Uint8Array) {
@@ -96,7 +108,8 @@ const current: Record<string, SizeBytes> = {};
 for (const { name, profile, options } of profiles) {
   const directory = join(outDir, name);
   await buildSqlikeRuntime(profile, { outDir: directory, ...options });
-  for (const target of ["js", "wasm"]) {
+  // The typed ABI links for JS only; such profiles end in "-typed".
+  for (const target of "nativeResults" in options ? ["js"] : ["js", "wasm"]) {
     const bytes = await readFile(join(directory, `runtime.${target}`));
     current[`${name}/${target}`] = { raw: bytes.length, brotli: brotli(bytes) };
   }

@@ -23,3 +23,12 @@ export type {
   AotExecutor,
   AotExecutorOptions,
 } from "../../src/sqlike-aot-executor.ts";
+export {
+  openDefinedExecutor,
+  definedExecutorCell,
+} from "../../src/sqlike-defined-executor.ts";
+export type {
+  DefinedExecutionRuntime,
+  DefinedCellRuntime,
+  DefinedExecutorCatalog,
+} from "../../src/sqlike-defined-executor.ts";

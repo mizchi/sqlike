@@ -62,6 +62,22 @@ db.close();
 
 This API adds the prepared, snapshot and transaction capabilities to the generated engine. It uses the portable prepared-handle host and does not include the SQL parser. IndexedDB publication and application migrations remain caller-owned; the plugin does not automatically persist or migrate databases.
 
+### Binary definitions
+
+`catalogFormat: 'binary'` ships the catalog as binary definitions, the schema and statement frames that [`buildDefinedCatalog`](prepared.md) produces, and builds an engine that only executes them. Parameters and rows cross as JavaScript values instead of Cell JSON, so the engine links no JSON reader for the program or for values:
+
+```ts
+// Plugin option: sqlikeAot({ ..., catalogFormat: 'binary' })
+import { openDatabase, queries } from '@mizchi/sqlike/aot';
+
+const db = openDatabase({ clock: () => Date.now() });
+db.execute(queries.add, [1n, 'Offline note']);
+console.log(db.execute(queries.get, [1n]).rows);
+db.close();
+```
+
+`openDatabase()` returns the same `execute()` / `close()` executor with the same generated types, values, results and errors, and statement writes stay atomic. The option requires `api: 'execute'` (the default) and builds a JS engine. It does not open saved images, flushes or outboxes: each `openDatabase()` starts empty. For the four-statement CRUD catalog of the [size budget](internal/size-budget.md), the engine is 380,704 bytes minified (78,045 with Brotli), against 431,065 (84,483) for the JSON program with the same features. The default `catalogFormat: 'json'` keeps the program as JSON.
+
 ## SQL selection and names
 
 - One plugin instance owns the catalog for a Vite configuration. Combine multiple folders with an `include` array.
@@ -81,7 +97,7 @@ The plugin writes `src/sqlike-aot.generated.d.ts` after a successful compilation
 | --- | --- |
 | `openDatabase` | Create an executor or connection, according to `api` |
 | `queries` | Frozen mapping from query names to their string keys |
-| `artifact` | Compiled program definition |
+| `artifact` | Compiled program definition; with `catalogFormat: 'binary'`, its `schema` and `statements` bytes |
 | `runtime` | The single selected engine namespace |
 | `metadata` | Requirements, exports, fingerprints and byte counts |
 | `rowObjects` | Turn result rows into objects keyed by column name |
@@ -107,7 +123,7 @@ The module also exports the types `SqlikeQueries` (each query's `params`, `row`,
 
 Set `dts` to another relative `.d.ts` path, or `false` to disable generation. Existing files without the plugin's generated-file header are not overwritten. Type generation is part of the Vite build, so run Vite once before a separate typecheck on a clean checkout.
 
-Production builds emit `sqlike-aot-report.json`. Set `reportFile` to another relative JSON path, or `false` to disable it. `runtimeBytes` is the OXC-minified engine size before the application's final tree shaking or compression; `artifactBytes` is the compiled program's UTF-8 size. These are not the size of the whole application bundle. The report also lists inferred function groups, features, statement/query kinds and the selected engine exports.
+Production builds emit `sqlike-aot-report.json`. Set `reportFile` to another relative JSON path, or `false` to disable it. `runtimeBytes` is the OXC-minified engine size before the application's final tree shaking or compression; `artifactBytes` is the compiled program's UTF-8 size, or the bytes of both binary frames with `catalogFormat: 'binary'`, which `catalogFormat` records. These are not the size of the whole application bundle. The report also lists inferred function groups, features, statement/query kinds and the selected engine exports.
 
 `primaryKeyIndex` defaults to `true` for indexed key access. Set it to `false` to trade that optimization for size. Optimizers are selected from the catalog by default; `optimizers: []` disables the optional shortcuts while retaining the catalog's SQL semantics. Feature requirements are inferred from compiled SQL and schema, including defaults, indexes, views and triggers.
 

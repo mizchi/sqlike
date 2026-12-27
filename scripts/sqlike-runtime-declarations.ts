@@ -20,6 +20,8 @@ const signatures: Record<string, string> = {
   binary_info: "(result: BinaryResult): string",
   defined_open_base64:
     "(schema: string, statements: string, image: string): DefinedHandle",
+  defined_open_program_base64:
+    "(schema: string, statements: string): DefinedHandle",
   binary_data_base64: "(result: BinaryResult): string",
   defined_restore_base64: "(db: DefinedHandle, image: string): string",
   defined_apply_delta_base64: "(db: DefinedHandle, image: string): string",
@@ -131,6 +133,36 @@ export function sqlitePagerExports(mode: "aot" | "defined"): string[] {
       ? ["aot_pager_prepare"]
       : ["defined_pager_prepare", "defined_pager_prepare_base64"]),
   ];
+}
+
+/** Execution-only defined runtimes: binary definitions, no image. The Cell
+ * JSON form also links for Wasm GC, so it opens through base64 strings. */
+export const definedExecuteExports = [
+  "defined_open_program_base64",
+  "defined_info",
+  "defined_execute",
+  "defined_set_clock",
+  "defined_seed_random",
+] as const;
+const definedTypedSignatures: Record<string, string> = {
+  open: "(schema: Uint8Array, statements: Uint8Array): DefinedHandle",
+  info: "(db: DefinedHandle): string",
+  set_clock: "(db: DefinedHandle, millis: string): string",
+  seed_random: "(seed: string): string",
+  execute_typed:
+    "(db: DefinedHandle, name: string, bindings: readonly NativeCell[]): NativeExecution",
+};
+export const definedTypedExports = Object.keys(definedTypedSignatures);
+export function definedTypedDeclarations() {
+  return (
+    `export interface DefinedHandle { readonly __definedHandle: "sqlike-defined-handle" }
+export type NativeCell = bigint | number | string | null | Uint8Array;
+export interface NativeExecution { names: string[]; rows: NativeCell[][]; readonly: boolean; changes: number }
+` +
+    definedTypedExports
+      .map((name) => `export function ${name}${definedTypedSignatures[name]};\n`)
+      .join("")
+  );
 }
 
 const nativeAotSignatures: Record<string, string> = {

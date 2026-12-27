@@ -61,6 +61,22 @@ A portable AOT profile with `apiCapabilities: []` exports just `aot_open`, `aot_
 
 Omitting `apiCapabilities` keeps the full 16-export ABI, `aot_seed_random` included. To retain `openPortableCompiled` with snapshot, rollback and SELECT handles while omitting delta exports, select `['prepared', 'snapshot', 'transaction']`. Missing full-host functions are detected before opening a connection. [Configuration and the CRUD example](build-targets.md#aotの公開apiを選ぶ) describe each capability and the equivalent MoonBit source output. Capability selection currently applies to portable AOT; native AOT keeps its existing ABI.
 
+## Execute-only binary definitions
+
+A defined profile (`mode: 'defined'`) built with `nativeResults: true` is a JS engine that only executes the binary definitions of `buildDefinedCatalog`. It exports `open(schema, statements)`, `info`, `set_clock`, `seed_random` and `execute_typed`, and takes and returns `bigint`, finite `number`, well-formed `string`, `Uint8Array` and `null` without Cell JSON, so it links no JSON reader. Built with `apiCapabilities: []` instead, the same engine exports Cell JSON functions (`defined_open_program_base64`, `defined_info`, `defined_execute`, `defined_set_clock`, `defined_seed_random`) and also links for Wasm GC.
+
+```js
+import * as runtime from './generated/runtime.js';
+import { openDefinedExecutor, definedExecutorCell } from '@mizchi/sqlike/aot/core';
+import { buildDefinedCatalog } from '@mizchi/sqlike/compiler'; // at build time
+const { schema, statements } = buildDefinedCatalog(source);
+const db = openDefinedExecutor(runtime, { schema, statements });
+// Cell JSON exports, e.g. a Wasm GC instance:
+// openDefinedExecutor(definedExecutorCell(instance.exports), { schema, statements })
+```
+
+`openDefinedExecutor` returns the `execute(name, params)` / `close()` connection described above. Neither form reads images, snapshots or deltas, and each open starts empty: a defined catalog's program ID differs from the JSON program's, so AOT images, flushes and outboxes do not apply to it. Defined builds accept no other `apiCapabilities` and no SQLite page, LTX or binary sync feature. A catalog that needs code its runtime left out fails at open with `catalog capability disabled: …` or `binary length or required feature mismatch`. The Vite plugin's [`catalogFormat: 'binary'`](vite-aot.md#binary-definitions) builds the typed form.
+
 ## Native JavaScript ABI
 
 `import { openAotDatabase } from '@mizchi/sqlike/aot/native'` provides the same connection API with native JS bindings and results. This path avoids Cell JSON for values; metadata and snapshots still use JSON. It is JS-only and includes an independent engine.

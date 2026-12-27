@@ -1,0 +1,26 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "mizchi/sqlike/defined-typed"
+
+import {
+  "mizchi/sqlike/experimental-typed",
+  "mizchi/sqlike/full",
+}
+
+// Values
+pub fn execute_typed(@full.DefinedDatabase, String, @experimental-typed.NativeValue) -> @experimental-typed.NativeValue
+
+pub fn info(@full.DefinedDatabase) -> String
+
+pub fn open(Bytes, Bytes) -> @full.DefinedDatabase
+
+pub fn seed_random(String) -> String
+
+pub fn set_clock(@full.DefinedDatabase, String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
