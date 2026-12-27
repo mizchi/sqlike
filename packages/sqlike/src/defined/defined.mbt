@@ -8,6 +8,16 @@ pub fn defined_open(
 }
 
 ///|
+/// Execution-only builds export this instead of `defined_open`, so they link
+/// no image reader.
+pub fn defined_open_program_base64(
+  schema : String,
+  statements : String,
+) -> @sqlike.DefinedDatabase {
+  @sqlike.defined_open_program_base64(schema, statements)
+}
+
+///|
 pub fn defined_info(db : @sqlike.DefinedDatabase) -> String {
   @sqlike.defined_info(db)
 }

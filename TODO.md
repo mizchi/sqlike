@@ -119,7 +119,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 
 ### B03i: JSONを使わない実行専用AOT
 
-- [ ] **binary catalogとtyped ABIの実行専用entry**。definedの読込（`defined_open`）とtyped ABIの`execute_typed`を、`apiCapabilities: []`のportable AOTと同じ5 exportの形でentryにし、Viteのoptionから選べるようにする。program IDがJSON AOTと別の値になるので、画像・flush・outboxを開く条件を決めるか、この形では画像を扱わない。int64・REAL・BLOB・NULL・重複する列名・失敗後の状態をnative SQLiteとJS / Wasmで差分検査し、Wasmはbinary catalogとCell JSONで出す。
+- [x] **binary catalogとtyped ABIの実行専用entry**。`mode: "defined"`の`nativeResults: true`がtyped JSの5 export（`open` / `info` / `set_clock` / `seed_random` / `execute_typed`）、`apiCapabilities: []`がCell JSONの5 export（JS / Wasm GC）を作り、`openDefinedExecutor`（`/aot/core`）で開く。Viteは`catalogFormat: "binary"`でtypedの形を選ぶ。この形では画像を扱わず、openごとに空から始める。int64・REAL・BLOB・NULL・重複する列名・失敗後の状態をnative SQLiteとtyped JS・Cell JS・Cell Wasmで差分検査した。Vite既定のCRUDでtyped JS 380,704 B（JSONのexecutorは431,065 B）。[記録](docs/internal/aot-catalog-format.md#製品のentry)
 - [ ] **`strconv`を外す**。`sqlite_real_text`の短い形の確認と`rounded_decimal`の`@string.parse_double`を、移植済みの`fp_to_binary`（`sqlite3Fp10Convert2`）に置き換える。SQLite 3.53.4の`sqlite3FpDecode`も同じ関数を使う。JSONでbindを読まない構成から約134 KB（未minify）が外れ得る。REALの文字列化と10進の読みの既存の差分テストで値が変わらないことを確かめる。
 
 ## P0: 次のリリース前に確認すること

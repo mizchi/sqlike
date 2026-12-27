@@ -89,3 +89,115 @@ pub fn native_result(
     }
   }
 }
+
+///|
+/// The JS boundary admits only the public Value union, never MoonBit enums.
+extern "js" fn binding_array(value : NativeValue) -> Bool =
+  #| value => Array.isArray(value)
+
+///|
+extern "js" fn binding_kind(value : NativeValue) -> Int32 =
+  #| v => v === null ? 0 : typeof v === 'bigint' ? 1 : typeof v === 'number' ? 2 : typeof v === 'string' && v.isWellFormed() ? 3 : v instanceof Uint8Array ? 4 : 5
+
+///|
+fn binding_items(value : NativeValue) -> FixedArray[NativeValue] = "%identity"
+
+///|
+fn binding_integer(value : NativeValue) -> BigInt = "%identity"
+
+///|
+fn binding_real(value : NativeValue) -> Double = "%identity"
+
+///|
+fn binding_text(value : NativeValue) -> String = "%identity"
+
+///|
+fn binding_blob(value : NativeValue) -> Bytes = "%identity"
+
+///|
+/// Throw a JS Error for bindings `typed_bindings` rejected.
+pub extern "js" fn binding_error(message : String) -> NativeValue =
+  #| message => { throw new Error(message) }
+
+///|
+extern "js" fn execution_error(json : String) -> NativeValue =
+  #| json => { const r = JSON.parse(json); const e = new Error(r.error); if (r.code) e.code = r.code; throw e }
+
+///|
+extern "js" fn execution_result(
+  names : FixedArray[String],
+  rows : NativeValue,
+  read_only : Bool,
+  changes : Int32,
+) -> NativeValue =
+  #| (names, rows, readonly, changes) => ({ names, rows, readonly, changes })
+
+///|
+/// Read a JS array of public values. Shared by the typed AOT and defined
+/// entries.
+pub fn typed_bindings(
+  bindings : NativeValue,
+) -> Result[Array[@sqlike.Value], String] {
+  guard binding_array(bindings) else {
+    return Err("typed AOT bindings must be an array")
+  }
+  let values : Array[@sqlike.Value] = []
+  for value in binding_items(bindings) {
+    let value : @sqlike.Value = match binding_kind(value) {
+      0 => Null
+      1 => {
+        let n = binding_integer(value)
+        guard n.compare_int64(-9223372036854775808L) >= 0 &&
+          n.compare_int64(9223372036854775807L) <= 0 else {
+          return Err("INTEGER binding outside int64 range")
+        }
+        Integer(n.to_int64())
+      }
+      2 => {
+        let n = binding_real(value)
+        guard n.is_finite() else {
+          return Err("typed AOT bindings require finite REAL values")
+        }
+        Real(n)
+      }
+      3 => Text(binding_text(value))
+      // Borrow only until Statement.bind copies the bytes; Buffer/subarray are
+      // accepted without relying on their potentially aliasing slice method.
+      4 => Blob(binding_blob(value))
+      _ =>
+        return Err(
+          "unsupported typed AOT binding: expected null, bigint, finite number, well-formed string or Uint8Array",
+        )
+    }
+    values.push(value)
+  }
+  Ok(values)
+}
+
+///|
+/// A JS execution result, or a thrown JS Error with the engine's code.
+pub fn typed_execution(
+  result : Result[@sqlike.AotNativeResult, String],
+) -> NativeValue {
+  match result {
+    Err(json) => execution_error(json)
+    Ok(result) =>
+      execution_result(
+        FixedArray::from_array(result.names[:]),
+        native_result(Ok(result.rows)),
+        result.read_only,
+        result.changes,
+      )
+  }
+}
+
+///|
+/// JS result rows, or a thrown JS Error with the engine's code.
+pub fn typed_rows(
+  result : Result[Array[Array[@sqlike.Value]], String],
+) -> NativeValue {
+  match result {
+    Err(json) => execution_error(json)
+    Ok(rows) => native_result(Ok(rows))
+  }
+}

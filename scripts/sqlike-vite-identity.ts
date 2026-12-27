@@ -11,6 +11,7 @@ const inputs = [
   "scripts/sqlike-runtime-declarations.ts",
   "scripts/analyze-catalog.ts",
   "scripts/aot-compiler.ts",
+  "scripts/defined-compiler.ts",
   "src/sqlike-build-plan.ts",
   "src/sqlike-build-graph.ts",
   "src/sqlike-build-graph.generated.ts",

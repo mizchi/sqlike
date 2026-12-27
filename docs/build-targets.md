@@ -146,7 +146,21 @@ Wasm GCでは`aotExecutorWasm(instance.exports)`を渡します。必要なABI�
 
 従来の`openPortableCompiled`を使いながらdeltaだけを除く場合は、`apiCapabilities: ['prepared', 'snapshot', 'transaction']`を指定します。各APIを単独で選んだ場合はraw関数を使えます。MoonBitソース出力も同じ選択に従い、型付き`Connection::prepare`を使う場合は`prepared`を含めます。`snapshot`なしのruntimeへopen時の画像を渡すと拒否し、生成JSの型も空文字だけを許可します。
 
-この選択はportable AOTが対象です。SQL / defined / `nativeResults: true`へ`apiCapabilities`を指定すると拒否します。JS native AOTは既存の14 exportに`aot_seed_random`を加えた15 exportを維持します。`transaction`はhost側の機能であり、catalogに登録したBEGIN / COMMIT等のSQL対応範囲を変える指定ではありません。
+この選択はportable AOTが対象です。SQL / `nativeResults: true`のAOTへ`apiCapabilities`を指定すると拒否します。definedは省略（全API）と`[]`だけを受け付けます（[次節](#binary定義を実行するだけのdefined)）。JS native AOTは既存の14 exportに`aot_seed_random`を加えた15 exportを維持します。`transaction`はhost側の機能であり、catalogに登録したBEGIN / COMMIT等のSQL対応範囲を変える指定ではありません。
+
+## binary定義を実行するだけのdefined
+
+`mode: 'defined'`のprofileに`nativeResults: true`を指定すると、`buildDefinedCatalog()`のbinary定義を実行するだけのJS runtimeを作ります。exportは`open(schema, statements)` / `info` / `set_clock` / `seed_random` / `execute_typed`の5つで、bindと結果をJSの値（`bigint`・有限の`number`・正しいUTF-16の`string`・`Uint8Array`・`null`）のまま渡すため、JSONのreaderをlinkしません。`apiCapabilities: []`を指定すると、同じ実行をCell JSONの5 export（`defined_open_program_base64` / `defined_info` / `defined_execute` / `defined_set_clock` / `defined_seed_random`）で公開し、Wasm GCにもlinkします。
+
+```js
+import * as runtime from './generated/runtime.js';
+import { openDefinedExecutor, definedExecutorCell } from '@mizchi/sqlike/aot/core';
+const { schema, statements } = buildDefinedCatalog(source);
+const db = openDefinedExecutor(runtime, { schema, statements });
+// Cell JSONのexport（Wasm GCなど）: openDefinedExecutor(definedExecutorCell(instance.exports), { schema, statements })
+```
+
+`openDefinedExecutor`は`openAotExecutor`と同じ`execute` / `close`を返し、文単位のatomic rollbackを維持します。どちらの形も画像・snapshot・deltaを読まず、openごとに空のdatabaseから始めます。defined catalogのprogram IDはJSON AOTと別の値で、AOTの画像・flush・outboxは対応しません。SQLite pages / LTX / binary syncの機能との組合せはビルド前に拒否します。runtimeをビルドしたcatalogが使わない処理を要するcatalogは、open時に`catalog capability disabled: …`または`binary length or required feature mismatch`で拒否します。Viteでは`catalogFormat: 'binary'`がtypedの形を作ります（[Vite](vite-aot.md#binary-definitions)）。
 
 ## 検証範囲
 

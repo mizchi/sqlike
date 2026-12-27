@@ -9,7 +9,7 @@ just size-update   # 現在のサイズを記録する（増加を受け入れ�
 
 ## 計測する成果物
 
-`scripts/check-size-budget.ts`が、アプリのビルドと同じ`buildSqlikeRuntime`で次のprofileをビルドする。各profileの`runtime.js`（OXCでminify）と`runtime.wasm`（release、追加のwasm-optなし）が対象。hostのadapter・catalog・HTMLは含まない。
+`scripts/check-size-budget.ts`が、アプリのビルドと同じ`buildSqlikeRuntime`で次のprofileをビルドする。各profileの`runtime.js`（OXCでminify）と`runtime.wasm`（release、追加のwasm-optなし）が対象。typed ABIはJSにだけlinkするので、`defined-crud-typed`はJSだけを測る。hostのadapter・catalog・HTMLは含まない。
 
 | 成果物 | 内容 |
 | --- | --- |
@@ -18,6 +18,8 @@ just size-update   # 現在のサイズを記録する（増加を受け入れ�
 | `defined` | binary catalog、全実行機能（`@mizchi/sqlike/defined`） |
 | `aot` | portable AOT、SQLite pages以外の全機能 |
 | `aot-crud` | portable AOT、4文のCRUD catalogに合わせて除去 |
+| `defined-crud-typed` | 同じCRUD catalogのbinary定義を実行するだけのtyped JS entry（Viteの`catalogFormat: "binary"`）。JSのみ |
+| `defined-crud` | 同じ実行専用のdefinedのCell JSONの5 export（JS / Wasm GC） |
 
 `aot-crud`は、catalogが使わない機能を定数で除去した最小に近い構成で、全構成が共有する処理の増加が最も大きな割合で見える。新しいSQL機能を追加しても、`aot-crud`は原則として変わらないはずである。
 

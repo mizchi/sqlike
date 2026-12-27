@@ -10,44 +10,56 @@
   },
   "artifacts": {
     "full/js": {
-      "raw": 1215387,
-      "brotli": 223616
+      "raw": 1215391,
+      "brotli": 223634
     },
     "full/wasm": {
-      "raw": 1075238,
-      "brotli": 328359
+      "raw": 1075265,
+      "brotli": 328413
     },
     "baseline/js": {
-      "raw": 914654,
-      "brotli": 172296
+      "raw": 914658,
+      "brotli": 172348
     },
     "baseline/wasm": {
-      "raw": 814648,
-      "brotli": 253979
+      "raw": 814655,
+      "brotli": 253702
     },
     "defined/js": {
-      "raw": 1044018,
-      "brotli": 194444
+      "raw": 1044194,
+      "brotli": 194609
     },
     "defined/wasm": {
-      "raw": 928040,
-      "brotli": 285285
+      "raw": 929973,
+      "brotli": 284995
     },
     "aot/js": {
-      "raw": 1065657,
-      "brotli": 196265
+      "raw": 1065661,
+      "brotli": 196093
     },
     "aot/wasm": {
-      "raw": 951596,
-      "brotli": 289492
+      "raw": 951626,
+      "brotli": 289541
     },
     "aot-crud/js": {
       "raw": 459734,
-      "brotli": 88475
+      "brotli": 88415
     },
     "aot-crud/wasm": {
-      "raw": 416566,
-      "brotli": 133061
+      "raw": 416564,
+      "brotli": 133233
+    },
+    "defined-crud-typed/js": {
+      "raw": 380704,
+      "brotli": 78045
+    },
+    "defined-crud/js": {
+      "raw": 407723,
+      "brotli": 82318
+    },
+    "defined-crud/wasm": {
+      "raw": 369955,
+      "brotli": 121725
     }
   }
 }

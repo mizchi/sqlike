@@ -1,9 +1,9 @@
 {
   "format": "sqlike-catalog-format-comparison@1",
-  "measuredAt": "2026-12-27T17:28:27.723Z",
+  "measuredAt": "2026-12-27T20:05:15.991Z",
   "node": "v24.22.2",
   "moon": "moon 0.1.20261117 (eb64713 2026-11-17)\nmoonc v0.10.21+06da1ed44 (2026-11-16)\nmoonc moonrun 0.1.20261117 (eb64713 2026-11-17)",
-  "scope": "Execute-only engines without image restore. json-cell is the portable AOT executor (apiCapabilities []). binary-cell is the defined runtime linked with its five execute exports. json-typed and binary-typed are the JS typed-ABI entry reduced to open / info / set_clock / seed_random / execute_typed, built from a patched temporary copy. OXC minify and Brotli quality 11 per file; Wasm GC files are as linked. rawGroups are unminified function-body bytes, not additive compressed attribution.",
+  "scope": "Execute-only engines without image restore. json-cell is the portable AOT executor (apiCapabilities []). binary-cell is the execute-only defined runtime (mode defined, apiCapabilities []) and binary-typed its typed JS entry (nativeResults), as Vite's catalogFormat binary builds it. json-typed is the JS typed-ABI AOT entry reduced to open / info / set_clock / seed_random / execute_typed, built from a patched temporary copy. OXC minify and Brotli quality 11 per file; Wasm GC files are as linked. rawGroups are unminified function-body bytes, not additive compressed attribution.",
   "verification": "Every JS engine ran the catalog against native node:sqlite, including exact int64 parameters and CRUD state transitions.",
   "sources": {
     "examples/aot/moon.mod": "7ad243552cc7e982cd6d4f7199d4cc14b24759729f28c88fc72e1bffd61800f0",
@@ -26,19 +26,21 @@
     "packages/litestream/src/safety_test.mbt": "6f3f4eeba64ca1fb089c70d6f6a0f1c601197cc1bfd188700c42dba07967f97f",
     "packages/litestream/src/sql.mbt": "af1388fbf3ffa5629d87ccdfff2b452a270dbfd882fb489444bd1ee9a7896680",
     "packages/sqlike/moon.mod": "a76933524857f9f8c3ddafb0fdcf9a46fcc3b86d8ce03dce179b42adde4457be",
-    "packages/sqlike/src/aot/engine.mbt": "36277fce0185fca06ae6f50c66589f6f5f09900283bb816f21b5053ff9605a45",
+    "packages/sqlike/src/aot/engine.mbt": "1bc8f378cb91f62aba0b7c9963e3bd35923e662f464595633054b54f862b48f4",
     "packages/sqlike/src/aot/moon.pkg": "3f409d21e072cbfc6326d2345f13f620c1d14b1f104b4cbb2e8f9e6a39e00def",
     "packages/sqlike/src/compiler/compiler.mbt": "238f759b0b52c787ae991c6c704472cb79732f67818f164654aff9e9b362c046",
     "packages/sqlike/src/compiler/moon.pkg": "67f8aa9c0ad5655b057f6005ff1f1fc830519afb2076002456bf71b9b8e195f8",
     "packages/sqlike/src/defined-sqlite/defined.mbt": "5a81aa4db62ee9f22610223ffce77cbc95602bc4cc3593241ea299471b1a3f7d",
     "packages/sqlike/src/defined-sqlite/moon.pkg": "5ff9c6d296335f429aed02079b56f04c032eca6267d0a227195f2dd6fb998548",
-    "packages/sqlike/src/defined/defined.mbt": "56e66d335ca011c26995ee60d56bb8a43201337fd006fbf72ff3895741a9a47b",
+    "packages/sqlike/src/defined-typed/defined.mbt": "dcac509abd9ff7d141a0e0644171437deb90374dfb7538598b9f33aa0884488b",
+    "packages/sqlike/src/defined-typed/moon.pkg": "b9c422ef8b6c1cec40135e7f27f13031f2a20dae327be2b9b6f4f135564fed9d",
+    "packages/sqlike/src/defined/defined.mbt": "f8e42a8f4ca4ecd776de5da23f230a6640c0465d8aa5f31d7beeb431ab4d1b88",
     "packages/sqlike/src/defined/moon.pkg": "cbc37e3934e4ae4fc3dc7b9466de10e2e12aa90e8126fe5b0fe6ce325a9f659b",
-    "packages/sqlike/src/engine.mbt": "4fe56ad1ccaba8af49e816f2f4c5a59d946c39bbf1b72a46477d00cffd797d1b",
-    "packages/sqlike/src/experimental-aot-typed/aot.mbt": "d7a563a9391fb009b008c5ad7aff04d98a19c638e8e95ed85c8240f4db50d80f",
+    "packages/sqlike/src/engine.mbt": "876e9721986ad955bebbbe23dcd687a65b1c6a5cccbdc5b6110e504e4fd54978",
+    "packages/sqlike/src/experimental-aot-typed/aot.mbt": "f075d5d5a88b32f488cc33cf7539b7a34c9109997d4633a200bc41167e946ac0",
     "packages/sqlike/src/experimental-aot-typed/moon.pkg": "e6f68170c7f945e793bf941668789118e25d4c486830ba61cccfcb55df2a0c80",
     "packages/sqlike/src/experimental-typed/moon.pkg": "bd81be00351ab4af79a9ac8ce7565104d87e54aada87dcba02583492238ae936",
-    "packages/sqlike/src/experimental-typed/typed.mbt": "1536857be9d942aa5beeb9572f5cd9ab05bdfa2f69dc3cca4f75dd2c7a62051e",
+    "packages/sqlike/src/experimental-typed/typed.mbt": "04a17327677eac37fe3d1d2a9f5f6152f06600558cc29e86035569d65afdee14",
     "packages/sqlike/src/fts/fts.mbt": "f6b170921d7df982c53fe7f188aed2183b087ca79b8754b319752ff8b234712f",
     "packages/sqlike/src/fts/moon.pkg": "a7d9d1cc19824ae57fb66d46f446edec75df49d66c58d6c65fdbb42ccb39d3fc",
     "packages/sqlike/src/fts/unicode_fold.mbt": "8bb107d39c9a9fba63fa4e2fd67a7a8d58ff8ddc2a4381e623abaa6a91d8db3e",
@@ -54,8 +56,8 @@
     "packages/sqlike/src/full/aot_native_wbtest.mbt": "fa0394da8995c3c6331d8ebba23c3e9d86e9263f05d8253aa4bf718f93ac6a2c",
     "packages/sqlike/src/full/aot_snapshot.mbt": "5e8f916245cee332189a81d1177c1e8b46103439c8791a2edb5a45e792ef7cb2",
     "packages/sqlike/src/full/api_config.mbt": "5e9a16ed55cc7f085ed3ee7e14e14fee6f9111b20e174296a19482668c2b89d2",
-    "packages/sqlike/src/full/binary_base64.mbt": "3ff209995156c359a77d5488f278337fb4b58be27785e79e53dfb3c43cb0c6f6",
-    "packages/sqlike/src/full/binary_catalog.mbt": "47a64b02d414d987dbae33c24510ee886e7945e2a7b698190f891ef8bf881bd3",
+    "packages/sqlike/src/full/binary_base64.mbt": "c5095a2647eabdbdbd7bfcb23342ce57e792a0beea3789e568bb9f8e3eb63250",
+    "packages/sqlike/src/full/binary_catalog.mbt": "fdfc5c0b8ffb4f4cb97762c701aad132b289df9658d409c825816b5018741196",
     "packages/sqlike/src/full/binary_generated.mbt": "a35fec469253f53d90ab2251838b693391755929e8691e25cf649a1964a183b6",
     "packages/sqlike/src/full/binary_io.mbt": "99e9cdaeecbadba8f285151c02b41acafb23812996391d181fa4c3557988b272",
     "packages/sqlike/src/full/binary_state.mbt": "37ae6eaf2eaea899686507d9612cd257e2e5a04541371b0a8d9fc2dd0a3604bf",
@@ -197,8 +199,8 @@
     "packages/sqlike/src/moon.pkg": "225aa59a77f7628cc6e6acd40235f6438eadf309754f2d25ede66ca635110b60",
     "pnpm-lock.yaml": "d11cb034875237c8f86272a1568c139353c93bacf1744ed3762ef70f586fb532",
     "scripts/aot-compiler.ts": "cc1fe47f0b43b6bd4fe24ce509ee9233fc9c5b742a5c1dcb0a5f30c91a3e2149",
-    "scripts/build-sqlike-runtime.ts": "5b4276d57da87dbdba1db77512f4a01e50b4302f3141b77c9872d56a49bf713e",
-    "scripts/compare-catalog-formats.ts": "20f948a75aa10d5d7c4bb877347ab98f80be9b78f8a72045d56efc493dea34e2",
+    "scripts/build-sqlike-runtime.ts": "66629173a4276721cd7f6c31079ac72e696efc81f35f98b16160cc352765ee33",
+    "scripts/compare-catalog-formats.ts": "a9902c4a617dbddafd95e9c256c8354f33b30c06e4c3b835313c552d6d81c03c",
     "scripts/defined-compiler.ts": "a9ef66d1c1af4ae12ab00b63f0f07fcb0e0b83b7a24256e8d55094e43b3f19e6",
     "scripts/measurement-manifest.ts": "615c0ab32c0b2e01c57ea1be690a2a08d2e9401b9b0c5d93574520253c16acdb",
     "scripts/oxc-runtime.ts": "24406b458799bdb150e1a986353c7d965d57964e60067f1a421e1cc010e57fce",
@@ -219,11 +221,11 @@
       ],
       "js": {
         "bytes": 296400,
-        "brotli": 60041
+        "brotli": 60092
       },
       "wasm": {
         "bytes": 273392,
-        "brotli": 89623
+        "brotli": 89737
       },
       "rawGroups": {
         "total": 1094200,
@@ -238,22 +240,22 @@
       "catalog": "select-executor",
       "variant": "binary-cell",
       "exports": [
-        "defined_open",
+        "defined_open_program_base64",
         "defined_info",
         "defined_execute",
         "defined_set_clock",
         "defined_seed_random"
       ],
       "js": {
-        "bytes": 270179,
-        "brotli": 57207
+        "bytes": 272827,
+        "brotli": 57685
       },
       "wasm": {
-        "bytes": 247288,
-        "brotli": 84356
+        "bytes": 249014,
+        "brotli": 84893
       },
       "rawGroups": {
-        "total": 969784,
+        "total": 980703,
         "strconv": 133886,
         "coreJson": 88342,
         "sha256": 10128,
@@ -283,11 +285,11 @@
         "values_typed"
       ],
       "js": {
-        "bytes": 297821,
-        "brotli": 60600
+        "bytes": 297845,
+        "brotli": 60421
       },
       "rawGroups": {
-        "total": 1098704,
+        "total": 1098685,
         "strconv": 133886,
         "coreJson": 141309,
         "binaryReader": 4503,
@@ -299,28 +301,18 @@
       "catalog": "select-executor",
       "variant": "binary-typed",
       "exports": [
-        "clone",
-        "copy_connection_state",
-        "execute",
-        "execute_typed",
-        "finalize",
-        "info",
         "open",
-        "prepare",
-        "query_info",
-        "restore",
-        "seed_random",
+        "info",
         "set_clock",
-        "snapshot",
-        "values",
-        "values_typed"
+        "seed_random",
+        "execute_typed"
       ],
       "js": {
-        "bytes": 246006,
-        "brotli": 53428
+        "bytes": 245810,
+        "brotli": 53413
       },
       "rawGroups": {
-        "total": 876535,
+        "total": 875370,
         "strconv": 133886,
         "coreJson": 14299,
         "sha256": 10128,
@@ -340,11 +332,11 @@
       ],
       "js": {
         "bytes": 400047,
-        "brotli": 79439
+        "brotli": 79471
       },
       "wasm": {
-        "bytes": 366808,
-        "brotli": 119290
+        "bytes": 366806,
+        "brotli": 119223
       },
       "rawGroups": {
         "total": 1540297,
@@ -359,22 +351,22 @@
       "catalog": "crud-executor",
       "variant": "binary-cell",
       "exports": [
-        "defined_open",
+        "defined_open_program_base64",
         "defined_info",
         "defined_execute",
         "defined_set_clock",
         "defined_seed_random"
       ],
       "js": {
-        "bytes": 373931,
-        "brotli": 76747
+        "bytes": 376579,
+        "brotli": 77233
       },
       "wasm": {
-        "bytes": 342151,
-        "brotli": 114034
+        "bytes": 344016,
+        "brotli": 114371
       },
       "rawGroups": {
-        "total": 1414215,
+        "total": 1425134,
         "strconv": 133886,
         "coreJson": 88294,
         "sha256": 10128,
@@ -404,11 +396,11 @@
         "values_typed"
       ],
       "js": {
-        "bytes": 401439,
-        "brotli": 79844
+        "bytes": 401467,
+        "brotli": 79776
       },
       "rawGroups": {
-        "total": 1544877,
+        "total": 1544858,
         "strconv": 133886,
         "coreJson": 149798,
         "binaryReader": 4503,
@@ -420,28 +412,18 @@
       "catalog": "crud-executor",
       "variant": "binary-typed",
       "exports": [
-        "clone",
-        "copy_connection_state",
-        "execute",
-        "execute_typed",
-        "finalize",
-        "info",
         "open",
-        "prepare",
-        "query_info",
-        "restore",
-        "seed_random",
+        "info",
         "set_clock",
-        "snapshot",
-        "values",
-        "values_typed"
+        "seed_random",
+        "execute_typed"
       ],
       "js": {
-        "bytes": 349697,
-        "brotli": 73022
+        "bytes": 349501,
+        "brotli": 72915
       },
       "rawGroups": {
-        "total": 1321027,
+        "total": 1319862,
         "strconv": 133886,
         "coreJson": 14267,
         "sha256": 10128,
@@ -461,11 +443,11 @@
       ],
       "js": {
         "bytes": 431065,
-        "brotli": 84415
+        "brotli": 84483
       },
       "wasm": {
-        "bytes": 392940,
-        "brotli": 126748
+        "bytes": 392938,
+        "brotli": 126830
       },
       "rawGroups": {
         "total": 1687779,
@@ -480,22 +462,22 @@
       "catalog": "crud-vite-default",
       "variant": "binary-cell",
       "exports": [
-        "defined_open",
+        "defined_open_program_base64",
         "defined_info",
         "defined_execute",
         "defined_set_clock",
         "defined_seed_random"
       ],
       "js": {
-        "bytes": 405083,
-        "brotli": 81924
+        "bytes": 407723,
+        "brotli": 82318
       },
       "wasm": {
-        "bytes": 367630,
-        "brotli": 120835
+        "bytes": 369955,
+        "brotli": 121725
       },
       "rawGroups": {
-        "total": 1562270,
+        "total": 1573189,
         "strconv": 133886,
         "coreJson": 88294,
         "sha256": 10128,
@@ -525,11 +507,11 @@
         "values_typed"
       ],
       "js": {
-        "bytes": 432438,
-        "brotli": 84746
+        "bytes": 432466,
+        "brotli": 84784
       },
       "rawGroups": {
-        "total": 1692361,
+        "total": 1692342,
         "strconv": 133886,
         "coreJson": 149798,
         "binaryReader": 4503,
@@ -541,28 +523,18 @@
       "catalog": "crud-vite-default",
       "variant": "binary-typed",
       "exports": [
-        "clone",
-        "copy_connection_state",
-        "execute",
-        "execute_typed",
-        "finalize",
-        "info",
         "open",
-        "prepare",
-        "query_info",
-        "restore",
-        "seed_random",
+        "info",
         "set_clock",
-        "snapshot",
-        "values",
-        "values_typed"
+        "seed_random",
+        "execute_typed"
       ],
       "js": {
-        "bytes": 380897,
-        "brotli": 78059
+        "bytes": 380704,
+        "brotli": 78045
       },
       "rawGroups": {
-        "total": 1469174,
+        "total": 1468009,
         "strconv": 133886,
         "coreJson": 14366,
         "sha256": 10128,

@@ -191,6 +191,16 @@ const executed: Value[][]=executor.execute('get',[1n]).rows;
 executor.dump();
 // @ts-expect-error booleans are not SQLite bind values
 executor.execute('get',[true]);
+import {openDefinedExecutor,definedExecutorCell,type DefinedExecutionRuntime,type DefinedCellRuntime} from '@mizchi/sqlike/aot/core';
+declare const definedRuntime: DefinedExecutionRuntime;
+declare const definedCell: DefinedCellRuntime;
+const definedExecutor=openDefinedExecutor(definedRuntime,{schema:new Uint8Array(),statements:new Uint8Array()});
+const definedRows: Value[][]=definedExecutor.execute('get',[1n]).rows;
+openDefinedExecutor(definedExecutorCell(definedCell),{schema:new Uint8Array(),statements:new Uint8Array()}).close();
+// @ts-expect-error binary definitions are bytes, not a JSON program
+openDefinedExecutor(definedRuntime,'');
+// @ts-expect-error execute-only host has no storage API
+definedExecutor.dump();
 declare const nativeRuntime: NativeAotRuntime;
 const native = openNativeCompiled(nativeRuntime, '');
 const nativeValues: Value[][] = native.prepare('get').values([1n]);

@@ -245,6 +245,9 @@ for (const name of ["sqlike", "litestream"]) {
     }
     for (const directory of [
       "packages/sqlike/src/full",
+      // The binary catalog entry of the Vite plugin and its JS value boundary.
+      "packages/sqlike/src/defined-typed",
+      "packages/sqlike/src/experimental-typed",
       "packages/litestream/src",
       "examples/aot/src/runtime",
     ])

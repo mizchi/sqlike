@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 test(
-  "packed Vite plugin replaces the AOT entry with typed prepared/image APIs and preserves the prebuilt entry without the plugin",
+  "packed Vite plugin replaces the AOT entry with typed prepared/image APIs or binary definitions, and preserves the prebuilt entry without the plugin",
   { timeout: 120_000 },
   async () => {
     const audit = JSON.parse(
@@ -147,6 +147,57 @@ export default {plugins:[sqlikeAot({schemaFiles:'src/schema.sql',api:'connection
         (await stat(engine)).mtimeMs,
         stamp,
         "separate Vite processes must reuse a verified engine cache",
+      );
+      // The binary form builds the typed defined entry from the packed sources.
+      await writeFile(
+        join(root, "src/main.ts"),
+        `import {openDatabase,queries,metadata,artifact} from '@mizchi/sqlike/aot';
+export {metadata};
+export function smoke(){
+ const db=openDatabase({clock:()=>0}); db.execute(queries.add,[1n,3n]);
+ const rows:[bigint|null][]=db.execute(queries.get,[1n]).rows; db.close();
+ return {rows,bytes:artifact.schema.length+artifact.statements.length};
+}
+if(false){const db=openDatabase();
+// @ts-expect-error unknown catalog query must not typecheck
+db.execute('not_in_catalog');
+// @ts-expect-error the execute host has no images
+db.dump();}
+`,
+      );
+      await writeFile(
+        join(root, "vite.config.mjs"),
+        `import {sqlikeAot} from '@mizchi/sqlike/vite';
+export default {plugins:[sqlikeAot({schemaFiles:'src/schema.sql',catalogFormat:'binary'})],build:{lib:{entry:'src/main.ts',formats:['es'],fileName:()=> 'app.js'},target:'esnext'}};`,
+      );
+      run(process.execPath, [
+        join(root, "node_modules/vite/bin/vite.js"),
+        "build",
+      ]);
+      const binary = await import(
+        pathToFileURL(join(root, "dist/app.js")).href + "?binary"
+      );
+      assert.equal(binary.metadata.catalogFormat, "binary");
+      assert.deepEqual(binary.smoke(), {
+        rows: [[3n]],
+        bytes: binary.metadata.artifactBytes,
+      });
+      run(process.execPath, [
+        resolve("node_modules/typescript/bin/tsc"),
+        "--noEmit",
+        "--strict",
+        "--module",
+        "nodenext",
+        "--moduleResolution",
+        "nodenext",
+        "--target",
+        "esnext",
+        "src/main.ts",
+        "src/sqlike-aot.generated.d.ts",
+      ]);
+      assert.doesNotMatch(
+        await readFile(join(root, "dist/app.js"), "utf8"),
+        /node:sqlite|node:fs|compile_program|Invalid character|\.mbt/,
       );
       await writeFile(
         join(root, "src/main.ts"),

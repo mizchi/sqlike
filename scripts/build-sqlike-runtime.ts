@@ -22,6 +22,9 @@ import {
   runtimeDeclarations,
   nativeAotDeclarations,
   sqlitePagerExports,
+  definedExecuteExports,
+  definedTypedExports,
+  definedTypedDeclarations,
 } from "./sqlike-runtime-declarations.ts";
 import { minifyRuntime } from "./oxc-runtime.ts";
 import { createBuildStage, publishBuildStage } from "./build-staging.ts";
@@ -81,7 +84,8 @@ export async function buildSqlikeRuntime(
     sourceRoot = root,
   }: {
     outDir: string;
-    /** AOT-only JS native bindings/results; separate from the default JSON ABI. */
+    /** JS native bindings/results; separate from the default JSON ABI. A
+     * defined runtime with them links only execution. */
     nativeResults?: boolean;
     targets?: readonly ("js" | "wasm-gc")[];
     minify?: boolean;
@@ -89,7 +93,8 @@ export async function buildSqlikeRuntime(
     catalog?: CatalogSource;
     /** Optional execution shortcuts, independent of SQL semantic features. */
     optimizers?: readonly SqlikeOptimizer[];
-    /** Optional public portable AOT APIs; execution is always included. */
+    /** Optional public portable AOT APIs; execution is always included. A
+     * defined runtime takes only [], which links only execution. */
     apiCapabilities?: readonly AotApiCapability[];
     /** Build-time MoonBit assets, including the source-only assets shipped with the Vite entry. */
     sourceRoot?: string;
@@ -97,7 +102,19 @@ export async function buildSqlikeRuntime(
 ) {
   if (typeof nativeResults !== "boolean")
     throw Error("nativeResults must be a boolean");
-  if (nativeResults && apiCapabilities !== undefined)
+  if (
+    input.mode === "defined" &&
+    apiCapabilities !== undefined &&
+    (!Array.isArray(apiCapabilities) || apiCapabilities.length)
+  )
+    throw Error(
+      "defined runtimes keep every API, or only execution with apiCapabilities []",
+    );
+  // Binary definitions without an image reader: the typed JS entry, or the
+  // Cell JSON exports for JS and Wasm GC.
+  const definedExecute =
+    input.mode === "defined" && (nativeResults || apiCapabilities !== undefined);
+  if (nativeResults && input.mode !== "defined" && apiCapabilities !== undefined)
     throw Error(
       "API capability selection requires portable AOT; nativeResults keeps its existing ABI",
     );
@@ -109,15 +126,18 @@ export async function buildSqlikeRuntime(
     throw Error("targets must be a non-empty unique JS/Wasm GC list");
   if (
     nativeResults &&
-    (input.mode !== "aot" || targets.some((t) => t !== "js"))
+    ((input.mode !== "aot" && input.mode !== "defined") ||
+      targets.some((t) => t !== "js"))
   )
-    throw Error("nativeResults requires the AOT JS target");
+    throw Error("nativeResults requires the AOT or defined JS target");
   if (
-    nativeResults &&
+    (nativeResults || definedExecute) &&
     input.features.some((f) => ["ltx", "sqlitePages", "binarySync"].includes(f))
   )
     throw Error(
-      "experimental native AOT does not expose SQLite/LTX/binary sync exports",
+      nativeResults && input.mode === "aot"
+        ? "experimental native AOT does not expose SQLite/LTX/binary sync exports"
+        : "execution-only defined runtimes do not expose SQLite/LTX/binary sync exports",
     );
   if (catalogInput !== undefined && input.mode === "sql")
     throw Error("catalog specialization requires aot or defined");
@@ -147,8 +167,8 @@ export async function buildSqlikeRuntime(
       requirements,
       hasSecondaryIndexes,
       optimizers,
-      apiCapabilities,
-      apiBackend: nativeResults ? "native" : "portable",
+      apiCapabilities: input.mode === "aot" ? apiCapabilities : undefined,
+      apiBackend: nativeResults && input.mode === "aot" ? "native" : "portable",
     },
   );
   const { constants } = plan;
@@ -219,23 +239,29 @@ export async function buildSqlikeRuntime(
       await writeFile(configPath, code);
     }
     const definedEntry = "packages/sqlike/src/defined";
-    const definedPkg =
-      profile.mode === "defined"
-        ? await readFile(join(work, definedEntry, "moon.pkg"), "utf8")
-        : "";
+    // Execution-only defined builds name their exports and never link the
+    // defined package, which the Vite plugin's packed sources leave out.
+    const fullDefined = profile.mode === "defined" && !definedExecute;
+    const definedPkg = fullDefined
+      ? await readFile(join(work, definedEntry, "moon.pkg"), "utf8")
+      : "";
     // moon.pkg is MoonBit's DSL: moon fmt adds trailing commas to arrays.
     // Export names are identifiers, so read quoted names rather than JSON.
     const exportBlock = definedPkg.match(/"exports":\s*(\[[^\]]+\])/)?.[1];
-    if (profile.mode === "defined" && !exportBlock)
+    if (fullDefined && !exportBlock)
       throw Error("missing defined runtime exports");
     const defined = [
       ...(exportBlock ?? "").matchAll(/"([a-z_][a-z_0-9]*)"/g),
     ].map((m) => m[1]!);
     const requestedExports = [
       ...(nativeResults
-        ? selectedAotExports(plan.selected, "native")
+        ? profile.mode === "defined"
+          ? definedTypedExports
+          : selectedAotExports(plan.selected, "native")
         : profile.mode === "defined"
-          ? defined
+          ? definedExecute
+            ? definedExecuteExports
+            : defined
           : profile.mode === "aot"
             ? selectedAotExports(plan.selected)
             : sql),
@@ -274,8 +300,12 @@ export async function buildSqlikeRuntime(
     if (profile.mode === "sql" && profile.features.includes("ltx"))
       throw Error("ltx exports currently require the aot runtime");
     const exports = [...new Set(requestedExports)];
+    const typedEntry =
+      profile.mode === "defined"
+        ? "packages/sqlike/src/defined-typed"
+        : "packages/sqlike/src/experimental-aot-typed";
     const entry = nativeResults
-      ? "packages/sqlike/src/experimental-aot-typed"
+      ? typedEntry
       : profile.mode === "aot"
         ? "examples/aot/src/runtime"
         : profile.mode === "defined"
@@ -294,7 +324,7 @@ export async function buildSqlikeRuntime(
       join(work, entry, "moon.pkg"),
       imports +
         (nativeResults
-          ? `\noptions(targets: { "aot.mbt": ["js"] }, link: { "js": { "exports": ${JSON.stringify(exports)}, "format": "esm" } })\n`
+          ? `\noptions(targets: { ${JSON.stringify(profile.mode === "defined" ? "defined.mbt" : "aot.mbt")}: ["js"] }, link: { "js": { "exports": ${JSON.stringify(exports)}, "format": "esm" } })\n`
           : `\noptions(link: { "js": { "exports": ${JSON.stringify(exports)}, "format": "esm" }, "wasm-gc": { "exports": ${JSON.stringify(exports)}, "use-js-builtin-string": true, "imported-string-constants": "_" } })\n`),
     );
     // The profile package is the only link target; imports still compile normally.
@@ -305,7 +335,9 @@ export async function buildSqlikeRuntime(
         maxBuffer: 4 * 1024 * 1024,
       });
       const base = nativeResults
-        ? "mizchi/sqlike/experimental-aot-typed/experimental-aot-typed"
+        ? profile.mode === "defined"
+          ? "mizchi/sqlike/defined-typed/defined-typed"
+          : "mizchi/sqlike/experimental-aot-typed/experimental-aot-typed"
         : profile.mode === "aot"
           ? "mizchi/litestream-example/runtime/runtime"
           : profile.mode === "defined"
@@ -330,7 +362,9 @@ export async function buildSqlikeRuntime(
     await writeFile(
       join(output, "runtime.d.ts"),
       nativeResults
-        ? nativeAotDeclarations()
+        ? profile.mode === "defined"
+          ? definedTypedDeclarations()
+          : nativeAotDeclarations()
         : runtimeDeclarations(exports, {
             aotImageRestore: plan.apiCapabilities.includes("snapshot"),
           }),
@@ -377,6 +411,7 @@ export async function buildSqlikeRuntime(
           exports,
           targets,
           ...(nativeResults ? { nativeResults: true } : {}),
+          ...(definedExecute ? { apiCapabilities: [] } : {}),
           minify: targets.includes("js") && minify ? "oxc" : false,
           ...(requirements ? { requirements } : {}),
         },
