@@ -40,7 +40,7 @@ JSONのparse / stringify、schemaのFromJson / ToJson、数値の文字列変換
 
 - [x] **式を能力として収集する。** 関数呼び出し・subquery・CAST・CASE・BETWEENの5分類をIRから追跡し、decoderとprepare / evaluateを一緒に外す。[結果](aot-expression-size.md)。
 - [ ] **schemaの形を能力として収集する。** table参照・制約・metadataの必要性を追跡する。使用する構成のJS / Wasmと、未使用構成の読み込み拒否を検証する。
-- [ ] **JSONを必要としない初期化経路を測る。** binary catalogまたはMoonBitの値を生成し、JSのtyped ABIと組み合わせた場合の総量を比較する。JSON parserだけでなくschema codec・program ID・型変換まで含めた比較が必要。
+- [x] **JSONを必要としない初期化経路を測る。** binary catalogまたはMoonBitの値を生成し、JSのtyped ABIと組み合わせた場合の総量を比較する。JSON parserだけでなくschema codec・program ID・型変換まで含めた比較が必要。[結果](aot-catalog-format.md)。binary catalogとtyped ABIの両方でJSONのparserが外れる。
 - [ ] **optimizerをqueryの形から選ぶ。** 既定CRUDと最小CRUDには約31 KiBの差があるが、索引とoptimizerをまとめた差であり、独立には足せない。不要な単純scan等を外す候補を、正常な検索・空振り・型の異なるbindの速度と比較する。
 
 JavaScriptの`JSON.parse`や`Number`への置換は未実施。数値の元表現、int64、負のゼロ、program ID、SQLiteの文字列変換との整合を確認してから判断する。

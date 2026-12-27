@@ -114,7 +114,13 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] 0.3.0以降の互換性修正で最小構成に残った処理を、到達可能性と除去した場合の量で特定した。INSERT SELECT、AS名の解決、索引のSQLの読み戻し、CHECK、ON CONFLICT、catalogの行の検査が大きい。
 - [x] query part `insertSelect`・`resultNames`・`check`・`upsert`・`catalogRows`を追加し、`indexOrder`の範囲を主キーのDESCとUNIQUE制約の位置の読み戻しへ広げた。推論と読込時の検査は同じ関数で行い、partを欠くruntimeはJS / Wasm、portable AOT / binary definedで読込を拒否する。baselineと動的SQLは全て有効のまま。
 - [x] 最小CRUDは433,778 → 400,047 B（-7.78%）、最小SELECTは322,485 → 296,400 B（-8.09%）、Vite既定のSELECTは337,165 → 296,400 B（-12.09%）。Brotliは85,876 → 79,327 B / 65,443 → 60,092 B。[規則と計測](docs/internal/aot-catalog-parts-size.md)
-- [ ] 残る大きい処理はcompileしたprogramのJSON reader、program IDのための再シリアライズ、JSONの数のparse。APIと既存の値を保ったままでは外せないので、binary catalogをAOTにも使う形と比べる。
+- [x] 残る大きい処理（compileしたprogramのJSON reader、program IDのための再シリアライズ、JSONの数のparse）を、binary catalogとJSのtyped ABIの組み合わせで比べた。binary catalogだけでJS -6〜-9%・Wasm -6〜-10%、typed ABIだけでは減らず、両方でJSONのparserが外れてJS -12〜-17%（Brotli -7.5〜-11%）。`just compare-catalog-formats`で再現する。[比較と判断](docs/internal/aot-catalog-format.md)
+- [x] binary readerを、JSON decoderと同じく無効な文の種類・日時・window・IN SELECTをfieldを読む前に拒否する形にし、`catalogRows`を欠くruntimeでは行を読まない。readerの`defer`と型ごとの配列・Optionの検査を外し、defined runtimeはJS 7,719 B・Wasm 8,685 B小さくなった。
+
+### B03i: JSONを使わない実行専用AOT
+
+- [ ] **binary catalogとtyped ABIの実行専用entry**。definedの読込（`defined_open`）とtyped ABIの`execute_typed`を、`apiCapabilities: []`のportable AOTと同じ5 exportの形でentryにし、Viteのoptionから選べるようにする。program IDがJSON AOTと別の値になるので、画像・flush・outboxを開く条件を決めるか、この形では画像を扱わない。int64・REAL・BLOB・NULL・重複する列名・失敗後の状態をnative SQLiteとJS / Wasmで差分検査し、Wasmはbinary catalogとCell JSONで出す。
+- [ ] **`strconv`を外す**。`sqlite_real_text`の短い形の確認と`rounded_decimal`の`@string.parse_double`を、移植済みの`fp_to_binary`（`sqlite3Fp10Convert2`）に置き換える。SQLite 3.53.4の`sqlite3FpDecode`も同じ関数を使う。JSONでbindを読まない構成から約134 KB（未minify）が外れ得る。REALの文字列化と10進の読みの既存の差分テストで値が変わらないことを確かめる。
 
 ## P0: 次のリリース前に確認すること
 

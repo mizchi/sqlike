@@ -37,6 +37,11 @@ explore-aot-size output="measurements/aot-minimum-current.json":
     pnpm build:core
     pnpm exec tsx scripts/explore-aot-size.ts {{quote(output)}}
 
+# Compare JSON and binary catalogs, with the Cell JSON and the JS typed ABI.
+compare-catalog-formats output="measurements/catalog-format-comparison.json":
+    pnpm build:core
+    pnpm exec tsx scripts/compare-catalog-formats.ts {{quote(output)}}
+
 # Compare compact struct readers with compiler-derived readers; no JSON parsing.
 bench-json-structs:
     moon bench packages/sqlike/src/full/json_struct_decode_wbtest.mbt --target js --release

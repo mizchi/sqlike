@@ -105,6 +105,23 @@ fn BinaryReader::leave(r : BinaryReader) -> Unit {
 }
 
 ///|
+fn BinaryReader::array_length(r : BinaryReader) -> Int32 raise SqlError {
+  r.enter()
+  let n = r.length()
+  guard n <= 100000 else { fail("binary array resource limit") }
+  n
+}
+
+///|
+fn BinaryReader::option(r : BinaryReader) -> Bool raise SqlError {
+  match r.uint() {
+    0U => false
+    1U => true
+    _ => fail("invalid binary option")
+  }
+}
+
+///|
 fn BinaryReader::finish(r : BinaryReader) -> Unit raise SqlError {
   guard r.position == r.bytes.length() && r.features == r.declared else {
     fail("binary trailing bytes or feature mismatch")
@@ -336,14 +353,14 @@ impl[A : Binary] Binary for Array[A] with fn write(values, w) {
 
 ///|
 impl[A : Binary] Binary for Array[A] with fn read(r) {
-  r.enter()
-  defer r.leave()
-  let n = r.length()
-  guard n <= 100000 else { fail("binary array resource limit") }
+  // The shared checks stay out of the per-type copies. A failed read
+  // abandons the reader, so leave() runs only on success.
+  let n = r.array_length()
   let values = []
   for _ in 0..<n {
     values.push(Binary::read(r))
   }
+  r.leave()
   values
 }
 
@@ -360,10 +377,10 @@ impl[A : Binary] Binary for A? with fn write(value, w) {
 
 ///|
 impl[A : Binary] Binary for A? with fn read(r) {
-  match r.uint() {
-    0U => None
-    1U => Some(Binary::read(r))
-    _ => fail("invalid binary option")
+  if r.option() {
+    Some(Binary::read(r))
+  } else {
+    None
   }
 }
 
