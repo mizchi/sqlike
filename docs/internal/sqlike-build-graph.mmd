@@ -120,20 +120,25 @@ flowchart LR
   n117["query/indexOrder"]
   n118["unit/autoincrement"]
   n119["query/autoincrement"]
-  n120["query/groupBy"]
-  n121["query/source"]
-  n122["query/orderBy"]
-  n123["query/distinct"]
-  n124["query/limitOffset"]
-  n125["unit/textEscape"]
-  n126["unit/format"]
-  n127["function/format"]
-  n128["unit/sqlitePager"]
-  n129["expression/call"]
-  n130["expression/subquery"]
-  n131["expression/cast"]
-  n132["expression/case"]
-  n133["expression/between"]
+  n120["query/insertSelect"]
+  n121["query/resultNames"]
+  n122["query/check"]
+  n123["query/upsert"]
+  n124["query/catalogRows"]
+  n125["query/groupBy"]
+  n126["query/source"]
+  n127["query/orderBy"]
+  n128["query/distinct"]
+  n129["query/limitOffset"]
+  n130["unit/textEscape"]
+  n131["unit/format"]
+  n132["function/format"]
+  n133["unit/sqlitePager"]
+  n134["expression/call"]
+  n135["expression/subquery"]
+  n136["expression/cast"]
+  n137["expression/case"]
+  n138["expression/between"]
   n1 --> n0
   n2 --> n1
   n3 --> n24
@@ -177,7 +182,7 @@ flowchart LR
   n30 --> n4
   n31 --> n6
   n32 --> n7
-  n32 --> n129
+  n32 --> n134
   n33 --> n24
   n34 --> n20
   n35 --> n19
@@ -187,7 +192,7 @@ flowchart LR
   n39 --> n5
   n40 --> n22
   n41 --> n21
-  n41 --> n128
+  n41 --> n133
   n42 --> n21
   n43 --> n23
   n44 --> n23
@@ -200,7 +205,7 @@ flowchart LR
   n51 --> n23
   n52 --> n23
   n53 --> n23
-  n53 --> n125
+  n53 --> n130
   n54 --> n23
   n55 --> n23
   n56 --> n23
@@ -214,7 +219,7 @@ flowchart LR
   n64 --> n23
   n65 --> n23
   n66 --> n23
-  n66 --> n125
+  n66 --> n130
   n67 --> n23
   n68 --> n23
   n69 --> n23
@@ -248,7 +253,7 @@ flowchart LR
   n90 --> n24
   n90 --> n89
   n91 --> n24
-  n91 --> n121
+  n91 --> n126
   n92 --> n24
   n93 --> n24
   n93 --> n92
@@ -275,7 +280,7 @@ flowchart LR
   n109 --> n103
   n109 --> n2
   n110 --> n24
-  n110 --> n130
+  n110 --> n135
   n111 --> n101
   n111 --> n24
   n112 --> n111
@@ -289,23 +294,30 @@ flowchart LR
   n118 --> n24
   n119 --> n118
   n120 --> n24
+  n120 --> n83
   n121 --> n24
   n122 --> n24
   n123 --> n24
+  n123 --> n83
   n124 --> n24
-  n125 --> n0
-  n126 --> n0
-  n126 --> n125
-  n127 --> n23
-  n127 --> n126
-  n128 --> n21
-  n128 --> n2
+  n125 --> n24
+  n126 --> n24
+  n127 --> n24
+  n128 --> n24
   n129 --> n24
-  n130 --> n24
-  n130 --> n82
-  n131 --> n24
-  n132 --> n24
-  n133 --> n24
+  n130 --> n0
+  n131 --> n0
+  n131 --> n130
+  n132 --> n23
+  n132 --> n131
+  n133 --> n21
+  n133 --> n2
+  n134 --> n24
+  n135 --> n24
+  n135 --> n82
+  n136 --> n24
+  n137 --> n24
+  n138 --> n24
   n42 -. constraint .-> n41
   n98 -. constraint .-> n39
   n99 -. constraint .-> n37

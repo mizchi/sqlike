@@ -23,7 +23,11 @@ const fixtures = [
   { name: "order", sql: "SELECT 1 AS x ORDER BY x DESC NULLS FIRST", parts: ["orderBy"] },
   { name: "distinct", sql: "SELECT DISTINCT 1", parts: ["distinct"] },
   { name: "limit", sql: "SELECT 1 LIMIT 1 OFFSET -1", parts: ["limitOffset"] },
-  { name: "grouping", sql: "SELECT 1 GROUP BY 1 HAVING 1", parts: ["groupBy"] },
+  {
+    name: "grouping",
+    sql: "SELECT 1 GROUP BY 1 HAVING 1",
+    parts: ["groupBy", "resultNames"],
+  },
   {
     name: "representative",
     sql: "SELECT x,max(n) FROM(SELECT 1 AS x,2 AS n)",

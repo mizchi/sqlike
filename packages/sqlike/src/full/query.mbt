@@ -225,9 +225,9 @@ fn select_relation_in(
 ) -> Relation raise SqlError {
   // A streamed INSERT SELECT takes each row as it is computed
   // (`stream_selection_rows`), so no plan may produce the rows at once.
-  let streamed = CAP_STATEMENT_INSERT && each is Some(_)
+  let streamed = CAP_QUERY_INSERT_SELECT && each is Some(_)
   if CAP_QUERY_COMPOUND && select.compound is Some(_) {
-    if CAP_STATEMENT_INSERT && each is Some(stream) {
+    if CAP_QUERY_INSERT_SELECT && each is Some(stream) {
       stream_compound_rows(select, context, stream)
       return { rows: [], template: [], }
     }
@@ -247,7 +247,7 @@ fn select_relation_in(
   }
   // An aggregate SQLite gives this SELECT from a subquery makes its rows wait
   // for the whole input.
-  if CAP_STATEMENT_INSERT &&
+  if CAP_QUERY_INSERT_SELECT &&
     CAP_EXPRESSION_SUBQUERY &&
     each is Some(stream) &&
     !selection_lifted_aggregates(select).is_empty() {
@@ -565,7 +565,7 @@ fn select_relation_in(
   if FEATURE_UPDATE_FROM && source_only {
     return { rows: input, template, }
   }
-  if CAP_STATEMENT_INSERT && each is Some(stream) {
+  if CAP_QUERY_INSERT_SELECT && each is Some(stream) {
     stream_selection_rows(select, base, input, stream)
     return { rows: [], template: output_template, }
   }
@@ -1634,7 +1634,10 @@ fn resolve_result_names(
   let numbered = select.groups
     .iter()
     .any(g => order_integer(skip_collations(g)) is Some(_))
-  guard numbered || select.projections.iter().any(p => p.explicit_label) else {
+  // Catalogs whose SELECTs `runtime_selection_result_names` passes over have
+  // no `resultNames`; the runtimes for them leave the rest out.
+  guard CAP_QUERY_RESULT_NAMES &&
+    (numbered || select.projections.iter().any(p => p.explicit_label)) else {
     return select
   }
   let aliases = result_aliases(select)

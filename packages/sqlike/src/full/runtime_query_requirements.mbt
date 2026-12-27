@@ -36,6 +36,9 @@ fn runtime_selection_parts(select : Selection) -> Array[String] {
   if select.compound is Some(_) {
     parts.push("compound")
   }
+  if runtime_selection_result_names(select) {
+    parts.push("resultNames")
+  }
   if select.sources.length() > 1 ||
     select.sources.any(s => {
       s.left ||
@@ -50,6 +53,25 @@ fn runtime_selection_parts(select : Selection) -> Array[String] {
 }
 
 ///|
+/// `resolve_result_names` rewrites the SELECT: its GROUP BY numbers a result
+/// column, or ON, WHERE, HAVING or GROUP BY names one of its AS names outside
+/// a subquery. Lifting AS names into subqueries leaves these clauses as they
+/// are outside subqueries, so the original SELECT decides.
+fn runtime_selection_result_names(select : Selection) -> Bool {
+  if select.groups.iter().any(g => order_integer(skip_collations(g)) is Some(_)) {
+    return true
+  }
+  let aliases = result_aliases(select)
+  !aliases.is_empty() &&
+  (
+    select.sources.iter().any(s => names_alias(s.on, aliases)) ||
+    names_alias(select.predicate, aliases) ||
+    names_alias(select.having, aliases) ||
+    select.groups.iter().any(g => names_alias(g, aliases))
+  )
+}
+
+///|
 /// The table has an index but the rowid's (a WITHOUT ROWID PRIMARY KEY, a
 /// UNIQUE or other PRIMARY KEY constraint), whose order a scan may read.
 fn runtime_table_index_order(table : Table) -> Bool {
@@ -57,6 +79,22 @@ fn runtime_table_index_order(table : Table) -> Bool {
   table.unique_keys.any(key => {
     key.length() != 1 || key[0] != integer_primary(table)
   })
+}
+
+///|
+/// Parts an INSERT needs beyond its statement kind: `insertSelect` for one
+/// whose rows come from a SELECT, `upsert` for one with an ON CONFLICT clause.
+fn runtime_insertion_parts(insertion : Insertion) -> Array[String] {
+  let parts : Array[String] = []
+  if insertion.selection is Some(_) {
+    parts.push("insertSelect")
+  }
+  if insertion.conflict == "update" ||
+    insertion.conflict == "nothing" ||
+    !insertion.target.is_empty() {
+    parts.push("upsert")
+  }
+  parts
 }
 
 ///|
@@ -185,4 +223,21 @@ fn validate_runtime_json_values(
 /// `sqlite_sequence` itself), which only `autoincrement` runtimes keep.
 fn runtime_table_autoincrement(table : Table) -> Bool {
   table.autoincrement || identifier(table.name) == "sqlite_sequence"
+}
+
+///|
+/// Parts a table needs: `indexOrder`, `autoincrement`, and `check` for one
+/// with CHECK constraints.
+fn runtime_table_parts(table : Table) -> Array[String] {
+  let parts : Array[String] = []
+  if runtime_table_index_order(table) {
+    parts.push("indexOrder")
+  }
+  if runtime_table_autoincrement(table) {
+    parts.push("autoincrement")
+  }
+  if !table.checks.is_empty() {
+    parts.push("check")
+  }
+  parts
 }

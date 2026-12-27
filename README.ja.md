@@ -43,19 +43,19 @@ baselineでは、整数・文字列・浮動小数点の`format / printf`、`uni
 
 | エンジン | JS minified | Brotli |
 | --- | ---: | ---: |
-| tableなし・SELECTのみのAOT | 309.47 KiB | 62.67 KiB |
-| Vite既定構成・SELECTのみのAOT | 323.81 KiB | 65.08 KiB |
-| 実行専用CRUD AOT | 413.93 KiB | 81.86 KiB |
-| 標準APIの最小CRUD AOT | 440.65 KiB | 85.82 KiB |
-| Vite plugin既定構成のCRUD AOT | 443.00 KiB | 86.67 KiB |
-| 主キー索引・optimizerありのCRUD AOT | 469.59 KiB | 90.29 KiB |
-| Baseline | 773.84 KiB | 145.05 KiB |
-| 全SQL実行機能のAOT | 917.52 KiB | 166.68 KiB |
-| SQLパーサを含むFull | 1056.08 KiB | 192.18 KiB |
+| tableなし・SELECTのみのAOT | 289.45 KiB | 58.68 KiB |
+| Vite既定構成・SELECTのみのAOT | 289.45 KiB | 58.68 KiB |
+| 実行専用CRUD AOT | 390.67 KiB | 77.47 KiB |
+| 標準APIの最小CRUD AOT | 418.79 KiB | 81.55 KiB |
+| Vite plugin既定構成のCRUD AOT | 420.96 KiB | 82.43 KiB |
+| 主キー索引・optimizerありのCRUD AOT | 448.96 KiB | 86.68 KiB |
+| Baseline | 893.24 KiB | 168.14 KiB |
+| 全SQL実行機能のAOT | 1034.41 KiB | 189.30 KiB |
+| SQLパーサを含むFull | 1180.69 KiB | 216.25 KiB |
 
-2026-12-22（JST）、OXCでminifyし、Brotli quality 11で計測。1 KiB = 1,024 bytes。SELECTのみのcatalogはtableなしのbind付きSELECTです。CRUDのcatalogは1テーブルのINSERT・主キーSELECT・UPDATE・DELETEの4文です。最小SELECTと最小CRUDでは任意の主キー索引とoptimizerを無効にし、主キー制約は維持します。実行専用版は4 exportに絞り、文単位のatomic性を維持します。Vite構成は既定の索引・optimizerを有効にした実行専用APIです。標準APIのCRUD構成にはsnapshot・restore・clone・delta・prepared handleも残ります。全SQL実行機能のAOTはSQLite/LTX出力を省いています。
+2026-12-27（JST）、OXCでminifyし、Brotli quality 11で計測。1 KiB = 1,024 bytes。SELECTのみのcatalogはtableなしのbind付きSELECTです。CRUDのcatalogは1テーブルのINSERT・主キーSELECT・UPDATE・DELETEの4文です。最小SELECTと最小CRUDでは任意の主キー索引とoptimizerを無効にし、主キー制約は維持します。実行専用版は4 exportに絞り、文単位のatomic性を維持します。Vite構成は既定の索引・optimizerを有効にした実行専用APIです。tableなしのSELECTは索引・optimizerに届かないため、Vite構成も最小構成と同じサイズです。標準APIのCRUD構成にはsnapshot・restore・clone・delta・prepared handleも残ります。全SQL実行機能のAOTはSQLite/LTX出力を省いています。
 
-実行専用版は`apiCapabilities: []`を指定し、生成runtimeを`@mizchi/sqlike/aot/core`の`openAotExecutor`へ注入します。[公開APIの選択方法](docs/build-targets.md#aotの公開apiを選ぶ)。実行専用CRUDのJSエンジンとhostの合計は**416.09 KiB / Brotli 82.68 KiB**で、catalogデータは別です。
+実行専用版は`apiCapabilities: []`を指定し、生成runtimeを`@mizchi/sqlike/aot/core`の`openAotExecutor`へ注入します。[公開APIの選択方法](docs/build-targets.md#aotの公開apiを選ぶ)。実行専用CRUDのJSエンジンとhostの合計は**392.81 KiB / Brotli 78.38 KiB**で、catalogデータは別です。
 
 [最小JSの比較](measurements/aot-minimum-current.json) · [CRUDの測定値](measurements/sqlike-crud-size-current.json) · [entry別の測定値](measurements/sqlike-entrypoints-current.json) · [Wasmサイズ・ビルド設定](docs/internal/sqlike-build-contract.md#エンジン単体のサイズ)。`just explore-aot-size`、`just measure-crud-size`、`just measure-entrypoints`で再現できます。
 

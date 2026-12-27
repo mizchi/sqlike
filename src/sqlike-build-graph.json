@@ -1194,6 +1194,48 @@
       ]
     },
     {
+      "id": "query/insertSelect",
+      "kind": "query",
+      "constant": "CAP_QUERY_INSERT_SELECT",
+      "requires": [
+        "unit/engine",
+        "statement/insert"
+      ]
+    },
+    {
+      "id": "query/resultNames",
+      "kind": "query",
+      "constant": "CAP_QUERY_RESULT_NAMES",
+      "requires": [
+        "unit/engine"
+      ]
+    },
+    {
+      "id": "query/check",
+      "kind": "query",
+      "constant": "CAP_QUERY_CHECK",
+      "requires": [
+        "unit/engine"
+      ]
+    },
+    {
+      "id": "query/upsert",
+      "kind": "query",
+      "constant": "CAP_QUERY_UPSERT",
+      "requires": [
+        "unit/engine",
+        "statement/insert"
+      ]
+    },
+    {
+      "id": "query/catalogRows",
+      "kind": "query",
+      "constant": "CAP_QUERY_CATALOG_ROWS",
+      "requires": [
+        "unit/engine"
+      ]
+    },
+    {
       "id": "query/groupBy",
       "kind": "query",
       "constant": "CAP_QUERY_GROUP_BY",
@@ -1367,7 +1409,12 @@
       "inSelect",
       "aggregateRepresentative",
       "indexOrder",
-      "autoincrement"
+      "autoincrement",
+      "insertSelect",
+      "resultNames",
+      "check",
+      "upsert",
+      "catalogRows"
     ],
     "optimizers": [
       "pointProjection",

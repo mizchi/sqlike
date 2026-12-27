@@ -41,6 +41,9 @@ pub fn program_runtime_requirements(artifact : String) -> String {
       statements: Map([]),
       parts: Map([]),
     }
+    if program.schema.tables.any(t => !t.rows.is_empty()) {
+      state.parts["catalogRows"] = true
+    }
     RuntimeUsage::collect(program.schema.tables, state)
     RuntimeUsage::collect(program.schema.objects, state)
     for _, query in program.queries {

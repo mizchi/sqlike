@@ -186,7 +186,12 @@
     "inSelect",
     "aggregateRepresentative",
     "indexOrder",
-    "autoincrement"
+    "autoincrement",
+    "insertSelect",
+    "resultNames",
+    "check",
+    "upsert",
+    "catalogRows"
   ],
   "statements": {
     "select": "PreparedSelect",

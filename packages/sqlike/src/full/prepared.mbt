@@ -471,7 +471,7 @@ fn prepared_names(
       for name in columns {
         ignore(insertion_column(table, name, written=insertion.table))
       }
-      if insertion.selection is Some(select) {
+      if CAP_QUERY_INSERT_SELECT && insertion.selection is Some(select) {
         guard selection_template(select, evaluation(store, params, [])).length() ==
           columns.length() else {
           fail("INSERT SELECT column count mismatch")
@@ -626,7 +626,7 @@ fn prepare_compiled_program(
     fail("unsupported compiled program")
   }
   sequence_restore(program.schema, saved=true)
-  validate_store_rows(program.schema)
+  validate_catalog_store(program.schema)
   for object in program.schema.objects {
     if object.kind == "view" {
       guard object.selection is Some(select) else {
