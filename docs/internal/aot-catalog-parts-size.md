@@ -55,7 +55,7 @@ baselineと動的SQLのengineでは全てのpartが有効で、処理は変わ�
 | program IDを求めるための再シリアライズ（ToJson） | 約66 KB |
 | JSONの数のparse（`strconv`のparse_double、Eisel-Lemireの表） | 約81 KB |
 
-AOTのcatalogはJSONで渡り、program IDは読んだprogramを再びJSONにした文字列から求める。入力の文字列から求めると、正規の形でない入力でprogram IDが変わる。数のparseは、REALのbindを`sql_real`へ渡す前の値を決める。SQLike独自の変換に置き換えると、正しく丸められない値でbindの値が変わり得る。どれもAPIと既存の値を保ったまま外すことはできない。binary catalog（defined）と同じ読込をAOTにも使う形を、別の段階で比べる。
+AOTのcatalogはJSONで渡り、program IDは読んだprogramを再びJSONにした文字列から求める。入力の文字列から求めると、正規の形でない入力でprogram IDが変わる。数のparseは、REALのbindを`sql_real`へ渡す前の値を決める。SQLike独自の変換に置き換えると、正しく丸められない値でbindの値が変わり得る。どれもAPIと既存の値を保ったまま外すことはできない。binary catalog（defined）と同じ読込をAOTにも使う形と、JSのtyped ABIを組み合わせた形を[比べた](aot-catalog-format.md)。
 
 ## 検証
 

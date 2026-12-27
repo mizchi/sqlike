@@ -119,6 +119,11 @@ fn binary_program(
   let schema_reader = binary_reader(schema, kind, 1048576)
   let store : Store = Binary::read(schema_reader)
   if kind == 7 {
+    // Kind 7 always holds rows. A runtime without `catalogRows` rejects them
+    // before reading, so it keeps no row reader.
+    guard CAP_QUERY_CATALOG_ROWS else {
+      fail("catalog capability disabled: query catalogRows")
+    }
     let rows : Array[Array[StoredRow]] = Binary::read(schema_reader)
     guard rows.length() == store.tables.length() &&
       rows.any(rs => !rs.is_empty()) else {

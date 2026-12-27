@@ -132,6 +132,25 @@ test("catalog-selected AOT and binary runtimes remove unused scalar and write im
         );
       assert.doesNotMatch(code, /function [^\n]*parse__statement\(/);
       assert.doesNotMatch(code, /function [^\n]*Insertion[^\n(]*FromJson/);
+      // The binary reader rejects a disabled statement or window before its
+      // fields, as the JSON decoder does, so neither reader keeps their types.
+      assert.doesNotMatch(code, /function [^\n]*Insertion[^\n(]*Binary4read/);
+      assert.doesNotMatch(code, /function [^\n]*WindowBound[^\n(]*(Binary4read|FromJson)/);
+      // Both readers reject with the same text.
+      const disabled: [string, RegExp][] = [
+        [
+          "SELECT CASE WHEN 0 THEN glob('*',v) ELSE 1 END FROM t WHERE 0",
+          /catalog capability disabled/,
+        ],
+        [
+          "SELECT CASE WHEN 0 THEN ceil(1.5) ELSE 1 END FROM t WHERE 0",
+          /catalog capability disabled/,
+        ],
+        [
+          "INSERT INTO t VALUES(2,'x')",
+          /catalog capability disabled: statement insert/,
+        ],
+      ];
       for (const [index, raw] of (await runtimes(built.directory)).entries()) {
         if (mode === "defined") {
           const DB = createDefinedDatabase(
@@ -148,16 +167,12 @@ test("catalog-selected AOT and binary runtimes remove unused scalar and write im
             [1n, "retained"],
           ]);
           await reopened.close();
-          for (const sql of [
-            "SELECT CASE WHEN 0 THEN glob('*',v) ELSE 1 END FROM t WHERE 0",
-            "SELECT CASE WHEN 0 THEN ceil(1.5) ELSE 1 END FROM t WHERE 0",
-            "INSERT INTO t VALUES(2,'x')",
-          ])
+          for (const [sql, message] of disabled)
             await assert.rejects(
               DB.memory(
                 buildDefinedCatalog({ schema, queries: [{ name: "q", sql }] }),
               ),
-              /catalog capability disabled/,
+              message,
             );
         } else {
           const artifact = buildCatalog(source).artifact;
@@ -172,11 +187,7 @@ test("catalog-selected AOT and binary runtimes remove unused scalar and write im
             malformed.queries[0].statement[1].projections[0].expression = expression;
             assert.throws(() => openCompiled(raw, JSON.stringify(malformed)));
           }
-          for (const sql of [
-            "SELECT CASE WHEN 0 THEN glob('*',v) ELSE 1 END FROM t WHERE 0",
-            "SELECT CASE WHEN 0 THEN ceil(1.5) ELSE 1 END FROM t WHERE 0",
-            "INSERT INTO t VALUES(2,'x')",
-          ])
+          for (const [sql, message] of disabled)
             assert.throws(
               () =>
                 openCompiled(
@@ -184,7 +195,7 @@ test("catalog-selected AOT and binary runtimes remove unused scalar and write im
                   buildCatalog({ schema, queries: [{ name: "q", sql }] })
                     .artifact,
                 ),
-              /catalog capability disabled/,
+              message,
             );
         }
       }

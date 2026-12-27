@@ -1,5 +1,5 @@
 // Generated from canonical full engine; do not edit.
-// Source SHA256: 9e05b5d061a585ebc700b9ce4fcbfae5b979286e711a96d5d48e622bedcfbfdf
+// Source SHA256: ad59abd6aec9e21c4010ce9ac71cf8a04771ea3aea2425c26b063a932d189650
 
 // Source: aggregate_filter.mbt
 
@@ -1954,6 +1954,11 @@ fn binary_program(
   let schema_reader = binary_reader(schema, kind, 1048576)
   let store : Store = Binary::read(schema_reader)
   if kind == 7 {
+    // Kind 7 always holds rows. A runtime without `catalogRows` rejects them
+    // before reading, so it keeps no row reader.
+    guard CAP_QUERY_CATALOG_ROWS else {
+      fail("catalog capability disabled: query catalogRows")
+    }
     let rows : Array[Array[StoredRow]] = Binary::read(schema_reader)
     guard rows.length() == store.tables.length() &&
       rows.any(rs => !rs.is_empty()) else {
@@ -2134,11 +2139,10 @@ impl Binary for Ordering with fn write(value, w) {
 ///|
 impl Binary for Ordering with fn read(r) {
   r.enter()
-  defer r.leave()
   let expression : Expr = Binary::read(r)
   let descending : Bool = Binary::read(r)
   let value : Ordering = { expression, descending, }
-
+  r.leave()
   value
 }
 
@@ -2152,12 +2156,11 @@ impl Binary for Projection with fn write(value, w) {
 ///|
 impl Binary for Projection with fn read(r) {
   r.enter()
-  defer r.leave()
   let expression : Expr = Binary::read(r)
   let explicit_label : Bool = Binary::read(r)
   let label : String = Binary::read(r)
   let value : Projection = { expression, explicit_label, label, }
-
+  r.leave()
   value
 }
 
@@ -2181,7 +2184,6 @@ impl Binary for Source with fn write(value, w) {
 impl Binary for Source with fn read(r) {
   if CAP_QUERY_SOURCE {
     r.enter()
-    defer r.leave()
     let name : String = Binary::read(r)
     let qualifier : String = Binary::read(r)
     let left : Bool = Binary::read(r)
@@ -2203,6 +2205,7 @@ impl Binary for Source with fn read(r) {
       value.using_columns.unwrap_or([]).length() > 0 {
       r.require_feature(8U)
     }
+    r.leave()
     value
   } else {
     fail("catalog capability disabled: query source")
@@ -2229,7 +2232,6 @@ impl Binary for Selection with fn write(value, w) {
 ///|
 impl Binary for Selection with fn read(r) {
   r.enter()
-  defer r.leave()
   let ctes : Array[(String, Selection)] = Binary::read(r)
   let projections : Array[Projection] = Binary::read(r)
   let sources : Array[Source] = Binary::read(r)
@@ -2258,7 +2260,7 @@ impl Binary for Selection with fn read(r) {
     recursive,
     cte_names,
   }
-
+  r.leave()
   value
 }
 
@@ -2280,7 +2282,6 @@ impl Binary for ForeignKey with fn write(value, w) {
 impl Binary for ForeignKey with fn read(r) {
   if FEATURE_FOREIGN_KEYS {
     r.enter()
-    defer r.leave()
     let column : Int32 = Binary::read(r)
     let parent : String = Binary::read(r)
     let target : String = Binary::read(r)
@@ -2302,6 +2303,7 @@ impl Binary for ForeignKey with fn read(r) {
       initially_deferred,
     }
     r.require_feature(1U)
+    r.leave()
     value
   } else {
     fail("feature disabled: foreignKeys")
@@ -2323,7 +2325,6 @@ impl Binary for ColumnDef with fn write(value, w) {
 ///|
 impl Binary for ColumnDef with fn read(r) {
   r.enter()
-  defer r.leave()
   let name : String = Binary::read(r)
   let declared : String = Binary::read(r)
   let not_null : Bool = Binary::read(r)
@@ -2342,7 +2343,7 @@ impl Binary for ColumnDef with fn read(r) {
     default_source,
     collation,
   }
-
+  r.leave()
   value
 }
 
@@ -2365,7 +2366,6 @@ impl Binary for Table with fn write(value, w) {
 ///|
 impl Binary for Table with fn read(r) {
   r.enter()
-  defer r.leave()
   let name : String = Binary::read(r)
   let sql : String = Binary::read(r)
   let columns : Array[ColumnDef] = Binary::read(r)
@@ -2392,6 +2392,7 @@ impl Binary for Table with fn read(r) {
   if value.strict == Some(true) {
     r.require_feature(4U)
   }
+  r.leave()
   value
 }
 
@@ -2413,7 +2414,6 @@ impl Binary for SchemaObject with fn write(value, w) {
 ///|
 impl Binary for SchemaObject with fn read(r) {
   r.enter()
-  defer r.leave()
   let kind : String = Binary::read(r)
   let name : String = Binary::read(r)
   let table : String = Binary::read(r)
@@ -2438,7 +2438,7 @@ impl Binary for SchemaObject with fn read(r) {
     index_predicate,
     trigger,
   }
-
+  r.leave()
   value
 }
 
@@ -2454,7 +2454,6 @@ impl Binary for Store with fn write(value, w) {
 ///|
 impl Binary for Store with fn read(r) {
   r.enter()
-  defer r.leave()
   let encoding : Int32? = Binary::read(r)
   let tables : Array[Table] = Binary::read(r)
   let objects : Array[SchemaObject] = Binary::read(r)
@@ -2481,7 +2480,7 @@ impl Binary for Store with fn read(r) {
     transactions: transaction_runtime(),
     triggers: trigger_runtime(),
   }
-
+  r.leave()
   value
 }
 
@@ -2503,7 +2502,6 @@ impl Binary for Insertion with fn write(value, w) {
 ///|
 impl Binary for Insertion with fn read(r) {
   r.enter()
-  defer r.leave()
   let table : String = Binary::read(r)
   let columns : Array[String] = Binary::read(r)
   let values : Array[Array[Expr]] = Binary::read(r)
@@ -2528,7 +2526,7 @@ impl Binary for Insertion with fn read(r) {
     target_predicate,
     selection,
   }
-
+  r.leave()
   value
 }
 
@@ -2546,7 +2544,6 @@ impl Binary for TriggerDefinition with fn write(value, w) {
 impl Binary for TriggerDefinition with fn read(r) {
   if FEATURE_TRIGGERS {
     r.enter()
-    defer r.leave()
     let timing : String = Binary::read(r)
     let event : String = Binary::read(r)
     let columns : Array[String] = Binary::read(r)
@@ -2554,6 +2551,7 @@ impl Binary for TriggerDefinition with fn read(r) {
     let body : Array[DataStatement] = Binary::read(r)
     let value : TriggerDefinition = { timing, event, columns, condition, body, }
     r.require_feature(2U)
+    r.leave()
     value
   } else {
     fail("feature disabled: triggers")
@@ -2570,12 +2568,11 @@ impl Binary for WindowFrame with fn write(value, w) {
 ///|
 impl Binary for WindowFrame with fn read(r) {
   r.enter()
-  defer r.leave()
   let kind : String = Binary::read(r)
   let start : WindowBound = Binary::read(r)
   let end : WindowBound = Binary::read(r)
   let value : WindowFrame = { kind, start, end, }
-
+  r.leave()
   value
 }
 
@@ -2590,13 +2587,12 @@ impl Binary for CompiledQuery with fn write(value, w) {
 ///|
 impl Binary for CompiledQuery with fn read(r) {
   r.enter()
-  defer r.leave()
   let name : String = Binary::read(r)
   let parameters : Int32 = Binary::read(r)
   let names : Array[String] = Binary::read(r)
   let statement : DataStatement = Binary::read(r)
   let value : CompiledQuery = { name, parameters, names, statement, }
-
+  r.leave()
   value
 }
 
@@ -2609,11 +2605,10 @@ impl Binary for StoredRow with fn write(value, w) {
 ///|
 impl Binary for StoredRow with fn read(r) {
   r.enter()
-  defer r.leave()
   let id : Int64 = Binary::read(r)
   let values : Array[Value] = Binary::read(r)
   let value : StoredRow = { id, values, }
-
+  r.leave()
   value
 }
 
@@ -2630,7 +2625,6 @@ impl Binary for StorageTree with fn write(value, w) {
 ///|
 impl Binary for StorageTree with fn read(r) {
   r.enter()
-  defer r.leave()
   let name : String = Binary::read(r)
   let table : String = Binary::read(r)
   let root : Int32 = Binary::read(r)
@@ -2638,7 +2632,7 @@ impl Binary for StorageTree with fn read(r) {
   let fields : Array[StorageField] = Binary::read(r)
   let predicate : Expr? = Binary::read(r)
   let value : StorageTree = { name, table, root, kind, fields, predicate, }
-
+  r.leave()
   value
 }
 
@@ -2653,13 +2647,12 @@ impl Binary for StorageField with fn write(value, w) {
 ///|
 impl Binary for StorageField with fn read(r) {
   r.enter()
-  defer r.leave()
   let column : Int32 = Binary::read(r)
   let collation : String = Binary::read(r)
   let descending : Bool = Binary::read(r)
   let expression : Expr? = Binary::read(r)
   let value : StorageField = { column, collation, descending, expression, }
-
+  r.leave()
   value
 }
 
@@ -2778,8 +2771,7 @@ impl Binary for Expr with fn write(value, w) {
 ///|
 impl Binary for Expr with fn read(r) {
   r.enter()
-  defer r.leave()
-  match r.uint() {
+  let value : Expr = match r.uint() {
     0U => {
       let v0 : Value = Binary::read(r)
 
@@ -2791,6 +2783,7 @@ impl Binary for Expr with fn read(r) {
       TruthLiteral(v0)
     }
     2U => {
+      guard FEATURE_DATETIME else { fail("feature disabled: dateTime") }
       let v0 : String = Binary::read(r)
       r.require_feature(32U)
       CurrentTime(v0)
@@ -2849,11 +2842,13 @@ impl Binary for Expr with fn read(r) {
         fail("catalog capability disabled: expression cast")
       }
     11U => {
+      guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
       let v0 : Array[Ordering] = Binary::read(r)
       r.require_feature(64U)
       RowNumber(v0)
     }
     12U => {
+      guard FEATURE_WINDOWS else { fail("feature disabled: windowFunctions") }
       let v0 : String = Binary::read(r)
       let v1 : Array[Expr] = Binary::read(r)
       let v2 : Array[Expr] = Binary::read(r)
@@ -2884,6 +2879,9 @@ impl Binary for Expr with fn read(r) {
       }
     15U =>
       if CAP_EXPRESSION_SUBQUERY {
+        guard CAP_QUERY_IN_SELECT else {
+          fail("catalog capability disabled: query inSelect")
+        }
         let v0 : Expr = Binary::read(r)
         let v1 : Selection = Binary::read(r)
 
@@ -2909,6 +2907,8 @@ impl Binary for Expr with fn read(r) {
       }
     _ => fail("unknown binary Expr tag")
   }
+  r.leave()
+  value
 }
 
 ///|
@@ -2957,31 +2957,45 @@ impl Binary for DataStatement with fn write(value, w) {
 ///|
 impl Binary for DataStatement with fn read(r) {
   r.enter()
-  defer r.leave()
-  match r.uint() {
+  let value : DataStatement = match r.uint() {
     0U => {
+      guard CAP_STATEMENT_TRANSACTION else {
+        fail("catalog capability disabled: statement transaction")
+      }
       let v0 : String = Binary::read(r)
       let v1 : String = Binary::read(r)
 
       PreparedTransaction(v0, v1)
     }
     1U => {
+      guard CAP_STATEMENT_SELECT else {
+        fail("catalog capability disabled: statement select")
+      }
       let v0 : Selection = Binary::read(r)
 
       PreparedSelect(v0)
     }
     2U => {
+      guard CAP_STATEMENT_PRAGMA else {
+        fail("catalog capability disabled: statement pragma")
+      }
       let v0 : String = Binary::read(r)
       let v1 : String = Binary::read(r)
       r.require_feature(pragma_features(v0))
       PreparedPragma(v0, v1)
     }
     3U => {
+      guard CAP_STATEMENT_INSERT else {
+        fail("catalog capability disabled: statement insert")
+      }
       let v0 : Insertion = Binary::read(r)
 
       PreparedInsert(v0)
     }
     4U => {
+      guard CAP_STATEMENT_UPDATE else {
+        fail("catalog capability disabled: statement update")
+      }
       let v0 : String = Binary::read(r)
       let v1 : Array[(String, Expr)] = Binary::read(r)
       let v2 : Expr = Binary::read(r)
@@ -2990,6 +3004,9 @@ impl Binary for DataStatement with fn read(r) {
       PreparedUpdate(v0, v1, v2, v3)
     }
     5U => {
+      guard CAP_STATEMENT_DELETE else {
+        fail("catalog capability disabled: statement delete")
+      }
       let v0 : String = Binary::read(r)
       let v1 : Expr = Binary::read(r)
       let v2 : Array[Projection] = Binary::read(r)
@@ -2998,6 +3015,8 @@ impl Binary for DataStatement with fn read(r) {
     }
     _ => fail("unknown binary DataStatement tag")
   }
+  r.leave()
+  value
 }
 
 ///|
@@ -3022,8 +3041,7 @@ impl Binary for WindowBound with fn write(value, w) {
 ///|
 impl Binary for WindowBound with fn read(r) {
   r.enter()
-  defer r.leave()
-  match r.uint() {
+  let value : WindowBound = match r.uint() {
     0U => UnboundedPreceding
     1U => {
       let v0 : Expr = Binary::read(r)
@@ -3039,6 +3057,8 @@ impl Binary for WindowBound with fn read(r) {
     4U => UnboundedFollowing
     _ => fail("unknown binary WindowBound tag")
   }
+  r.leave()
+  value
 }
 
 ///|
@@ -3077,8 +3097,7 @@ impl Binary for RowEdit with fn write(value, w) {
 ///|
 impl Binary for RowEdit with fn read(r) {
   r.enter()
-  defer r.leave()
-  match r.uint() {
+  let value : RowEdit = match r.uint() {
     0U => {
       let v0 : String = Binary::read(r)
       let v1 : StoredRow = Binary::read(r)
@@ -3108,6 +3127,8 @@ impl Binary for RowEdit with fn read(r) {
     }
     _ => fail("unknown binary RowEdit tag")
   }
+  r.leave()
+  value
 }
 
 // Source: binary_io.mbt
@@ -3216,6 +3237,23 @@ fn BinaryReader::enter(r : BinaryReader) -> Unit raise SqlError {
 ///|
 fn BinaryReader::leave(r : BinaryReader) -> Unit {
   r.depth -= 1
+}
+
+///|
+fn BinaryReader::array_length(r : BinaryReader) -> Int32 raise SqlError {
+  r.enter()
+  let n = r.length()
+  guard n <= 100000 else { fail("binary array resource limit") }
+  n
+}
+
+///|
+fn BinaryReader::option(r : BinaryReader) -> Bool raise SqlError {
+  match r.uint() {
+    0U => false
+    1U => true
+    _ => fail("invalid binary option")
+  }
 }
 
 ///|
@@ -3450,14 +3488,14 @@ impl[A : Binary] Binary for Array[A] with fn write(values, w) {
 
 ///|
 impl[A : Binary] Binary for Array[A] with fn read(r) {
-  r.enter()
-  defer r.leave()
-  let n = r.length()
-  guard n <= 100000 else { fail("binary array resource limit") }
+  // The shared checks stay out of the per-type copies. A failed read
+  // abandons the reader, so leave() runs only on success.
+  let n = r.array_length()
   let values = []
   for _ in 0..<n {
     values.push(Binary::read(r))
   }
+  r.leave()
   values
 }
 
@@ -3474,10 +3512,10 @@ impl[A : Binary] Binary for A? with fn write(value, w) {
 
 ///|
 impl[A : Binary] Binary for A? with fn read(r) {
-  match r.uint() {
-    0U => None
-    1U => Some(Binary::read(r))
-    _ => fail("invalid binary option")
+  if r.option() {
+    Some(Binary::read(r))
+  } else {
+    None
   }
 }
 
@@ -6903,6 +6941,13 @@ fn date_parse_hms(
   }
   if v[0] == 24 {
     date_hour_24()
+  }
+  // A fraction too long for a double makes the seconds NaN, which C turns
+  // into an int64 by the platform's rule (INT64_MIN on x86-64, 0 on WASM).
+  if ms.is_nan() {
+    fail(
+      "unsupported SQL: a fraction of a second beyond a double's range differs across SQLite versions",
+    )
   }
   true
 }

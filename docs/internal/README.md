@@ -15,6 +15,7 @@
 | [aot-structure-size.md](aot-structure-size.md) | FK・triggerのreaderとFROM・ORDER BY・DISTINCT・LIMITの除去 |
 | [aot-compact-size.md](aot-compact-size.md) | struct readerの共通化・FROMなしoptimizer除去と、次の費用の境界 |
 | [aot-catalog-parts-size.md](aot-catalog-parts-size.md) | INSERT SELECT・AS名の解決・CHECK・ON CONFLICT・catalogの行・索引のSQLの読み戻しをquery partに分け、使わないcatalogのAOTから除去 |
+| [aot-catalog-format.md](aot-catalog-format.md) | JSON / binary catalogとCell JSON / typed ABIの4通りのAOTの量、JSONのparserが外れる条件、binary readerの拒否の位置 |
 | [backend-contract.md](backend-contract.md) | Litestream の DB 契約 |
 | [column-delta.md](column-delta.md) | S01: 変更列だけの永続差分 |
 | [development.md](development.md) | 開発・検証の記録 |

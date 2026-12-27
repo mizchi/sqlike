@@ -306,6 +306,13 @@ fn date_parse_hms(
   if v[0] == 24 {
     date_hour_24()
   }
+  // A fraction too long for a double makes the seconds NaN, which C turns
+  // into an int64 by the platform's rule (INT64_MIN on x86-64, 0 on WASM).
+  if ms.is_nan() {
+    fail(
+      "unsupported SQL: a fraction of a second beyond a double's range differs across SQLite versions",
+    )
+  }
   true
 }
 
