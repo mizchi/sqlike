@@ -23,6 +23,72 @@ fn validate_store_rows(
   store : Store,
   storage~ : Bool = false,
 ) -> Unit raise SqlError {
+  validate_store_tables(
+    store,
+    table => {
+      if has_generated_columns(table) {
+        invalidate_table_indexes(store, table)
+        table.rows = row_pages(
+          table.rows.map(row => generated_row(store, table, row, storage~)),
+        )
+      }
+    },
+    table => validate_table_rows(store, table),
+  )
+}
+
+///|
+fn validate_table_rows(store : Store, table : Table) -> Unit raise SqlError {
+  let ids : Map[String, Bool] = Map([])
+  let ipk = integer_primary(table)
+  for row in table.rows {
+    guard row.values.length() == table.columns.length() &&
+      !ids.contains(row.id.to_string()) else {
+      fail("invalid Moon SQL image row")
+    }
+    ids[row.id.to_string()] = true
+    guard ipk < 0 || row.values[ipk] == Integer(row.id) else {
+      fail("invalid Moon SQL image rowid")
+    }
+    for v in row.values {
+      if v is Real(n) {
+        guard !n.is_nan() else { fail("invalid Moon SQL image real") }
+      }
+    }
+    check_row(store, table, row, [])
+    guard conflict_row(store, table, row.values, Some(row.id)) is None else {
+      fail("invalid Moon SQL image UNIQUE constraint")
+    }
+  }
+}
+
+///|
+/// A compiled catalog's schema. Only `catalogRows` runtimes check the rows a
+/// catalog holds (a CREATE TABLE AS), with the row checks of the writes.
+fn validate_catalog_store(store : Store) -> Unit raise SqlError {
+  if CAP_QUERY_CATALOG_ROWS {
+    validate_store_rows(store)
+  } else {
+    validate_store_tables(
+      store,
+      table => {
+        if !table.rows.is_empty() {
+          validate_runtime_query_part("catalogRows")
+        }
+      },
+      _ => (),
+    )
+  }
+}
+
+///|
+/// The metadata, tables and objects of `store`. `rewrite` takes each table
+/// where its generated columns are computed, `rows` where its rows are checked.
+fn validate_store_tables(
+  store : Store,
+  rewrite : (Table) -> Unit raise SqlError,
+  rows : (Table) -> Unit raise SqlError,
+) -> Unit raise SqlError {
   guard [1, 2, 3].contains(store.encoding.unwrap_or(1)) &&
     store.cookie >= 0 &&
     store.changes >= 0 &&
@@ -39,12 +105,7 @@ fn validate_store_rows(
       prepare_default(store, col)
     }
     validate_generated_table(store, table)
-    if has_generated_columns(table) {
-      invalidate_table_indexes(store, table)
-      table.rows = row_pages(
-        table.rows.map(row => generated_row(store, table, row, storage~)),
-      )
-    }
+    rewrite(table)
     if table.strict == Some(true) {
       validate_strict_columns(table.name, table.columns)
     }
@@ -55,27 +116,7 @@ fn validate_store_rows(
       fail("invalid Moon SQL image table")
     }
     names[schema_name_key("table", table.name)] = true
-    let ids : Map[String, Bool] = Map([])
-    let ipk = integer_primary(table)
-    for row in table.rows {
-      guard row.values.length() == table.columns.length() &&
-        !ids.contains(row.id.to_string()) else {
-        fail("invalid Moon SQL image row")
-      }
-      ids[row.id.to_string()] = true
-      guard ipk < 0 || row.values[ipk] == Integer(row.id) else {
-        fail("invalid Moon SQL image rowid")
-      }
-      for v in row.values {
-        if v is Real(n) {
-          guard !n.is_nan() else { fail("invalid Moon SQL image real") }
-        }
-      }
-      check_row(store, table, row, [])
-      guard conflict_row(store, table, row.values, Some(row.id)) is None else {
-        fail("invalid Moon SQL image UNIQUE constraint")
-      }
-    }
+    rows(table)
   }
   for obj in store.objects {
     validate_optional_features(obj)

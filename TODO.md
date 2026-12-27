@@ -71,7 +71,7 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] **S09後続（アプリが解析するエラー文言）**: 制約・schema・関数の失敗を本家と同じ文言にした。CHECKの失敗は制約の名前か式の原文（表のSQLから読むのでAOT / definedのruntimeも同じ）、STRICTは`cannot store TEXT value in INT column s.x`、rowid・LIMIT / OFFSETの型は`datatype mismatch`、名前の衝突は`table "T" already exists`など、DROPの種類・viewへの書込・INSERTの列・PRIMARY KEY・AUTOINCREMENT・DEFAULT・索引とtriggerの対象も本家の文言。関数は本家の関数の表から`no such function` / `wrong number of arguments` / `misuse of … function X()` / `may not be used as a window function`を書いた通りの綴りで返し、本家が実行できる呼び出しは独自の`unsupported SQL function or arity`のまま拒否する。1つの式に誤りが複数あるときは本家の`resolveExprStep`と同じく関数の誤りを待ち、列の誤りを優先し、本家が止まる節点で止まる。`f(*)`は本家と同じく引数のない呼び出しとして読む（`random(*)`、`row_number(*) OVER ()`、`json_object(*)`が動く）。ダブルクォートの名前の注記（引用した参照だけ）、行値・sub-select・INのリスト・HAVING・parameterの番号・JSONのpathと引数の数・VALUES・NATURAL joinの文言も揃えた。CREATE TABLEは本家の`sqlite3StartTable`と同じく名前を定義より先に調べ、IF NOT EXISTSの既存の表には定義の誤りがあっても何もしない。拡張コードは文言の先頭で判定する。構文エラーの文言は独自のまま。15の主題・651の場合で本家（3.53.4 / 3.54.1）とSQLike JS / Wasmの結果とschemaの一致、6経路の実行時の文言とコードを確かめた。full JS +19.9 KB（1.67%）、`aot-crud` JS +3.1 KB（0.63%）、動的SQLの準備は最大6%遅く、preparedの文は変わらない。[#23](https://github.com/mizchi/sqlike/issues/23)の6。[規則と残る差](docs/internal/error-texts.md)
 - [x] **schema互換性の修正**: IF NOT EXISTS / DROPの種別判定・予約名・triggerの独立namespace、schema TEXT affinityを修正。物理rootpage / rowidは明示拒否し、snapshotとtrigger再適用はadapterの`schemaEntries()`契約で順序を保つ。
 
-本家との差のうち実害が懸念されるものは[#23](https://github.com/mizchi/sqlike/issues/23)にまとめた。#23から優先して取り上げた項目（1〜5と、外部キーの影響の小さいもの）は全て完了した。3は1つの表を読むSELECTについて揃え、結合などの残りはS05で管理する。6（アプリが解析するエラー文言）は制約・schema・関数の文言を揃え、構文エラーなどの残りはS09で管理する。
+本家との差のうち実害が懸念されるものは[#23](https://github.com/mizchi/sqlike/issues/23)にまとめた。#23から優先して取り上げた項目（1〜6と、外部キーの影響の小さいもの）は全て完了した。3は1つの表を読むSELECTについて揃え、結合などの残りはS05で管理する。6（アプリが解析するエラー文言）は制約・schema・関数の文言を揃え、構文エラーなどの残りはS09で管理する。
 
 ### B03c: 最小CRUDをさらに軽くする（portable AOT完了時の記録）
 
@@ -107,6 +107,13 @@ S06a / S06bとP12a / P12bに続き、P12c・P13・C02・S03の初期範囲を実
 - [x] FROMなしのcatalogからpoint / simple scan / table集約のprepare・実行参照を切る。既定の索引・optimizer設定は維持する。
 - [x] 最小SELECTは279,898 → 269,205 B、最小CRUDは346,601 → 341,255 B。Brotliは57,231 → 54,798 B / 69,209 → 67,751 B。READMEにVite既定のSELECT構成も追加する。
 - [x] JSON readerのJS / Wasm microbenchmarkを保存。Wasmでは遅い平均とばらつきもあり、速度改善とは判断しない。既存API / wireを保った小型化はここで区切り、schema能力・typed ABI・query形状による選択は後続に残す。
+
+### B03h: catalogが使わないSQLの処理を外す
+
+- [x] 0.3.0以降の互換性修正で最小構成に残った処理を、到達可能性と除去した場合の量で特定した。INSERT SELECT、AS名の解決、索引のSQLの読み戻し、CHECK、ON CONFLICT、catalogの行の検査が大きい。
+- [x] query part `insertSelect`・`resultNames`・`check`・`upsert`・`catalogRows`を追加し、`indexOrder`の範囲を主キーのDESCとUNIQUE制約の位置の読み戻しへ広げた。推論と読込時の検査は同じ関数で行い、partを欠くruntimeはJS / Wasm、portable AOT / binary definedで読込を拒否する。baselineと動的SQLは全て有効のまま。
+- [x] 最小CRUDは433,778 → 400,047 B（-7.78%）、最小SELECTは322,485 → 296,400 B（-8.09%）、Vite既定のSELECTは337,165 → 296,400 B（-12.09%）。Brotliは85,876 → 79,327 B / 65,443 → 60,092 B。[規則と計測](docs/internal/aot-catalog-parts-size.md)
+- [ ] 残る大きい処理はcompileしたprogramのJSON reader、program IDのための再シリアライズ、JSONの数のparse。APIと既存の値を保ったままでは外せないので、binary catalogをAOTにも使う形と比べる。
 
 ## P0: 次のリリース前に確認すること
 

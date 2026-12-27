@@ -14,6 +14,7 @@
 | [aot-expression-size.md](aot-expression-size.md) | 5分類の式からdecoder・prepare・evaluateをまとめて除去 |
 | [aot-structure-size.md](aot-structure-size.md) | FK・triggerのreaderとFROM・ORDER BY・DISTINCT・LIMITの除去 |
 | [aot-compact-size.md](aot-compact-size.md) | struct readerの共通化・FROMなしoptimizer除去と、次の費用の境界 |
+| [aot-catalog-parts-size.md](aot-catalog-parts-size.md) | INSERT SELECT・AS名の解決・CHECK・ON CONFLICT・catalogの行・索引のSQLの読み戻しをquery partに分け、使わないcatalogのAOTから除去 |
 | [backend-contract.md](backend-contract.md) | Litestream の DB 契約 |
 | [column-delta.md](column-delta.md) | S01: 変更列だけの永続差分 |
 | [development.md](development.md) | 開発・検証の記録 |

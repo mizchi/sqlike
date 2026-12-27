@@ -225,12 +225,16 @@ fn table_primary_slot(table : Table) -> Int32 {
 fn primary_directions(table : Table) -> Array[Bool] {
   let keys = primary_key(table)
   let directions = keys.map(i => table.columns[i].primary_desc == Some(true))
-  if !keys.is_empty() &&
+  // A catalog without `indexOrder` has no such key: each is a rowid alias.
+  if CAP_QUERY_INDEX_ORDER &&
+    !keys.is_empty() &&
     !directions.contains(true) &&
     integer_primary(table) < 0 {
     read_primary_directions(table, keys, directions)
   }
-  guard directions.contains(true) else { return directions }
+  guard CAP_QUERY_INDEX_ORDER && directions.contains(true) else {
+    return directions
+  }
   // The parser stores the PRIMARY KEY as declared after the UNIQUE constraints.
   let uniques = table.unique_keys.copy()
   guard uniques.pop() is Some(declared) else { return directions }
@@ -390,7 +394,9 @@ fn unique_indexes(
     if integer_primary(table) >= 0 {
       rowid = Some(primary)
     } else {
-      let slot = if exact && !primary_index_last(table) {
+      let slot = if CAP_QUERY_INDEX_ORDER &&
+        exact &&
+        !primary_index_last(table) {
         table_primary_slot(table)
       } else {
         keys.length()
@@ -517,7 +523,7 @@ fn check_row(
       ignore(index_values(store, table, object_index(obj, table), values))
     }
   }
-  if !table.checks.is_empty() {
+  if CAP_QUERY_CHECK && !table.checks.is_empty() {
     let ctx = evaluation(store, params, row_environment(table, row, table.name))
     for i, check in table.checks {
       if !check_passes(check, ctx) {
@@ -643,7 +649,7 @@ fn scan_compare(
   store : Store,
   table : Table,
 ) -> (StoredRow, StoredRow) -> Int32 {
-  if table.without_rowid {
+  if CAP_QUERY_INDEX_ORDER && table.without_rowid {
     let fields = primary_fields(table)
     (a, b) => compare_index_rows(store, fields, a, b)
   } else {
@@ -1001,7 +1007,7 @@ fn insert_rows(
   }
   // SQLite takes the first matching index in its check order.
   let mut target : UniqueIndex? = None
-  if !stmt.target.is_empty() {
+  if CAP_QUERY_UPSERT && !stmt.target.is_empty() {
     let key = stmt.target.map(n => column_index(table, n))
     for index in unique_indexes(store, table) {
       if index.parts.map(f => f.column) == key &&
@@ -1052,7 +1058,7 @@ fn insert_rows(
       prepare_expression(e, evaluation(store, params, []), false, false)
     }
   }
-  if CAP_STATEMENT_INSERT && stmt.selection is Some(select) {
+  if CAP_QUERY_INSERT_SELECT && stmt.selection is Some(select) {
     insert_value_count(
       stmt,
       columns.length(),
@@ -1071,12 +1077,14 @@ fn insert_rows(
     () => prepare_insert_program(store, table, stmt, []),
   )
   let streamed = match stmt.selection {
-    Some(select) if CAP_STATEMENT_INSERT =>
+    Some(select) if CAP_QUERY_INSERT_SELECT =>
       insert_select_streams(store, table, stmt, select)
     _ => false
   }
   // The SELECT runs after the statement is prepared, as in SQLite.
-  let stmt = if stmt.selection is Some(select) && !streamed {
+  let stmt = if CAP_QUERY_INSERT_SELECT &&
+    stmt.selection is Some(select) &&
+    !streamed {
     let rows = select_rows(store, select, params, 0)
     {
       ..stmt,
@@ -1265,7 +1273,8 @@ fn insert_rows(
     }
     // SQLite checks an ON CONFLICT target first, then the rowid, then the
     // other UNIQUE indexes in its order (an INTEGER PRIMARY KEY is the rowid).
-    let upsert = stmt.conflict == "nothing" || stmt.conflict == "update"
+    let upsert = CAP_QUERY_UPSERT &&
+      (stmt.conflict == "nothing" || stmt.conflict == "update")
     let target_duplicate = if upsert && target is Some(index) {
       find_index_conflict(store, table, index, values, None)
     } else {
@@ -1449,7 +1458,7 @@ fn insert_rows(
 
   store.changes = 0
   match stmt.selection {
-    Some(select) if streamed => {
+    Some(select) if CAP_QUERY_INSERT_SELECT && streamed => {
       if CAP_FUNCTION_RANDOM && selection_random(store, select, 0) {
         check_random_selection(store, select, [], 0)
       }

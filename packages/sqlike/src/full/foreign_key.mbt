@@ -507,6 +507,7 @@ fn insert_write(
     has_trigger(store, table, "insert", []) ||
     (insertion.conflict == "replace" && replaceable(store, table)) ||
     (
+      CAP_QUERY_UPSERT &&
       insertion.conflict == "update" &&
       (
         has_trigger(store, table, "update", insertion.updates.map(p => p.0)) ||

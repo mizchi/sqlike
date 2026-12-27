@@ -127,9 +127,11 @@ for (const [name, fields] of Object.entries(wire.structs).filter(
       : name === "TriggerDefinition"
         ? "state.features = state.features | 2U"
         : name === "Table"
-          ? 'if value.strict == Some(true) { state.features = state.features | 4U }\nif runtime_table_index_order(value) { state.parts["indexOrder"] = true }\nif runtime_table_autoincrement(value) { state.parts["autoincrement"] = true }'
+          ? 'if value.strict == Some(true) { state.features = state.features | 4U }\nfor part in runtime_table_parts(value) { state.parts[part] = true }'
           : name === "SchemaObject"
             ? 'if value.kind == "index" { state.parts["indexOrder"] = true }'
+          : name === "Insertion"
+            ? "for part in runtime_insertion_parts(value) { state.parts[part] = true }"
           : name === "Source"
             ? "if value.right == Some(true) || value.natural == Some(true) || !value.using_columns.unwrap_or([]).is_empty() { state.features = state.features | 8U }"
             : name === "Selection"

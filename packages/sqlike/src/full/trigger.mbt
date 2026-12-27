@@ -344,7 +344,7 @@ fn prepare_insert_checks(
     return
   }
   prepare_foreign_write(store, table, insert_write(store, table, insertion))
-  if insertion.conflict == "update" {
+  if CAP_QUERY_UPSERT && insertion.conflict == "update" {
     prepare_foreign_write(
       store,
       table,
@@ -365,7 +365,7 @@ fn prepare_insert_program(
   nested~ : Bool = false,
 ) -> Unit raise SqlError {
   prepare_write_program(store, table, InsertRows(true), [], seen, nested~)
-  if insertion.conflict == "update" {
+  if CAP_QUERY_UPSERT && insertion.conflict == "update" {
     let names = insertion.updates.map(p => p.0)
     prepare_write_program(
       store,
