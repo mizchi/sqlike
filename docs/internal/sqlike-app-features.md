@@ -44,7 +44,7 @@ COMMIT;
 
 JSONはRFC JSONを基本に、入れ子・配列index・`[#-N]`・`[#]`、SQL NULLとJSON null、文字列とJSON構造の値を区別する。[差分修正](sqlite-differential-findings.md)で順序・重複キーを保持するSQL専用JSON木へ変更済み。json_validに加え、最初のキーの抽出・編集・削除、json_objectの重複label、patchをnativeと照合する。初期実装の「重複キーを拒否する」という制約は解消した。JSON5 / JSONB、table-valuedなjson_each / json_treeは未対応。
 
-日時の計算はホストのDateやローカルtimezoneに依存しないGregorian / UTC計算。現在時刻はhostが文ごとに注入する。TSのMoonDatabase / AotDatabaseは自動で設定し、MoonBit Connectionの利用側は`set_clock(milliseconds)`を呼ぶ。直接JS / Wasm APIでは`database_set_clock(db, millisecondsString)` / `aot_set_clock(db, millisecondsString)`を使う。時刻は保存画像に含めず、挿入した値は通常のデータとして保存する。同期する更新には確定した時刻をbindする方針を維持する。localtime / utcによるホストtimezone変換、timediffと全modifier組合せの互換性は未対応。
+日時の計算はホストのDateやローカルtimezoneに依存しないGregorian / UTC計算で、本家の`date.c`を移植した（[規則](datetime-functions.md)）。現在時刻はhostが文ごとに注入する。TSのMoonDatabase / AotDatabaseは自動で設定し、MoonBit Connectionの利用側は`set_clock(milliseconds)`を呼ぶ。直接JS / Wasm APIでは`database_set_clock(db, millisecondsString)` / `aot_set_clock(db, millisecondsString)`を使う。時刻は保存画像に含めず、挿入した値は通常のデータとして保存する。同期する更新には確定した時刻をbindする方針を維持する。修飾子・小数秒・`strftime`の書式は本家と同じ値になる。SQLite 3.53.4と3.54.1で結果が違う形（時の24、`end of`、マイナス付きの`weekday`）と、ホストのtimezoneが要る`localtime` / `utc`は明示的に拒否する。timediffは未対応。
 
 windowはROWS / RANGE / GROUPSを扱い、offsetは非負整数の対応範囲に限定する。0.1.1では`aggregateFilter`を選ぶと集約FILTERも利用できる。[named WINDOWとEXCLUDE](named-window.md)も扱う。全構文の互換性は未達。再帰CTEの優先queueを指定する内部ORDER BYも未対応で、黙って異なる探索順にはしない。再帰の結果・queueは100,000行上限。
 

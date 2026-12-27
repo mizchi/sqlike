@@ -1177,7 +1177,18 @@ fn Typing::call(
     "date" | "time" | "datetime" | "strftime" => TYPE_TEXT | TYPE_NULL
     "julianday" => TYPE_REAL | TYPE_NULL
     "unixepoch" => {
-      let subsec = args
+      // 'subsec' as the time value, or as any modifier, gives a REAL.
+      let input = match args.get(0) {
+        Some(Literal(Text(m))) => {
+          let m = m.to_lower()
+          m == "subsec" || m == "subsecond"
+        }
+        Some(Literal(Blob(_))) => true
+        Some(Literal(_)) | None => false
+        Some(_) => (types[0].mask & (TYPE_TEXT | TYPE_BLOB)) != 0
+      }
+      let subsec = input ||
+        args
         .iter()
         .drop(1)
         .any(a => {

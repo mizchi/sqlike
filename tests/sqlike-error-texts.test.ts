@@ -194,7 +194,7 @@ test("error texts: SQLike's own refusals do not read as SQLite's", () => {
   const run = sqlikeSide(js);
   run("CREATE TABLE t(a)");
   assert.deepEqual(run("SELECT abs(DISTINCT a) FROM t"), { error: "unsupported SQL DISTINCT on abs" });
-  assert.deepEqual(run("SELECT strftime()"), { error: "unsupported SQL function or arity: strftime" });
+  assert.deepEqual(run("SELECT sqlite_source_id()"), { error: "unsupported SQL function or arity: sqlite_source_id" });
   assert.deepEqual(run("SELECT (1, 2) = (SELECT 1, 2)"), { error: "unsupported row value subquery operand" });
 });
 

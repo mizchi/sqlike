@@ -76,7 +76,8 @@ export const sqlikeBuildGraph = {
       "id": "unit/dateTime",
       "kind": "implementation",
       "requires": [
-        "unit/value"
+        "unit/value",
+        "unit/format"
       ],
       "files": [
         "datetime.mbt"
